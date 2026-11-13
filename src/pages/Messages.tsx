@@ -3890,6 +3890,11 @@ export default function Messages() {
 
   const unreadNotifsCount = notifications.filter((n) => !n.isRead).length;
 
+  // One retry in flight per message. Tapping the red text again while the
+  // first attempt is still running did nothing useful and made the "Not sent"
+  // line flicker.
+  const retryingMessageIdsRef = useRef<Set<string>>(new Set());
+
   /** Resend a bubble whose write failed, reusing its id (idempotent). */
   const retryMessage = React.useCallback(
     async (msg: any) => {
@@ -3898,6 +3903,8 @@ export default function Messages() {
       if (!uid || !convId || !msg) return;
       const docId = msg.id || msg.tempId;
       if (!docId) return;
+      if (retryingMessageIdsRef.current.has(docId)) return;
+      retryingMessageIdsRef.current.add(docId);
 
       setMessagesCache((prev) => ({
         ...prev,
@@ -3929,6 +3936,8 @@ export default function Messages() {
         );
       } catch (e) {
         // chatService emits the failure event again; nothing else to do here.
+      } finally {
+        retryingMessageIdsRef.current.delete(docId);
       }
     },
     [activeChat, currentUser?.uid, setMessagesCache]
@@ -4840,7 +4849,7 @@ export default function Messages() {
                         </div>
                         <div className="flex flex-col min-w-0 pr-2 space-y-0.5 flex-1">
                           <div className="flex items-center space-x-1 min-w-0">
-                            <h3 className={`truncate tracking-tight leading-tight ${isUnread ? "font-bold text-neutral-900 dark:text-white text-[15px] sm:text-[15.5px]" : "font-semibold text-neutral-800 dark:text-neutral-200 text-[14.5px] sm:text-[15px]"}`}>
+                            <h3 className={`truncate tracking-tight leading-tight ${isUnread ? "font-bold text-neutral-900 dark:text-white text-[15px] sm:text-[15.5px]" : "font-medium text-neutral-500 dark:text-neutral-400 text-[14.5px] sm:text-[15px]"}`}>
                               {name}
                             </h3>
                             {pinnedChatIds.includes(conv.id) && (
@@ -4852,7 +4861,7 @@ export default function Messages() {
                           </div>
                         <div className="flex items-center text-[13px] leading-tight">
                           {isOlderThan5Days ? (
-                            <p className="truncate max-w-[170px] md:max-w-[220px] text-[13px] text-neutral-400 dark:text-neutral-500 font-normal">
+                            <p className="truncate max-w-[170px] md:max-w-[220px] text-[13px] text-neutral-300 dark:text-neutral-600 font-normal">
                               {timeStr}
                             </p>
                           ) : isUnread ? (
@@ -4888,7 +4897,7 @@ export default function Messages() {
                             );
                           })() : (
                             <>
-                              <p className="truncate max-w-[150px] md:max-w-[200px] text-[13.5px] text-neutral-600 dark:text-neutral-300 font-medium">
+                              <p className="truncate max-w-[150px] md:max-w-[200px] text-[13.5px] text-neutral-400 dark:text-neutral-500 font-normal">
                                 {conv.lastMessage || "Sent a message"}
                               </p>
                               <span className="mx-1 text-[11.5px] text-neutral-400 dark:text-neutral-500 font-normal">·</span>

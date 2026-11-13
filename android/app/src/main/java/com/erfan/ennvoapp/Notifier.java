@@ -340,6 +340,9 @@ public class Notifier {
     // Calls
     // ------------------------------------------------------------------
     static void showCall(final Context ctx, final String name, final String avatarUrl, final String type, final String callId) {
+        // App is open: CallOverlay already shows the full-screen incoming call
+        // and plays the ringtone. A system notification here would ring twice.
+        if (foreground) return;
         channels(ctx);
         new Thread(() -> {
             Bitmap avatar = loadAvatar(avatarUrl);

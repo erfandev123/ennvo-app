@@ -10,16 +10,47 @@
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
-const BUCKET = process.env.CLOUDFLARE_R2_BUCKET_NAME || 'ennvo-storage';
+// Accept both the CLOUDFLARE_* names used in .env.example and the shorter
+// R2_* / AWS_* names people commonly set on Vercel. A mismatch here was the
+// reason every upload failed with "R2 not configured".
+const env = (...names) => {
+  for (const name of names) {
+    const value = process.env[name];
+    if (value && String(value).trim()) return String(value).trim();
+  }
+  return '';
+};
+
+const BUCKET =
+  env('CLOUDFLARE_R2_BUCKET_NAME', 'R2_BUCKET_NAME', 'S3_BUCKET') || 'ennvo-storage';
 const PUBLIC_DOMAIN = (
-  process.env.CLOUDFLARE_R2_PUBLIC_DOMAIN ||
-  'https://pub-320091ef45b945e6a22b05cf96d6b9b9.r2.dev'
+  env(
+    'CLOUDFLARE_R2_PUBLIC_DOMAIN',
+    'R2_PUBLIC_DOMAIN',
+    'R2_PUBLIC_URL',
+    'S3_PUBLIC_URL'
+  ) || 'https://pub-320091ef45b945e6a22b05cf96d6b9b9.r2.dev'
 ).replace(/\/$/, '');
 
 const client = () => {
-  const accountId = process.env.CLOUDFLARE_R2_ACCOUNT_ID;
-  const accessKeyId = process.env.CLOUDFLARE_R2_ACCESS_KEY_ID;
-  const secretAccessKey = process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY;
+  const accountId = env(
+    'CLOUDFLARE_R2_ACCOUNT_ID',
+    'R2_ACCOUNT_ID',
+    'CF_ACCOUNT_ID',
+    'CLOUDFLARE_ACCOUNT_ID'
+  );
+  const accessKeyId = env(
+    'CLOUDFLARE_R2_ACCESS_KEY_ID',
+    'R2_ACCESS_KEY_ID',
+    'S3_ACCESS_KEY_ID',
+    'AWS_ACCESS_KEY_ID'
+  );
+  const secretAccessKey = env(
+    'CLOUDFLARE_R2_SECRET_ACCESS_KEY',
+    'R2_SECRET_ACCESS_KEY',
+    'S3_SECRET_ACCESS_KEY',
+    'AWS_SECRET_ACCESS_KEY'
+  );
   if (!accountId || !accessKeyId || !secretAccessKey) return null;
   return new S3Client({
     region: 'auto',

@@ -124,6 +124,19 @@ const InAppToaster = memo(() => {
   useEffect(() => {
     const handler = (event: Event) => {
       const d: any = (event as CustomEvent).detail || {};
+      if (d.type === 'call') {
+        // Instant full-screen incoming call, straight from the push. The
+        // Firestore listener is the fallback when the push is delayed.
+        try {
+          (window as any).handleIncomingCall?.(
+            d.name || d.title || 'Ennvo User',
+            d.avatar || '',
+            d.callType === 'video' ? 'video' : 'audio',
+            d.callId || ''
+          );
+        } catch (e) {}
+        return;
+      }
       const isMessage = d.type === 'message';
       showToast({
         id: `${d.convId || d.url || 'fcm'}-${Date.now()}`,
@@ -527,6 +540,21 @@ export default function App() {
   const [bannedInfo, setBannedInfo] = useState<BannedInfo | null>(null);
   const [pendingShare, setPendingShare] = useState<PendingSharePayload | null>(null);
   const [showBatteryPrompt, setShowBatteryPrompt] = useState(false);
+
+  // Push notifications are killed on many phones by aggressive battery savers,
+  // and Android 13 can deny the notification permission. Check both once after
+  // the first launch and offer the one-tap fix instead of staying silent.
+  useEffect(() => {
+    if (!native.isAvailable()) return;
+    try {
+      if (localStorage.getItem('ennvo_battery_prompt_done')) return;
+    } catch (e) {}
+    const needsBattery = native.isBatteryOptimized();
+    const needsPermission = !native.hasNotificationPermission();
+    if (!needsBattery && !needsPermission) return;
+    const timer = setTimeout(() => setShowBatteryPrompt(true), 2600);
+    return () => clearTimeout(timer);
+  }, []);
 
   // The "let Ennvo run in the background" popup is gone: it appeared on every
   // fresh install and felt like an ad. The app keeps its foreground service for
@@ -1019,7 +1047,7 @@ export default function App() {
       )}
 
       {/* Battery Optimization / Background Alerts Dialog */}
-      {false && showBatteryPrompt && (
+      {showBatteryPrompt && (
         <div className="fixed inset-0 z-[400] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200 font-sans">
           <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-purple-100 dark:bg-purple-950/60 flex items-center justify-center text-purple-600 dark:text-purple-400">
@@ -1038,6 +1066,9 @@ export default function App() {
                 onClick={() => {
                   localStorage.setItem('ennvo_battery_prompt_done', 'true');
                   setShowBatteryPrompt(false);
+                  if (!native.hasNotificationPermission()) {
+                    deviceNotification.requestPermission().catch(() => {});
+                  }
                   bridge.requestBatteryExemption();
                 }}
                 className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-2xl font-semibold text-sm shadow-lg transition-all"

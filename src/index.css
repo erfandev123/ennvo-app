@@ -1751,3 +1751,76 @@ html.dark .ultra-glass-pc-item.active::before,
 .ultra-glass-pc-dock.dark-mode .ultra-glass-pc-item.active::before {
   background: #0a84ff;
 }
+
+@keyframes ennvo-marquee {
+  to { transform: translateX(-50%); }
+}
+
+/* ------------------------------------------------------------------ *
+ * Reels comment / share sheets: the dark 2D language from the design.
+ * Scoped, so nothing else in the app is affected.
+ * ------------------------------------------------------------------ */
+.ennvo-dark-sheet { background: #18162b !important; color: #fff; }
+.ennvo-dark-sheet .bg-white,
+.ennvo-dark-sheet .bg-white\/95,
+.ennvo-dark-sheet .bg-white\/90,
+.ennvo-dark-sheet .bg-white\/80,
+.ennvo-dark-sheet .bg-white\/60,
+.ennvo-dark-sheet .bg-sky-50,
+.ennvo-dark-sheet .bg-sky-50\/90,
+.ennvo-dark-sheet .bg-sky-50\/70,
+.ennvo-dark-sheet .bg-sky-50\/60,
+.ennvo-dark-sheet .bg-\[\#0c121e\],
+.ennvo-dark-sheet .bg-\[\#131d31\],
+.ennvo-dark-sheet .bg-\[\#162238\] {
+  background-color: transparent !important;
+}
+.ennvo-dark-sheet .text-slate-900,
+.ennvo-dark-sheet .text-gray-900,
+.ennvo-dark-sheet .text-neutral-900,
+.ennvo-dark-sheet .text-slate-800,
+.ennvo-dark-sheet .text-gray-800,
+.ennvo-dark-sheet .text-sky-950 {
+  color: #ffffff !important;
+}
+.ennvo-dark-sheet .text-slate-700,
+.ennvo-dark-sheet .text-gray-700,
+.ennvo-dark-sheet .text-gray-600,
+.ennvo-dark-sheet .text-slate-500,
+.ennvo-dark-sheet .text-gray-500,
+.ennvo-dark-sheet .text-slate-400,
+.ennvo-dark-sheet .text-gray-400 {
+  color: rgba(255, 255, 255, 0.55) !important;
+}
+.ennvo-dark-sheet .text-sky-600,
+.ennvo-dark-sheet .text-sky-700,
+.ennvo-dark-sheet .text-blue-600 {
+  color: #7cc4ff !important;
+}
+.ennvo-dark-sheet .border-sky-100,
+.ennvo-dark-sheet .border-sky-100\/80,
+.ennvo-dark-sheet .border-gray-100,
+.ennvo-dark-sheet .border-gray-200,
+.ennvo-dark-sheet .border-slate-100 {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+.ennvo-dark-sheet input,
+.ennvo-dark-sheet textarea {
+  color: #fff !important;
+  caret-color: #7cc4ff;
+}
+.ennvo-dark-sheet input::placeholder,
+.ennvo-dark-sheet textarea::placeholder {
+  color: rgba(255, 255, 255, 0.5) !important;
+}
+.ennvo-dark-sheet .shadow-\[0_-2px_12px_rgba\(14\,165\,233\,0\.05\)\] {
+  box-shadow: none !important;
+}
+.ennvo-dark-sheet form {
+  background: #18162b !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+.ennvo-dark-sheet form > div {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}

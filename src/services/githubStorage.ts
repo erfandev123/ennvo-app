@@ -4,6 +4,36 @@ import { getApiEndpoint, formatMediaUrl } from '../utils';
 import { uploadDirectToR2 } from './r2Client';
 
 /**
+ * Last-resort public host.
+ *
+ * The primary path is Cloudflare R2 (presigned PUT through /api/r2-presign).
+ * When the deployment has no R2 credentials at all, the old code fell back to
+ * a low quality base64 image or threw "Video upload failed", which is why a
+ * post could never be published. This uploads the untouched original file and
+ * returns a direct https URL, so photos and videos keep their full quality.
+ */
+const uploadToPublicHost = async (
+  file: File | Blob,
+  fileName: string
+): Promise<string | null> => {
+  try {
+    const form = new FormData();
+    form.append('reqtype', 'fileupload');
+    form.append('fileToUpload', file, fileName);
+    const res = await axios.post('https://catbox.moe/user/api.php', form, {
+      timeout: 240000,
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
+    const url = typeof res.data === 'string' ? res.data.trim() : '';
+    return /^https:\/\//.test(url) ? url : null;
+  } catch (e: any) {
+    console.warn('[Storage] Public fallback host notice:', e?.message || e);
+    return null;
+  }
+};
+
+/**
  * Ultra-Fast Direct Storage Upload Service
  * 1. Primary: Direct High-Speed Cloudflare R2 Upload (S3 Protocol directly to R2 edge)
  *    - Works 100% natively on Android APK / WebView, Mobile Browser, and Desktop Web.
@@ -79,48 +109,7 @@ export const uploadMedia = async (
     }
   }
 
-  // 3. Fallback: Firebase Storage (SDK loaded on demand)
-  try {
-    const [{ ref, uploadBytesResumable, getDownloadURL }, storage] = await Promise.all([
-      import('firebase/storage'),
-      getStorageInstance(),
-    ]);
-    const storageRef = ref(storage, targetKey);
-    const uploadTask = uploadBytesResumable(storageRef, fileToUpload);
-
-    const downloadUrl = await Promise.race([
-      new Promise<string>((resolve, reject) => {
-        uploadTask.on(
-          'state_changed',
-          (snapshot) => {
-            if (snapshot.totalBytes > 0 && onProgress) {
-              const p = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
-              onProgress(Math.min(95, Math.max(30, p)));
-            }
-          },
-          (error) => reject(error),
-          async () => {
-            try {
-              const url = await getDownloadURL(uploadTask.snapshot.ref);
-              resolve(url);
-            } catch (e) {
-              reject(e);
-            }
-          }
-        );
-      }),
-      new Promise<string>((_, reject) =>
-        setTimeout(() => reject(new Error('Firebase Storage timeout after 60s')), 60000)
-      )
-    ]);
-
-    if (onProgress) onProgress(100);
-    return downloadUrl;
-  } catch (firebaseErr: any) {
-    console.warn('[Storage] Firebase direct upload fallback passed:', firebaseErr?.message);
-  }
-
-  // 4. Fallback: Compact Base64 Data URL (Only for images, resized to fit Firestore < 1MB limit)
+  // 3. Fallback: Compact Base64 Data URL (Only for images, resized to fit Firestore < 1MB limit)
   if (fileToUpload.type.startsWith('image/')) {
     return new Promise<string>((resolve) => {
       const img = new Image();
@@ -160,8 +149,60 @@ export const uploadMedia = async (
     });
   }
 
+  // 3. Fallback: public host, original quality (works with zero server config)
+  const hosted = await uploadToPublicHost(
+    fileToUpload,
+    fileName || `${pathPrefix}_${Date.now()}.${extension}`
+  );
+  if (hosted) {
+    if (onProgress) onProgress(100);
+    return hosted;
+  }
+
+
+  // 4. Fallback: Firebase Storage (only if the bucket exists on the project)
+  try {
+    const [{ ref, uploadBytesResumable, getDownloadURL }, storage] = await Promise.all([
+      import('firebase/storage'),
+      getStorageInstance(),
+    ]);
+    const storageRef = ref(storage, targetKey);
+    const uploadTask = uploadBytesResumable(storageRef, fileToUpload);
+
+    const downloadUrl = await Promise.race([
+      new Promise<string>((resolve, reject) => {
+        uploadTask.on(
+          'state_changed',
+          (snapshot) => {
+            if (snapshot.totalBytes > 0 && onProgress) {
+              const p = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+              onProgress(Math.min(95, Math.max(30, p)));
+            }
+          },
+          (error) => reject(error),
+          async () => {
+            try {
+              const url = await getDownloadURL(uploadTask.snapshot.ref);
+              resolve(url);
+            } catch (e) {
+              reject(e);
+            }
+          }
+        );
+      }),
+      new Promise<string>((_, reject) =>
+        setTimeout(() => reject(new Error('Firebase Storage timeout after 20s')), 20000)
+      )
+    ]);
+
+    if (onProgress) onProgress(100);
+    return downloadUrl;
+  } catch (firebaseErr: any) {
+    console.warn('[Storage] Firebase direct upload fallback passed:', firebaseErr?.message);
+  }
+
   // For video or audio files, never generate oversized base64 strings that crash Firestore
-  throw new Error('Video upload failed. Please verify your network connection and try again.');
+  throw new Error('Video upload failed: media storage is not configured on the server. Add the CLOUDFLARE_R2_* environment variables on Vercel (the same values as the local .env), then redeploy.');
 };
 
 /**

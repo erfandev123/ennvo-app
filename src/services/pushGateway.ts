@@ -61,10 +61,23 @@ export const notifyUser = (payload: PushPayload): void => {
 
       const data = await res.json().catch(() => null);
       if (data && data.sent === 0 && data.reason === 'no device tokens') {
-        // The other phone has no device token (yet). It registers itself when
-        // the app starts, so the push is sent once more a moment later. A
-        // muted chat or a disabled notification mode is not retried.
-        console.warn('[push] no device took the push, retrying once');
+        // The other phone has no device token yet (fresh install, first launch
+        // after an update, or a token that is still being written). Retry a few
+        // times with backoff instead of dropping the message notification.
+        // A muted chat / disabled mode is never retried.
+        console.warn('[push] no device took the push, scheduling retries');
+        [4000, 12000, 30000].forEach((delay) => {
+          setTimeout(() => {
+            fetch(`${gatewayBase()}/api/push`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+              body: JSON.stringify(payload),
+              keepalive: true,
+            }).catch(() => {});
+          }, delay);
+        });
+      } else if (!res.ok && res.status >= 500) {
+        // A transient server error is worth one retry as well.
         setTimeout(() => {
           fetch(`${gatewayBase()}/api/push`, {
             method: 'POST',
@@ -72,7 +85,7 @@ export const notifyUser = (payload: PushPayload): void => {
             body: JSON.stringify(payload),
             keepalive: true,
           }).catch(() => {});
-        }, 4000);
+        }, 3000);
       }
     } catch (err) {
       console.warn('[push] gateway notice:', err);

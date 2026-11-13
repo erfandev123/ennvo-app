@@ -93,6 +93,35 @@ export const CallOverlay = () => {
     };
   }, [currentUser?.uid, activeCallState?.callId]);
 
+  // A call push can arrive before Firestore catches up. The native shell
+  // forwards it here so the full-screen incoming screen + ringtone start
+  // immediately, whatever screen the user is on.
+  useEffect(() => {
+    const onNative = (event: Event) => {
+      const d: any = (event as CustomEvent).detail || {};
+      if (!d.callId) return;
+      if (activeCallState?.callId === d.callId) return;
+      setIncomingCall((prev) => {
+        if (prev?.id === d.callId) return prev;
+        return {
+          id: d.callId,
+          callerId: '',
+          callerName: d.callerName || 'Ennvo User',
+          callerAvatar: d.callerAvatar || '',
+          receiverId: currentUser?.uid || '',
+          receiverName: '',
+          receiverAvatar: '',
+          type: d.type === 'video' ? 'video' : 'audio',
+          status: 'ringing',
+          createdAt: Date.now(),
+        } as any;
+      });
+      playRingtone('incoming');
+    };
+    window.addEventListener('nativeIncomingCall', onNative);
+    return () => window.removeEventListener('nativeIncomingCall', onNative);
+  }, [activeCallState?.callId, currentUser?.uid]);
+
   // Handle native notification button actions (Accept / Decline while app was backgrounded or cold-started)
   useEffect(() => {
     const handleNativeCallAction = async () => {
@@ -394,63 +423,87 @@ export const CallOverlay = () => {
 
   return (
     <>
-      {/* 1. Incoming call banner. It stays on top of the app instead of
-          taking the whole screen over, it can be closed and a tap opens the
-          call screen. */}
+      {/* 1. Full-screen incoming call. While the app is open, a call takes
+          the whole screen with the caller photo and the ringtone, exactly like
+          a native dialer. The small close button only hides the screen; the
+          call keeps ringing and comes back on the next snapshot. */}
       <AnimatePresence>
         {incomingCall && (
           <motion.div
-            initial={{ y: -140, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: -140, opacity: 0 }}
-            transition={{ type: 'spring', damping: 26, stiffness: 320, mass: 0.7 }}
-            className="fixed top-0 left-0 right-0 z-[360] px-3 pt-[max(calc(var(--app-safe-top)+6px),10px)] pointer-events-none font-sans select-none"
+            initial={{ opacity: 0, scale: 1.04 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.98 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed inset-0 z-[400] bg-[#070b14] flex flex-col items-center justify-between overflow-hidden select-none font-sans"
           >
-            <div className="pointer-events-auto mx-auto max-w-md flex items-center gap-2.5 rounded-2xl bg-white/95 dark:bg-[#121824]/95 backdrop-blur-xl border border-sky-200/90 dark:border-sky-500/25 shadow-[0_18px_44px_rgba(14,165,233,0.22)] px-3 py-2.5">
-              <div className="w-11 h-11 shrink-0 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-900 ring-2 ring-sky-400/40">
-                <img
-                  src={incomingCall.callerAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(incomingCall.callerName)}&background=random`}
-                  className="w-full h-full object-cover"
-                  alt={incomingCall.callerName}
-                  referrerPolicy="no-referrer"
-                />
+            {/* soft ambient light */}
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background:
+                  'radial-gradient(circle at 50% 30%, rgba(14,165,233,0.30) 0%, rgba(37,99,235,0.12) 42%, transparent 70%)',
+              }}
+            />
+
+            <button
+              onClick={() => {
+                // Let it keep ringing; just don't block the app right now.
+                stopRingtone();
+                setIncomingCall(null);
+              }}
+              className="absolute top-[max(calc(var(--app-safe-top)+12px),16px)] right-4 z-10 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center backdrop-blur-sm border border-white/10"
+              title="Hide"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-6 w-full">
+              <div className="relative mb-8">
+                <span className="absolute -inset-5 rounded-full border border-sky-400/40 animate-ping" />
+                <span className="absolute -inset-10 rounded-full border border-sky-400/20" />
+                <div className="relative w-32 h-32 sm:w-36 sm:h-36 rounded-full overflow-hidden ring-4 ring-sky-400/60 shadow-[0_20px_60px_rgba(14,165,233,0.35)] bg-slate-800">
+                  <img
+                    src={incomingCall.callerAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(incomingCall.callerName)}&background=random`}
+                    className="w-full h-full object-cover"
+                    alt={incomingCall.callerName}
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
               </div>
 
-              <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] font-black text-slate-900 dark:text-white truncate">
-                  {incomingCall.callerName}
+              <h1 className="text-white text-[26px] sm:text-[30px] font-bold tracking-tight max-w-[90%] truncate">
+                {incomingCall.callerName}
+              </h1>
+              <p className="mt-2 text-[14px] font-semibold text-sky-300 flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
+                Incoming {incomingCall.type === 'video' ? 'video' : 'voice'} call…
+              </p>
+            </div>
+
+            <div className="relative z-10 w-full max-w-md mx-auto px-10 pb-[max(calc(var(--app-safe-bottom)+36px),44px)]">
+              <div className="flex items-center justify-between">
+                <div className="flex flex-col items-center gap-2.5">
+                  <button
+                    onClick={handleRejectIncoming}
+                    className="w-[68px] h-[68px] rounded-full bg-rose-500 hover:bg-rose-400 active:scale-95 text-white flex items-center justify-center shadow-[0_12px_32px_rgba(244,63,94,0.45)] transition-all"
+                    title="Decline"
+                  >
+                    <PhoneOff className="w-7 h-7" />
+                  </button>
+                  <span className="text-white/70 text-[12px] font-medium">Decline</span>
                 </div>
-                <div className="text-[11px] font-semibold text-sky-600 dark:text-sky-300">
-                  Incoming {incomingCall.type === 'video' ? 'video' : 'voice'} call…
+
+                <div className="flex flex-col items-center gap-2.5">
+                  <button
+                    onClick={handleAcceptIncoming}
+                    className="w-[76px] h-[76px] rounded-full bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-white flex items-center justify-center shadow-[0_14px_38px_rgba(16,185,129,0.5)] transition-all animate-bounce [animation-duration:1.4s]"
+                    title="Accept"
+                  >
+                    <Phone className="w-8 h-8" />
+                  </button>
+                  <span className="text-white/70 text-[12px] font-medium">Accept</span>
                 </div>
               </div>
-
-              <button
-                onClick={handleRejectIncoming}
-                className="w-9 h-9 shrink-0 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg shadow-rose-600/30 transition-all cursor-pointer border border-rose-400/30"
-                title="Decline call"
-              >
-                <PhoneOff className="w-4.5 h-4.5" />
-              </button>
-
-              <button
-                onClick={handleAcceptIncoming}
-                className="w-9 h-9 shrink-0 rounded-full bg-gradient-to-tr from-emerald-500 to-sky-400 hover:from-emerald-400 hover:to-sky-300 text-white flex items-center justify-center shadow-lg shadow-sky-500/30 transition-all cursor-pointer border border-white/60"
-                title="Accept call"
-              >
-                <Phone className="w-4.5 h-4.5" />
-              </button>
-
-              <button
-                onClick={() => {
-                  stopRingtone();
-                  setIncomingCall(null);
-                }}
-                className="w-7 h-7 shrink-0 rounded-full text-slate-500 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center transition-all cursor-pointer border-0 bg-transparent"
-                title="Close"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
           </motion.div>
         )}

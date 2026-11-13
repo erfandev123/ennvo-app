@@ -637,6 +637,16 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
       if (scrubberThumbRef.current) {
         scrubberThumbRef.current.style.left = `${p}%`;
       }
+      // Feed the thin timeline at the bottom of the Reels screen (throttled to
+      // ~5 updates per second so it never costs a frame).
+      const nowProgress = Date.now();
+      const holder = window as any;
+      if (!holder.__reelProgressAt || nowProgress - holder.__reelProgressAt > 200) {
+        holder.__reelProgressAt = nowProgress;
+        try {
+          window.dispatchEvent(new CustomEvent('ennvo:reel-progress', { detail: { progress: p / 100, playing } }));
+        } catch (e) {}
+      }
       if (audioRef.current && isExternalAudioSong && !audioRef.current.paused) {
         const diff = Math.abs(audioRef.current.currentTime - videoRef.current.currentTime);
         // Only resync if significant drift occurs, never on fractions of a second to prevent stutter
@@ -1248,7 +1258,7 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
           <div className="md:hidden absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-black/60 via-black/20 to-transparent pointer-events-none"></div>
 
           {/* Info Bottom (Overlayed on Video - MOBILE ONLY) */}
-          <div className={`md:hidden absolute ${reelBottomSpacing} left-4 right-4 z-10 text-left flex flex-col pointer-events-auto transition-all duration-300 ${isCleanZoom || is2XSpeed ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
+          <div className={`md:hidden absolute ${reelBottomSpacing} left-4 right-[86px] z-10 text-left flex flex-col pointer-events-auto transition-all duration-300 ${isCleanZoom || is2XSpeed ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
             {renderActivityGroup(true)}
             {isCurrentUser && (
               <button 
@@ -1313,103 +1323,110 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
                 </div>
               </>
             ) : (
-              /* Ennvo Modern UI Layout (Original) */
+              /* Ennvo 2026 layout (the shared Reels design) */
               <>
-                <div className="flex items-center space-x-2 mb-2">
-                  <img 
-                    onClick={(e) => { 
-                      e.stopPropagation(); 
-                      setViewingUser({ uid: reel.authorId, name: authorName, avatar: authorAvatar }); 
-                      if (onClose) onClose();
-                      pushPage('profile'); 
-                    }}
-                    src={authorAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(authorName)}&background=random`} 
-                    className="w-9 h-9 rounded-full object-cover border-2 border-white/90 shadow-[0_2px_8px_rgba(0,0,0,0.3)] cursor-pointer" 
-                  />
-                  <div className="flex items-center space-x-1">
-                    <span className="text-[15px] font-normal text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] cursor-pointer hover:underline" onClick={() => {
-                       setViewingUser({ uid: reel.authorId, name: authorName, avatar: authorAvatar }); 
-                       if (onClose) onClose();
-                       pushPage('profile'); 
-                    }}>
-                      {authorName}
-                    </span>
-                    {(reel as any).authorIsVerified && <VerifiedBadge />}
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="relative shrink-0">
+                    <div className="w-14 h-14 rounded-full p-[2px] bg-gradient-to-br from-white via-white/75 to-white/30">
+                      <img
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setViewingUser({ uid: reel.authorId, name: authorName, avatar: authorAvatar });
+                          if (onClose) onClose();
+                          pushPage('profile');
+                        }}
+                        src={authorAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(authorName)}&background=random`}
+                        className="w-full h-full rounded-full object-cover border-2 border-[#1d1b36] bg-[#1d1b36] cursor-pointer"
+                        alt={authorName}
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                    {!isCurrentUser && (
+                      <motion.button
+                        type="button"
+                        onClick={handleToggleFollow}
+                        animate={followAnimating ? { scale: [1, 1.35, 1] } : { scale: 1 }}
+                        transition={{ type: 'spring', stiffness: 500, damping: 26 }}
+                        className={`absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full flex items-center justify-center shadow-[0_2px_8px_rgba(0,0,0,0.25)] cursor-pointer select-none ${
+                          isFollowingUser ? 'bg-white text-[#2c2b4d]' : 'bg-white text-[#2c2b4d]'
+                        }`}
+                        title={isFollowingUser ? 'Following' : 'Follow'}
+                      >
+                        <AnimatePresence mode="wait">
+                          {isFollowingUser ? (
+                            <motion.div key="f-check" initial={{ opacity: 0, scale: 0.4, rotate: -30 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.4 }} transition={{ duration: 0.16 }}>
+                              <Check className="w-3.5 h-3.5 stroke-[2.8]" />
+                            </motion.div>
+                          ) : (
+                            <motion.div key="f-plus" initial={{ opacity: 0, scale: 0.4, rotate: 30 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.4 }} transition={{ duration: 0.16 }}>
+                              <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </motion.button>
+                    )}
                   </div>
-                  {!isCurrentUser && (
-                    <motion.button 
-                      type="button"
-                      onClick={handleToggleFollow}
-                      animate={followAnimating ? { scale: [1, 1.18, 1] } : { scale: 1 }}
-                      transition={{ type: "spring", stiffness: 500, damping: 26 }}
-                      className={`ml-2 w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer shadow-sm select-none border shrink-0 ${
-                        isFollowingUser
-                          ? 'bg-white/25 hover:bg-white/35 text-white backdrop-blur-md border-white/35'
-                          : 'bg-gradient-to-tr from-sky-400 via-sky-500 to-blue-600 text-white border-white/20 shadow-sky-500/30'
-                      }`}
-                      title={isFollowingUser ? "Following" : "Follow"}
-                    >
-                      <AnimatePresence mode="wait">
-                        {isFollowingUser ? (
-                          <motion.div
-                            key="following-icon-mb"
-                            initial={{ opacity: 0, scale: 0.5 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.5 }}
-                            transition={{ duration: 0.12 }}
-                          >
-                            <Check className="w-3.5 h-3.5 stroke-[2.8]" />
-                          </motion.div>
-                        ) : (
-                          <motion.div
-                            key="follow-icon-mb"
-                            initial={{ opacity: 0, scale: 0.5 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.5 }}
-                            transition={{ duration: 0.12 }}
-                          >
-                            <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </motion.button>
-                  )}
+
+                  <div
+                    className="min-w-0 cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setViewingUser({ uid: reel.authorId, name: authorName, avatar: authorAvatar });
+                      if (onClose) onClose();
+                      pushPage('profile');
+                    }}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[16px] font-semibold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)] truncate">
+                        {authorName}
+                      </span>
+                      {(reel as any).authorIsVerified && <VerifiedBadge />}
+                    </div>
+                    <div className="mt-0.5 text-[12.5px] font-light text-white/55 truncate">
+                      {(reel as any).authorUsername
+                        ? `@${String((reel as any).authorUsername).replace(/^@/, '')}`
+                        : 'Ennvo creator'}
+                    </div>
+                  </div>
                 </div>
+
                 {reel.text && (
-                  <div 
+                  <div
                     onClick={(e) => {
                       e.stopPropagation();
                       setIsCaptionExpanded(!isCaptionExpanded);
                     }}
-                    className="cursor-pointer mb-2 pr-[60px] select-none"
+                    className="cursor-pointer mb-2.5 pr-10 select-none"
                   >
-                    <p className={`text-white text-[14px] font-normal leading-[1.4] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] ${!isCaptionExpanded ? 'line-clamp-2' : ''} break-words whitespace-pre-line`}>
+                    <p className={`text-white text-[14.5px] font-light leading-[1.55] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] ${!isCaptionExpanded ? 'line-clamp-2' : ''} break-words whitespace-pre-line`}>
                       {reel.text}
                     </p>
-                    {reel.text.length > 50 && (
-                      <button 
-                        type="button"
-                        className="text-[12px] font-medium text-white/90 hover:text-white underline mt-0.5 inline-block drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
-                      >
-                        {isCaptionExpanded ? 'See less' : 'See more...'}
-                      </button>
+                    {reel.text.length > 58 && (
+                      <span className="text-[12px] font-medium text-white/80 hover:text-white mt-0.5 inline-block">
+                        {isCaptionExpanded ? 'See less' : 'See more'}
+                      </span>
                     )}
                   </div>
                 )}
-                
-                {/* Audio Track Info */}
-                <div 
+
+                <div
                   onClick={(e) => {
                     e.stopPropagation();
                     setShowSongModal(true);
                   }}
-                  className="flex items-center space-x-2 text-white/90 max-w-[200px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] cursor-pointer hover:opacity-90 transition-opacity"
+                  className="inline-flex max-w-full items-center gap-2.5 rounded-full bg-white/15 border border-white/40 pl-2.5 pr-4 py-1.5 text-white cursor-pointer select-none hover:bg-white/20 transition-colors"
                 >
-                   <Music className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
-                   <div className="flex flex-col overflow-hidden">
-                     <span className="text-[12px] truncate font-normal">{reelSong ? reelSong.title : 'Original Audio'}</span>
-                     {reelSong && <span className="text-[9px] truncate font-normal text-white/60">{reelSong.artist}</span>}
-                   </div>
+                  <Music className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                  <div className="w-[150px] overflow-hidden whitespace-nowrap [mask-image:linear-gradient(90deg,transparent,#000_10%,#000_90%,transparent)]">
+                    <div className="inline-flex animate-[ennvo-marquee_10s_linear_infinite]">
+                      <span className="pr-8 text-[13px] font-light">
+                        {reelSong ? `${reelSong.title} • ${reelSong.artist}` : `Original audio · ${authorName}`}
+                      </span>
+                      <span className="pr-8 text-[13px] font-light" aria-hidden="true">
+                        {reelSong ? `${reelSong.title} • ${reelSong.artist}` : `Original audio · ${authorName}`}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </>
             )}
@@ -1583,9 +1600,9 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
           )}
 
           {/* Timeline / Progress Bar (ONLY in Classic Navigation: Flush right above bottom nav without dipping or overlapping) */}
-          {!isImageReel && isNearScreen && navStyle !== 'glass' && (
+          {!isImageReel && isNearScreen && (
             <div 
-              className={`absolute ${isModal ? 'bottom-0' : 'bottom-[calc(54px+var(--app-safe-bottom))] md:bottom-0'} left-0 right-0 z-[70] flex flex-col justify-end h-4 cursor-pointer touch-none select-none group/timeline transition-opacity duration-200 ${(!playing || isScrubbing) ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
+              className={`absolute ${isModal ? 'bottom-0' : 'bottom-[calc(74px+var(--app-safe-bottom))] md:bottom-0'} left-0 right-0 z-[70] flex flex-col justify-end h-4 cursor-pointer touch-none select-none group/timeline transition-opacity duration-200 ${(!playing || isScrubbing) ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
               onPointerDown={handleScrubPointerDown}
               onPointerMove={handleScrubPointerMove}
               onPointerUp={handleScrubPointerUp}
@@ -2206,7 +2223,7 @@ const RepostMenuModal: React.FC<RepostMenuModalProps> = ({
         transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
         style={{ transform: 'translateZ(0)' }}
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-[#0c121e] text-slate-900 dark:text-white rounded-t-[32px] sm:rounded-3xl w-full max-w-lg h-[75vh] sm:h-[80dvh] max-h-[750px] flex flex-col overflow-hidden shadow-2xl transform-gpu border-t sm:border border-sky-100 dark:border-sky-900/40 relative"
+        className="ennvo-dark-sheet bg-[#18162b] text-white rounded-t-[26px] sm:rounded-[26px] w-full max-w-lg h-[75vh] sm:h-[80dvh] max-h-[750px] flex flex-col overflow-hidden shadow-2xl transform-gpu border-0 relative"
       >
         {/* Mobile Grab Handle */}
         <div className="w-10 h-1 bg-sky-200 dark:bg-sky-900/60 rounded-full mx-auto my-2.5 shrink-0 sm:hidden" />
@@ -3570,7 +3587,7 @@ export const CommentsPortal = ({ postId, onClose, authorId, authorName, authorAv
             </div>
           ) : (
             <div className="flex items-center space-x-2 bg-sky-50/70 dark:bg-[#131d31] border border-sky-100 dark:border-sky-800/50 rounded-full px-3.5 py-1.5 shadow-2xs focus-within:border-sky-400 focus-within:bg-white dark:focus-within:bg-[#162238] focus-within:ring-2 focus-within:ring-sky-200/40 transition-all">
-              <img src={currentUser?.avatar || "https://picsum.photos/seed/myprofile/32/32"} className="w-7 h-7 rounded-full object-cover shrink-0 border border-sky-200/60 dark:border-sky-700/40" referrerPolicy="no-referrer" alt="Avatar" />
+              <img src={currentUser?.avatar || "https://picsum.photos/seed/myprofile/32/32"} className="w-8 h-8 rounded-full object-cover shrink-0 border border-white/20" referrerPolicy="no-referrer" alt="Avatar" />
               
               {/* Dynamic Auto-Expanding Textarea */}
               <textarea 
@@ -3613,7 +3630,7 @@ export const CommentsPortal = ({ postId, onClose, authorId, authorName, authorAv
                   <button 
                     type="button"
                     onClick={startVoiceRecording}
-                    className="w-7.5 h-7.5 bg-gradient-to-tr from-sky-400 via-sky-500 to-blue-600 text-white rounded-full flex items-center justify-center transition-all cursor-pointer shadow-xs ml-0.5"
+                    className="w-9 h-9 bg-[#0a84ff] text-white rounded-full flex items-center justify-center transition-colors cursor-pointer shadow-none ml-0.5"
                     title="Record Voice Note"
                   >
                     <Mic className="w-4 h-4 stroke-[2.2] text-white" />
@@ -3621,7 +3638,7 @@ export const CommentsPortal = ({ postId, onClose, authorId, authorName, authorAv
                 ) : (
                   <button 
                     type="submit"
-                    className="w-7.5 h-7.5 text-white bg-gradient-to-tr from-sky-400 via-sky-500 to-blue-600 hover:brightness-105 rounded-full transition-all flex items-center justify-center shadow-xs ml-0.5 cursor-pointer"
+                    className="w-9 h-9 text-white bg-[#0a84ff] hover:bg-[#0077e6] rounded-full transition-colors flex items-center justify-center shadow-none ml-0.5 cursor-pointer"
                     title="Send Comment"
                   >
                     <Send className="w-3.5 h-3.5 text-white" />
@@ -3792,7 +3809,7 @@ export const SharePortal = ({
         transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
         style={{ transform: 'translateZ(0)', willChange: 'transform' }}
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-[#0c121e] text-slate-900 dark:text-white rounded-t-[32px] sm:rounded-[32px] w-full max-w-lg h-auto max-h-[85dvh] flex flex-col overflow-hidden shadow-2xl transform-gpu relative border border-sky-100 dark:border-sky-900/40"
+        className="ennvo-dark-sheet bg-[#18162b] text-white rounded-t-[26px] sm:rounded-[26px] w-full max-w-lg h-auto max-h-[85dvh] flex flex-col overflow-hidden shadow-2xl transform-gpu relative border-0"
       >
         {/* Mobile Grab Handle */}
         <div className="w-10 h-1 bg-sky-200 dark:bg-sky-900/60 rounded-full mx-auto my-2.5 shrink-0 sm:hidden" />

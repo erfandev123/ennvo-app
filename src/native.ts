@@ -462,6 +462,28 @@ export const native = {
   /**
    * Request battery exemption for reliable background push on Xiaomi/Samsung/Oppo/Vivo
    */
+  /** True when Android battery optimisation may kill background push. */
+  isBatteryOptimized(): boolean {
+    try {
+      const A = getA();
+      if (!A || typeof A.isBatteryOptimized !== 'function') return false;
+      return Boolean(A.isBatteryOptimized());
+    } catch (e) {
+      return false;
+    }
+  },
+
+  /** False when the user denied the Android 13 notification permission. */
+  hasNotificationPermission(): boolean {
+    try {
+      const A = getA();
+      if (!A || typeof A.hasNotificationPermission !== 'function') return true;
+      return Boolean(A.hasNotificationPermission());
+    } catch (e) {
+      return true;
+    }
+  },
+
   requestBatteryExemption(): void {
     try {
       const A = getA();
