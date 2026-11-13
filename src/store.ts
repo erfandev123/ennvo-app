@@ -578,9 +578,7 @@ export const useAppStore = create<AppState>((set) => ({
     try { localStorage.setItem('ennvo_profile_style', style); } catch (e) {}
     set({ profileStyle: style });
   },
-  // One unified Reels design: the 2026 layout is always used, whatever an old
-  // install had saved in localStorage.
-  reelsStyle: 'design1',
+  reelsStyle: (typeof window !== 'undefined' && (localStorage.getItem('ennvo_reels_style') as 'design1' | 'design2' | 'tiktok')) || 'design1',
   setReelsStyle: (style) => {
     try { localStorage.setItem('ennvo_reels_style', style); } catch (e) {}
     set({ reelsStyle: style });

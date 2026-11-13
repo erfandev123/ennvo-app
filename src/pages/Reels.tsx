@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Play, UserPlus, Search, ChevronUp, ChevronDown, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { Play, UserPlus, Search, ChevronUp, ChevronDown, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAppStore } from '../store';
 import { subscribeReels } from '../services/postService';
@@ -44,7 +44,7 @@ const markReelAsSeen = (reelId: string) => {
 };
 
 export default function Reels() {
-  const { pushPage, currentUser, cachedReels, setCachedReels, isReelsCleanZoom, newUserWelcomeName, setNewUserWelcomeName, followingIds, globalMuted, setGlobalMuted } = useAppStore(useShallow((s: any) => ({ pushPage: s.pushPage, currentUser: s.currentUser, cachedReels: s.cachedReels, setCachedReels: s.setCachedReels, isReelsCleanZoom: s.isReelsCleanZoom, newUserWelcomeName: s.newUserWelcomeName, setNewUserWelcomeName: s.setNewUserWelcomeName, followingIds: s.followingIds, globalMuted: s.globalMuted, setGlobalMuted: s.setGlobalMuted })));
+  const { pushPage, currentUser, cachedReels, setCachedReels, isReelsCleanZoom, newUserWelcomeName, setNewUserWelcomeName, followingIds } = useAppStore(useShallow((s: any) => ({ pushPage: s.pushPage, currentUser: s.currentUser, cachedReels: s.cachedReels, setCachedReels: s.setCachedReels, isReelsCleanZoom: s.isReelsCleanZoom, newUserWelcomeName: s.newUserWelcomeName, setNewUserWelcomeName: s.setNewUserWelcomeName, followingIds: s.followingIds })));
   const [reels, setReels] = useState<Post[]>(() => {
     if (cachedReels && cachedReels.length > 0) return cachedReels;
     try {
@@ -70,20 +70,6 @@ export default function Reels() {
   const initialLoadDone = useRef(false);
   const activeReelTimerRef = useRef<any>(null);
   const scrollTickingRef = useRef(false);
-  // Playback progress of the active reel, drawn as the thin timeline at the
-  // bottom of the screen (ReelItem emits it while the video plays).
-  const [reelProgress, setReelProgress] = useState(0);
-  const [reelPlaying, setReelPlaying] = useState(true);
-
-  useEffect(() => {
-    const onProgress = (event: Event) => {
-      const detail = (event as CustomEvent).detail || {};
-      if (typeof detail.progress === 'number') setReelProgress(detail.progress);
-      if (typeof detail.playing === 'boolean') setReelPlaying(detail.playing);
-    };
-    window.addEventListener('ennvo:reel-progress', onProgress);
-    return () => window.removeEventListener('ennvo:reel-progress', onProgress);
-  }, []);
 
   // New user welcome overlay state
   const [welcomeName, setWelcomeName] = useState<string | null>(() => {
@@ -405,91 +391,66 @@ export default function Reels() {
       </AnimatePresence>
 
 
-      {/* Top bar: mute (left), Following / For you (center), search (right).
-          Matches the shared Reels design and stays out of the video. */}
-      <div
-        className={`absolute top-0 left-0 right-0 z-40 flex items-center justify-between px-1 pt-[max(calc(var(--app-safe-top)+6px),10px)] pb-2 pointer-events-none transition-opacity duration-200 lg:hidden ${
+      {/* Top Navigation Tabs: "Following" & "For You" - Extremely close together, NO vertical line divider, Spring animation */}
+      <div 
+        className={`absolute top-0 left-0 right-0 z-40 flex items-center justify-center pt-[max(calc(var(--app-safe-top)+10px),14px)] pb-2 select-none pointer-events-none transition-opacity duration-200 lg:hidden ${
           isReelsCleanZoom ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
-        <button
-          type="button"
-          onClick={() => setGlobalMuted(!globalMuted)}
-          className="pointer-events-auto w-[46px] h-[46px] flex items-center justify-center text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]"
-          aria-label={globalMuted ? 'Unmute' : 'Mute'}
-        >
-          {globalMuted ? <VolumeX className="w-6 h-6" /> : <Volume2 className="w-6 h-6" />}
-        </button>
+        <div className="flex items-center space-x-1 pointer-events-auto select-none">
+          <motion.button
+            type="button"
+            onClick={() => setActiveTab('following')}
+            animate={{ 
+              scale: activeTab === 'following' ? 1.05 : 0.85, 
+              y: activeTab === 'following' ? 0 : 3,
+              opacity: activeTab === 'following' ? 1 : 0.55
+            }}
+            transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+            className="px-1 py-0.5 text-[13.5px] font-bold text-white relative flex flex-col items-center cursor-pointer select-none"
+          >
+            <span>Following</span>
+            {activeTab === 'following' && (
+              <motion.span 
+                layoutId="reelsActiveTabIndicator"
+                className="w-4 h-[2.5px] bg-white rounded-full mt-0.5 shadow-xs" 
+                transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+              />
+            )}
+          </motion.button>
 
-        <div className="flex items-center gap-[18px] pointer-events-auto select-none">
-          {(['following', 'forYou'] as const).map((tab) => {
-            const on = activeTab === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setActiveTab(tab)}
-                className="relative px-0.5 pt-1.5 pb-2.5 text-[15.5px] text-white select-none"
-                style={{
-                  opacity: on ? 1 : 0.6,
-                  transform: on ? 'none' : 'translateY(5px) scale(0.84)',
-                  transition: 'transform 0.45s cubic-bezier(0.22,1,0.36,1), opacity 0.3s',
-                }}
-              >
-                <span className={on ? 'font-medium' : 'font-normal'}>
-                  {tab === 'following' ? 'Following' : 'For you'}
-                </span>
-                <span
-                  className="absolute left-1/2 -translate-x-1/2 bottom-[3px] w-[18px] h-[2px] rounded-full bg-white"
-                  style={{
-                    transform: `translateX(-50%) scaleX(${on ? 1 : 0})`,
-                    transition: 'transform 0.4s cubic-bezier(0.22,1,0.36,1)',
-                  }}
-                />
-              </button>
-            );
-          })}
+          <motion.button
+            type="button"
+            onClick={() => setActiveTab('forYou')}
+            animate={{ 
+              scale: activeTab === 'forYou' ? 1.05 : 0.85, 
+              y: activeTab === 'forYou' ? 0 : 3,
+              opacity: activeTab === 'forYou' ? 1 : 0.55
+            }}
+            transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+            className="px-1 py-0.5 text-[13.5px] font-bold text-white relative flex flex-col items-center cursor-pointer select-none"
+          >
+            <span>For You</span>
+            {activeTab === 'forYou' && (
+              <motion.span 
+                layoutId="reelsActiveTabIndicator"
+                className="w-4 h-[2.5px] bg-white rounded-full mt-0.5 shadow-xs" 
+                transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+              />
+            )}
+          </motion.button>
         </div>
-
-        <button
-          type="button"
-          onClick={() => pushPage('search')}
-          className="pointer-events-auto w-[46px] h-[46px] flex items-center justify-center text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]"
-          title="Search"
-          aria-label="Search"
-        >
-          <Search className="w-6 h-6 stroke-[1.7]" />
-        </button>
       </div>
 
-      {/* Desktop search entry (the mobile top bar is hidden on lg). */}
-      <div className={`hidden lg:block absolute top-[max(calc(var(--app-safe-top)+10px),16px)] right-7 z-40 transition-opacity duration-200 ${isReelsCleanZoom ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'}`}>
-        <button
-          type="button"
+      {/* Top Right Search Button */}
+      <div className={`absolute top-[max(calc(var(--app-safe-top)+10px),16px)] right-4 md:right-8 z-40 transition-opacity duration-300 ${isReelsCleanZoom ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'}`}>
+        <button 
           onClick={() => pushPage('search')}
-          className="w-11 h-11 rounded-full flex items-center justify-center text-gray-800 dark:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+          className="p-2 text-white md:text-gray-800 dark:md:text-white hover:opacity-80 transition-all drop-shadow-sm flex items-center justify-center cursor-pointer"
           title="Search"
-          aria-label="Search"
         >
-          <Search className="w-5 h-5 stroke-[2]" />
+          <Search className="w-5 h-5 text-white md:text-gray-800 dark:md:text-white stroke-[2.2]" />
         </button>
-      </div>
-
-      {/* Thin playback timeline. It is visible while the reel plays and stays
-          exactly on the last position when the video is stopped or paused. */}
-      <div
-        className="absolute z-30 left-4 right-4 h-[2px] rounded-full bg-white/22 overflow-hidden pointer-events-none lg:hidden"
-        style={{ bottom: 'calc(72px + var(--app-safe-bottom))' }}
-        aria-hidden="true"
-      >
-        <i
-          className="block h-full w-full bg-white origin-left"
-          style={{
-          transform: `scaleX(${Math.min(1, Math.max(0, reelProgress))})`,
-          transition: 'transform 0.12s linear',
-          opacity: reelPlaying ? 1 : 0,
-        }}
-        />
       </div>
 
       {/* PC Only Clean 2D Up/Down Navigation Floating Controller (Lag-Free, No Black Glow) */}
