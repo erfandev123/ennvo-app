@@ -2,7 +2,6 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { initAppLinks } from './services/appLinks';
-import { applyPendingOpen } from './services/pendingOpen';
 
 /* ------------------------------------------------------------------ *
  * 1. Theme first, before anything paints (no white flash in dark mode)
@@ -26,9 +25,11 @@ if (typeof window !== 'undefined') {
   try {
     const forced = localStorage.getItem('ennvo_lite');
     const nav = navigator as any;
+    const isMobileViewport = window.innerWidth < 768;
     const lowEnd =
-      (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 2) ||
-      (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4);
+      isMobileViewport &&
+      ((typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 2) ||
+        (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4));
     const lite = forced === 'on' || (forced !== 'off' && lowEnd);
     if (lite) document.documentElement.classList.add('ennvo-lite');
   } catch (e) {}
@@ -107,40 +108,13 @@ warmUp();
  * ------------------------------------------------------------------ */
 const container = document.getElementById('root');
 if (container) {
-  // A notification tap is applied before the first render: the app opens
-  // straight in the chat or on the activity instead of showing the reels feed
-  // for a moment first.
-  try {
-    applyPendingOpen();
-  } catch (e) {}
   createRoot(container).render(<App />);
 }
 
-/* Hand the native launch splash over to the first React frame. There is no
-   second web splash anymore: the Android core-splashscreen stays visible until
-   this call, so the user sees exactly one uninterrupted Ennvo symbol. */
-const notifyNativeReady = () => {
-  try {
-    const w = window as any;
-    const A = w.Android || w.AndroidInterface;
-    if (A && typeof A.appReady === 'function') A.appReady();
-  } catch (e) {}
-};
-if (typeof requestAnimationFrame === 'function') {
-  requestAnimationFrame(() => requestAnimationFrame(notifyNativeReady));
-} else {
-  setTimeout(notifyNativeReady, 60);
-}
-// Safety net: MainActivity also dismisses the splash after 3.5 s.
-setTimeout(notifyNativeReady, 3200);
-
 /* ------------------------------------------------------------------ *
- * 6. Service worker: web only (a Capacitor WebView is already offline
- *    capable and registering there only wastes startup time).
+ * 6. Service worker for fast web caching and offline support
  * ------------------------------------------------------------------ */
-const isNative = typeof window !== 'undefined' && !!((window as any).Android || (window as any).AndroidInterface);
-
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !isNative) {
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     idle(() => {
       navigator.serviceWorker.register('/sw.js').catch((err) => {

@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { User as AppUser } from './types';
-import { primePendingOpen } from './native';
 import { persist, trimChatCache, trimReelsCache } from './utils/persist';
 
 export type PageType = 'home' | 'search' | 'reels' | 'messages' | 'notifications' | 'create' | 'profile' | 'settings' | 'edit-profile' | 'admin';
@@ -142,8 +141,48 @@ type AppState = {
   setShowAccountSwitcherModal: (show: boolean) => void;
   appTheme: 'light' | 'dark';
   setAppTheme: (theme: 'light' | 'dark') => void;
+  reducedMotion: boolean;
+  setReducedMotion: (val: boolean) => void;
+  fontScale: 'compact' | 'standard' | 'comfortable';
+  setFontScale: (scale: 'compact' | 'standard' | 'comfortable') => void;
+  autoplayMedia: 'always' | 'wifi_only' | 'off';
+  setAutoplayMedia: (mode: 'always' | 'wifi_only' | 'off') => void;
+  dataSaverMode: boolean;
+  setDataSaverMode: (val: boolean) => void;
+  highQualityUploads: boolean;
+  setHighQualityUploads: (val: boolean) => void;
+  enterToSend: boolean;
+  setEnterToSend: (val: boolean) => void;
+  showTypingIndicator: boolean;
+  setShowTypingIndicator: (val: boolean) => void;
+  readReceipts: boolean;
+  setReadReceipts: (val: boolean) => void;
+  hiddenKeywords: string[];
+  setHiddenKeywords: (keywords: string[]) => void;
+  allowIncomingCalls: 'everyone' | 'friends' | 'no_one';
+  setAllowIncomingCalls: (mode: 'everyone' | 'friends' | 'no_one') => void;
+  autoMuteOnJoin: boolean;
+  setAutoMuteOnJoin: (val: boolean) => void;
   newUserWelcomeName: string | null;
   setNewUserWelcomeName: (name: string | null) => void;
+  isDesktopReelCommentsOpen: boolean;
+  setIsDesktopReelCommentsOpen: (open: boolean) => void;
+  reelEngagement: Record<string, {
+    liked?: boolean;
+    likesCount?: number;
+    saved?: boolean;
+    reposted?: boolean;
+    repostsCount?: number;
+    commentsCount?: number;
+  }>;
+  patchReelEngagement: (reelId: string, patch: {
+    liked?: boolean;
+    likesCount?: number;
+    saved?: boolean;
+    reposted?: boolean;
+    repostsCount?: number;
+    commentsCount?: number;
+  }) => void;
 };
 
 const URL_PAGE_MAP: Record<string, PageType> = {
@@ -178,19 +217,6 @@ const pageFromPath = (raw?: string): PageType | null => {
 };
 
 const getInitialPage = (): PageType => {
-  // A notification tap is handled natively before the WebView starts. Use that
-  // pending target as the very first screen so a chat opens directly instead of
-  // flashing the Reels feed and then jumping.
-  const nativePending = primePendingOpen();
-  if (nativePending) {
-    if (nativePending.type === 'chat' && nativePending.convId) return 'messages';
-    const pendingPage = nativePending.url ? pageFromPath(nativePending.url) : null;
-    if (pendingPage) return pendingPage;
-    if (nativePending.type === 'activity') return 'notifications';
-  }
-
-  // A direct URL (e.g. /feed, /notifications, /messages/xyz) must open the
-  // matching tab immediately instead of flashing a random page first.
   if (typeof window !== 'undefined') {
     const first = window.location.pathname
       .replace(/^\/+/, '')
@@ -199,14 +225,18 @@ const getInitialPage = (): PageType => {
     if (URL_PAGE_MAP[first]) return URL_PAGE_MAP[first];
     if (first) return 'home';
   }
-  // The app always opens on the Reels feed (like Instagram/TikTok). Only a real
-  // URL/deep link or notification target above can send the user somewhere else.
   return 'home';
 };
 
 const getInitialActiveChat = (): string | null => {
-  const pending = primePendingOpen();
-  return pending?.type === 'chat' && pending.convId ? pending.convId : null;
+  if (typeof window !== 'undefined') {
+    const parts = window.location.pathname.replace(/^\/+/, '').split('/').filter(Boolean);
+    const prefix = parts[0]?.toLowerCase();
+    if ((prefix === 'messages' || prefix === 'chat' || prefix === 'm' || prefix === 'massage') && parts[1]) {
+      return decodeURIComponent(parts[1]);
+    }
+  }
+  return null;
 };
 
 const getInitialUserCache = (): Record<string, CachedUser> => {
@@ -595,6 +625,79 @@ export const useAppStore = create<AppState>((set) => ({
     } catch (e) {}
     set({ appTheme: theme });
   },
+  reducedMotion: typeof window !== 'undefined' && localStorage.getItem('ennvo_reduced_motion') === 'true',
+  setReducedMotion: (val) => {
+    try {
+      localStorage.setItem('ennvo_reduced_motion', String(val));
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.toggle('reduce-motion', val);
+      }
+    } catch (e) {}
+    set({ reducedMotion: val });
+  },
+  fontScale: (typeof window !== 'undefined' && (localStorage.getItem('ennvo_font_scale') as 'compact' | 'standard' | 'comfortable')) || 'standard',
+  setFontScale: (scale) => {
+    try {
+      localStorage.setItem('ennvo_font_scale', scale);
+      if (typeof document !== 'undefined') {
+        document.documentElement.setAttribute('data-font-scale', scale);
+      }
+    } catch (e) {}
+    set({ fontScale: scale });
+  },
+  autoplayMedia: (typeof window !== 'undefined' && (localStorage.getItem('ennvo_autoplay_media') as 'always' | 'wifi_only' | 'off')) || 'always',
+  setAutoplayMedia: (mode) => {
+    try { localStorage.setItem('ennvo_autoplay_media', mode); } catch (e) {}
+    set({ autoplayMedia: mode });
+  },
+  dataSaverMode: typeof window !== 'undefined' && localStorage.getItem('ennvo_data_saver') === 'true',
+  setDataSaverMode: (val) => {
+    try { localStorage.setItem('ennvo_data_saver', String(val)); } catch (e) {}
+    set({ dataSaverMode: val });
+  },
+  highQualityUploads: typeof window !== 'undefined' ? localStorage.getItem('ennvo_hq_uploads') !== 'false' : true,
+  setHighQualityUploads: (val) => {
+    try { localStorage.setItem('ennvo_hq_uploads', String(val)); } catch (e) {}
+    set({ highQualityUploads: val });
+  },
+  enterToSend: typeof window !== 'undefined' ? localStorage.getItem('ennvo_enter_to_send') !== 'false' : true,
+  setEnterToSend: (val) => {
+    try { localStorage.setItem('ennvo_enter_to_send', String(val)); } catch (e) {}
+    set({ enterToSend: val });
+  },
+  showTypingIndicator: typeof window !== 'undefined' ? localStorage.getItem('ennvo_show_typing') !== 'false' : true,
+  setShowTypingIndicator: (val) => {
+    try { localStorage.setItem('ennvo_show_typing', String(val)); } catch (e) {}
+    set({ showTypingIndicator: val });
+  },
+  readReceipts: typeof window !== 'undefined' ? localStorage.getItem('ennvo_read_receipts') !== 'false' : true,
+  setReadReceipts: (val) => {
+    try { localStorage.setItem('ennvo_read_receipts', String(val)); } catch (e) {}
+    set({ readReceipts: val });
+  },
+  hiddenKeywords: (() => {
+    try {
+      if (typeof window === 'undefined') return [];
+      const raw = localStorage.getItem('ennvo_hidden_keywords');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  })(),
+  setHiddenKeywords: (keywords) => {
+    try { localStorage.setItem('ennvo_hidden_keywords', JSON.stringify(keywords)); } catch (e) {}
+    set({ hiddenKeywords: keywords });
+  },
+  allowIncomingCalls: (typeof window !== 'undefined' && (localStorage.getItem('ennvo_allow_calls') as 'everyone' | 'friends' | 'no_one')) || 'everyone',
+  setAllowIncomingCalls: (mode) => {
+    try { localStorage.setItem('ennvo_allow_calls', mode); } catch (e) {}
+    set({ allowIncomingCalls: mode });
+  },
+  autoMuteOnJoin: typeof window !== 'undefined' && localStorage.getItem('ennvo_auto_mute_call') === 'true',
+  setAutoMuteOnJoin: (val) => {
+    try { localStorage.setItem('ennvo_auto_mute_call', String(val)); } catch (e) {}
+    set({ autoMuteOnJoin: val });
+  },
   newUserWelcomeName: typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ennvo_new_user_welcome') : null,
   setNewUserWelcomeName: (name) => {
     try {
@@ -603,5 +706,18 @@ export const useAppStore = create<AppState>((set) => ({
     } catch (e) {}
     set({ newUserWelcomeName: name });
   },
+  isDesktopReelCommentsOpen: false,
+  setIsDesktopReelCommentsOpen: (open) => set({ isDesktopReelCommentsOpen: open }),
+  reelEngagement: {},
+  patchReelEngagement: (reelId, patch) => set((state) => ({
+    reelEngagement: {
+      ...state.reelEngagement,
+      [reelId]: {
+        ...(state.reelEngagement[reelId] || {}),
+        ...patch,
+      },
+    },
+  })),
 }));
+
 

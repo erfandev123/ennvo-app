@@ -2,10 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- Android WebView & Mobile Touch Performance Optimizations -->
-    <!-- interactive-widget=resizes-visual: the Android shell already resizes
-         the WebView by the keyboard height, so the layout viewport must not be
-         resized a second time (that was the "page jumps up" bug). -->
+    <!-- Web & Mobile Browser Touch Performance Optimizations -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-visual" />
     <meta name="theme-color" content="#0ea5e9" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -66,17 +63,22 @@
     <meta name="twitter:image" content="https://ennvo.vercel.app/og-image.jpg?v=3" />
     <meta name="twitter:image:alt" content="Ennvo social platform by Erfan Sarker" />
 
-    <!-- Icons & Manifest (circular PNGs; new URLs bypass stale browser/CDN favicon caches) -->
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=5" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=5" />
-    <link rel="icon" href="/favicon.ico?v=5" sizes="16x16 32x32 48x48 64x64" />
-    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=5" />
-    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png?v=5" />
-    <link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png?v=5" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=5" />
-    <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=5" />
-    <link rel="apple-touch-icon" sizes="192x192" href="/favicon-192.png?v=5" />
-    <link rel="mask-icon" href="/favicon-192.png?v=5" color="#0ea5e9" />
+    <!-- Browser tab icons: crisp transparent Ennvo E symbol (adapts dark/white to tab theme) -->
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=6" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=6" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=6" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png?v=6" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png?v=6" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=6" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-white-16.png?v=6" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-white-32.png?v=6" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-white-48.png?v=6" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-white-96.png?v=6" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="144x144" href="/favicon-white-144.png?v=6" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-white-192.png?v=6" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.ico?v=6" sizes="16x16 32x32 48x48 64x64" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icon-192.png?v=5" />
+    <link rel="mask-icon" href="/favicon-192.png?v=6" color="#0ea5e9" />
     <link rel="manifest" href="/manifest.json" />
 
     <!-- Fonts load without blocking the first paint (critical on slow networks) -->
@@ -86,10 +88,10 @@
       rel="preload"
       as="style"
       data-async-css="1"
-      href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@600;700;800;900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     />
     <noscript>
-      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@600;700;800;900&display=swap" />
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" />
     </noscript>
     <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
     <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
@@ -270,7 +272,7 @@
           "name": "Ennvo",
           "alternateName": ["Ennvo App", "Ennvoapp", "Ennvo Social", "Envo", "Envo Social Media", "Enovo", "Enovo Imbo", "Ennvo Platform", "Invo", "Innvo", "Emvo", "Envvo", "Ennuo"],
           "applicationCategory": "SocialNetworkingApplication",
-          "operatingSystem": "Android, Web",
+          "operatingSystem": "Web",
           "url": "https://ennvo.vercel.app/",
           "description": "Ennvo is an ultra-fast social media platform featuring real-time HD audio and video calls, short reels, stories, and direct messaging.",
           "author": {
@@ -303,7 +305,7 @@
     }
     </script>
     
-    <!-- Android WebView Hardware Acceleration & Fast Render CSS -->
+    <!-- Hardware Acceleration & Fast Render CSS -->
     <style>
       * {
         -webkit-tap-highlight-color: transparent !important;
@@ -344,7 +346,7 @@
     <noscript>
       <main style="max-width: 760px; margin: 0 auto; padding: 32px 20px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; line-height: 1.6;">
         <h1>Ennvo — Official Social Media App by Erfan Sarker</h1>
-        <p>Ennvo is a free social media platform for sharing short video reels, posting stories, chatting with friends, and making real-time HD audio and video calls. Ennvo was founded by <strong>Erfan Sarker</strong>, a software engineer from Bangladesh, with co-developer and partner <strong>Rita Akter</strong>.</p>
+        <p>Ennvo is a free social media platform for sharing short video reels, posting stories, chatting with friends, and making real-time HD audio and video calls. Ennvo was founded by <strong>Erfan Sarker</strong>, a software engineer from Bangladesh, with the 10-person Ennvo engineering and product team.</p>
         <h2>What you can do on Ennvo</h2>
         <ul>
           <li>Watch and share short video reels</li>
@@ -353,7 +355,7 @@
           <li>Make HD audio and video calls</li>
           <li>Discover creators, communities, and trending content</li>
         </ul>
-        <p><a href="https://ennvo.vercel.app/">Open Ennvo</a> · <a href="/landing">Landing</a> · <a href="/about">About Ennvo, founder Erfan Sarker and co-developer Rita Akter</a> · <a href="/blog">Blog</a> · <a href="/help">Help Center</a> · <a href="/feed">Watch reels</a> · <a href="/search">Discover creators</a></p>
+        <p><a href="https://ennvo.vercel.app/">Open Ennvo</a> · <a href="/landing">Landing</a> · <a href="/about">About Ennvo &amp; founder Erfan Sarker</a> · <a href="/apply">Partner &amp; Work</a> · <a href="/blog">Blog</a> · <a href="/help">Help Center</a> · <a href="/feed">Watch reels</a> · <a href="/search">Discover creators</a></p>
         <p>Please enable JavaScript to use all interactive features of Ennvo.</p>
       </main>
     </noscript>

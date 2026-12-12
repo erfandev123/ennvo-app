@@ -289,15 +289,15 @@ export const AnalyticsModal = () => {
           {/* Likes */}
           <div className="p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-col justify-between">
             <div className="flex items-center justify-between">
-              <div className="p-2 rounded-xl bg-rose-500/10 text-rose-400">
-                <Heart className="w-4 h-4 fill-rose-500/30" />
+              <div className="p-2 rounded-xl bg-[#0a84ff]/10 text-[#0a84ff]">
+                <Heart className="w-4 h-4 fill-[#0a84ff]/30" />
               </div>
-              <Sparkles className="w-3.5 h-3.5 text-rose-400" />
+              <Sparkles className="w-3.5 h-3.5 text-[#0a84ff]" />
             </div>
             <div className="mt-2.5">
               <div className="text-xl font-bold text-white tracking-tight">{totalLikes}</div>
               <div className="text-[11px] text-zinc-400 flex items-center space-x-1 mt-0.5">
-                <Flame className="w-3 h-3 text-rose-400" />
+                <Flame className="w-3 h-3 text-[#0a84ff]" />
                 <span>Reactions</span>
               </div>
             </div>

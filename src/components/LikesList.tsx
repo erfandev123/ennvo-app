@@ -206,7 +206,7 @@ export const LikesList = () => {
           >
             <div className="flex items-center justify-between p-4 border-b border-gray-50 bg-white sticky top-0 z-10">
               <div className="flex items-center space-x-2">
-                <Heart className="w-5 h-5 text-red-500 fill-red-500" />
+                <Heart className="w-5 h-5 text-[#0a84ff] fill-[#0a84ff]" />
                 <h3 className="font-normal text-gray-900 tracking-tight">Likes</h3>
               </div>
               <button onClick={handleClose} className="p-2 hover:bg-gray-100 rounded-full transition-colors">

@@ -24,7 +24,6 @@ import {
 } from 'firebase/firestore';
 import { notifyUser } from './pushGateway';
 import { db } from '../firebase';
-import { bridge } from '../native/bridge';
 import { getCachedAppConfig } from './appConfigService';
 import { playIncomingRingtone, playOutgoingRingtone, stopCallSounds } from './soundService';
 
@@ -61,7 +60,6 @@ let reconnectAttempts = 0;
 let isCallConnected = false;
 let currentCallType: 'audio' | 'video' = 'audio';
 let activeCallPartnerName = '';
-let nativeCallAnnounced = false;
 
 // Active Firestore listeners. They are detached in cleanupMedia so a finished
 // call can never keep a snapshot stream (or a retry loop) alive.
@@ -318,8 +316,8 @@ export const setVideoDisabled = (disabled: boolean): boolean => {
   return disabled;
 };
 
-export const setSpeaker = (on: boolean) => {
-  bridge.setSpeaker(on);
+export const setSpeaker = (_on: boolean) => {
+  // Handled by browser audio element volume in CallOverlay
 };
 
 export const stopRingtone = () => {
@@ -334,15 +332,11 @@ const detachCallListeners = () => {
   answeringRestart = false;
   lastAppliedAnswerSdp = '';
   lastAppliedOfferSdp = '';
-  nativeCallAnnounced = false;
 };
 
 export const cleanupMedia = () => {
   stopRingtone();
   detachCallListeners();
-  bridge.endCall();
-  bridge.dismissIncomingCall();
-  bridge.setPip(false, 0, 0);
 
   stopStream(localStream);
   localStream = null;
@@ -423,12 +417,6 @@ const createPeer = (
     notifyStreamChanges();
   };
 
-  // A WebRTC connection needs a tiny nudge on some Android WebViews before the
-  // remote audio is actually routed to the earpiece/speaker.
-  if (type === 'audio') {
-    try { bridge.setSpeaker(false); } catch (e) {}
-  }
-
   return pc;
 };
 
@@ -467,26 +455,12 @@ export const subscribeIncomingCalls = (userId: string, callback: (call: CallData
     if (ringingCalls.length > 0) {
       const topCall = ringingCalls[0];
       hadRinging = true;
-
-      // FCM already creates the notification when the app is closed. This path
-      // covers the app being alive but backgrounded; the native id is the same,
-      // so this replaces (never duplicates) the push notification.
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        bridge.showIncomingCall(
-          topCall.callerName || 'Ennvo User',
-          topCall.callerAvatar || '',
-          topCall.type === 'video' ? 'video' : 'voice',
-          topCall.id
-        );
-      }
-
       callback(topCall);
       return;
     }
 
     if (hadRinging) {
       hadRinging = false;
-      bridge.dismissIncomingCall();
       callback(null);
     }
   }, (err) => console.warn('[CallService] incoming calls error:', err));
@@ -629,11 +603,6 @@ export const initiateCall = async (
 
       stopRingtone();
       isCallConnected = true;
-      if (!nativeCallAnnounced) {
-        nativeCallAnnounced = true;
-        bridge.startCall(receiver.name || 'Ennvo Call', type === 'video', callId);
-        bridge.setPip(true, 9, 16);
-      }
       onCallStatusChange('accepted');
 
       // Drain candidates that arrived before the answer.
@@ -678,7 +647,6 @@ export const acceptIncomingCall = async (
 ): Promise<{ stream: MediaStream }> => {
   cleanupMedia();
   stopRingtone();
-  bridge.dismissIncomingCall();
 
   const callId = call.id;
   currentCallType = call.type === 'video' ? 'video' : 'audio';
@@ -691,13 +659,6 @@ export const acceptIncomingCall = async (
   if (latest && (latest.status === 'ended' || latest.status === 'rejected')) {
     stopStream(await mediaPromise.catch(() => null));
     throw new Error('Call has already ended');
-  }
-
-  // Native call service + audio mode first: the user hears/sees the call
-  // screen immediately while the SDP handshake finishes.
-  if (!nativeCallAnnounced) {
-    nativeCallAnnounced = true;
-    bridge.startCall(latest?.callerName || call.callerName || 'Ennvo Call', currentCallType === 'video', callId);
   }
 
   let offer = latest?.offer || call.offer;
@@ -765,7 +726,6 @@ export const acceptIncomingCall = async (
   }
 
   isCallConnected = true;
-  bridge.setPip(true, 9, 16);
   onCallStatusChange('accepted');
 
   // Receiver-side ICE restart: the caller may write a new offer at any time.
@@ -813,7 +773,6 @@ export const acceptIncomingCall = async (
 
 export const rejectCall = async (callId: string) => {
   markCallHandled(callId);
-  bridge.dismissIncomingCall();
   stopRingtone();
   try {
     await updateDoc(doc(db, 'calls', callId), { status: 'rejected' });
@@ -823,8 +782,6 @@ export const rejectCall = async (callId: string) => {
 
 export const endCall = async (callId: string) => {
   markCallHandled(callId);
-  bridge.dismissIncomingCall();
-  bridge.endCall();
   stopRingtone();
   try {
     if (callId) {
@@ -833,15 +790,3 @@ export const endCall = async (callId: string) => {
   } catch (e) {}
   cleanupMedia();
 };
-
-// Wire Native Hangup Callback
-if (typeof window !== 'undefined') {
-  const w = window as any;
-  w.onNativeHangup = () => {
-    if (activeCallId) {
-      endCall(activeCallId);
-    } else {
-      cleanupMedia();
-    }
-  };
-}

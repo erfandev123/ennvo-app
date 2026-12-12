@@ -16,6 +16,7 @@ import { db, auth } from "../firebase";
 import { deleteMedia, uploadMedia } from "./githubStorage";
 import { ensureFirebaseAuth } from "./authService";
 import { generateVideoThumbnail } from "../utils";
+import { filterActiveUserStories } from "../utils/storyUtils";
 
 export interface Story {
   id: string;
@@ -182,6 +183,35 @@ export const subscribeStories = (
         preloadStoryMedia(stories);
         callback(stories);
       });
+    }
+  );
+};
+
+export const subscribeUserActiveStories = (
+  userId: string,
+  callback: (stories: Story[]) => void
+) => {
+  if (!userId) {
+    callback([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, "stories"),
+    where("authorId", "==", userId),
+    limit(20)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const raw = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as any),
+      })) as Story[];
+      callback(filterActiveUserStories(raw, userId));
+    },
+    (err) => {
+      console.warn("User stories listener error:", err?.message);
+      callback([]);
     }
   );
 };

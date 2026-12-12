@@ -69,6 +69,15 @@ export default function StatusNoteModal({
     }
   }, [isOpen, mode, currentNote, currentUser, setIsBottomNavHidden]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   if (typeof document === "undefined") return null;
 
   const handleShareNote = async () => {
@@ -127,50 +136,60 @@ export default function StatusNoteModal({
       {isOpen && (
         <motion.div
           key="status-note-modal"
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 15 }}
-          transition={{ duration: 0.18, ease: "easeOut" }}
-          className="fixed inset-0 z-[99999] flex flex-col bg-[#f8f9fc] dark:bg-[#090a0f] h-[100dvh] w-full select-none overflow-hidden font-sans [webkit-font-smoothing:antialiased]"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16, ease: "easeOut" }}
+          onClick={onClose}
+          className="fixed inset-0 z-[99999] flex flex-col md:items-center md:justify-center md:bg-black/60 md:backdrop-blur-md md:p-6 select-none overflow-hidden font-sans [webkit-font-smoothing:antialiased]"
         >
-          {/* Seamless lag-free ambient top soft blue gradient glow matching feed */}
-          <div
-            className="pointer-events-none fixed top-0 left-0 right-0 h-[320px] bg-gradient-to-b from-sky-400/[0.22] via-blue-500/[0.08] to-transparent dark:from-blue-600/[0.25] dark:via-blue-800/[0.08] dark:to-transparent z-0"
-            aria-hidden="true"
-          />
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex flex-col bg-[#f8f9fc] dark:bg-[#090a0f] h-[100dvh] w-full md:h-auto md:max-h-[86vh] md:w-full md:max-w-[500px] md:rounded-[32px] md:border md:border-black/10 md:dark:border-white/15 md:shadow-[0_24px_64px_rgba(0,0,0,0.4)] overflow-hidden"
+          >
+            {/* Seamless lag-free ambient top soft blue gradient glow matching feed */}
+            <div
+              className="pointer-events-none absolute top-0 left-0 right-0 h-[280px] bg-gradient-to-b from-sky-400/[0.22] via-blue-500/[0.08] to-transparent dark:from-blue-600/[0.25] dark:via-blue-800/[0.08] dark:to-transparent z-0"
+              aria-hidden="true"
+            />
 
-          {/* Seamless Header - NO white solid background, NO border line, pure fluid blur */}
-          <div className="relative px-4 py-3 flex items-center justify-between pt-[calc(var(--app-safe-top)+12px)] bg-transparent z-20 shrink-0">
-            {/* Close round frosted button */}
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-10 h-10 rounded-full bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.1] dark:hover:bg-white/[0.14] text-neutral-800 dark:text-neutral-200 transition-all flex items-center justify-center cursor-pointer border border-black/[0.04] dark:border-white/10 backdrop-blur-md"
-              title="Close"
-            >
-              <X className="w-5 h-5" strokeWidth={2.4} />
-            </button>
+            {/* Seamless Header */}
+            <div className="relative px-4 py-3 flex items-center justify-between pt-[calc(var(--app-safe-top)+12px)] md:pt-4 bg-transparent z-20 shrink-0">
+              {/* Close round frosted button */}
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-10 h-10 rounded-full bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.1] dark:hover:bg-white/[0.14] text-neutral-800 dark:text-neutral-200 transition-all flex items-center justify-center cursor-pointer border border-black/[0.04] dark:border-white/10 backdrop-blur-md"
+                title="Close"
+                aria-label="Close Note Editor"
+              >
+                <X className="w-5 h-5" strokeWidth={2.2} />
+              </button>
 
-            {/* Title floating seamlessly */}
-            <div className="flex flex-col items-center">
-              <h3 className="font-extrabold text-neutral-900 dark:text-white text-[18px] tracking-tight leading-tight">
-                {mode === "edit" ? "Edit note" : "New note"}
-              </h3>
-              <span className="text-[11.5px] font-medium text-neutral-500 dark:text-neutral-400">
-                {mode === "edit" ? "Update your thought" : "Share with friends"}
-              </span>
+              {/* Title floating seamlessly */}
+              <div className="flex flex-col items-center">
+                <h3 className="font-semibold text-neutral-900 dark:text-white text-[17px] tracking-tight leading-tight">
+                  {mode === "edit" ? "Edit note" : "New note"}
+                </h3>
+                <span className="text-[11.5px] font-normal text-neutral-500 dark:text-neutral-400">
+                  {mode === "edit" ? "Update your thought" : "Share with friends"}
+                </span>
+              </div>
+
+              {/* Share gradient action button */}
+              <button
+                type="button"
+                disabled={!noteText.trim() || isSaving}
+                onClick={handleShareNote}
+                className="px-5 py-2 rounded-full bg-[#0a84ff] hover:bg-[#0077e6] text-white font-medium text-[14px] disabled:opacity-40 disabled:cursor-not-allowed transition-all border-0 shadow-sm cursor-pointer"
+              >
+                {isSaving ? "Saving..." : mode === "edit" ? "Save" : "Share"}
+              </button>
             </div>
-
-            {/* Share gradient action button */}
-            <button
-              type="button"
-              disabled={!noteText.trim() || isSaving}
-              onClick={handleShareNote}
-              className="px-5 py-2 rounded-full bg-gradient-to-r from-sky-500 via-blue-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold text-[14px] disabled:opacity-40 disabled:cursor-not-allowed transition-all border-0 shadow-md cursor-pointer"
-            >
-              {isSaving ? "Saving..." : mode === "edit" ? "Save" : "Share"}
-            </button>
-          </div>
 
           {/* Content Area */}
           <div className="flex-1 overflow-y-auto px-4 py-5 flex flex-col items-center justify-between relative z-10 scrollbar-hide max-w-lg mx-auto w-full">
@@ -262,7 +281,7 @@ export default function StatusNoteModal({
                   type="button"
                   disabled={isSaving}
                   onClick={handleDeleteNote}
-                  className="w-full bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 font-semibold py-3 rounded-2xl transition-all text-center text-[13.5px] cursor-pointer border border-red-500/20 disabled:opacity-50 flex items-center justify-center space-x-1.5"
+                  className="w-full bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 font-medium py-3 rounded-2xl transition-all text-center text-[13.5px] cursor-pointer border border-red-500/20 disabled:opacity-50 flex items-center justify-center space-x-1.5"
                 >
                   <Trash2 className="w-4 h-4" />
                   <span>Delete current note</span>
@@ -270,6 +289,7 @@ export default function StatusNoteModal({
               )}
             </div>
           </div>
+          </motion.div>
         </motion.div>
       )}
     </AnimatePresence>,

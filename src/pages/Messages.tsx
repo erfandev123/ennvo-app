@@ -72,9 +72,17 @@ import { db } from "../firebase";
 import { subscribeNotifications } from "../services/notificationService";
 
 import { VideoSticker } from "../components/VideoSticker";
+import { StoryPreviewCard } from "../components/StoryPreviewCard";
+import {
+  isStoryReplyAttachment,
+  buildNoteReplyPayload,
+  clampMessagesSidebarWidth,
+  resolveChatThemeSurface,
+  formatPresenceSubtitle,
+  resolveBubbleHoldMenuCoords,
+} from "../utils/pcUiUtils";
 import { useAppStore } from "../store";
 import { useShallow } from "zustand/react/shallow";
-import { native } from "../native";
 import { safeFile, formatTime, downloadMediaFile, formatMediaUrl } from "../utils";
 import ChatMediaImage from "../components/ChatMediaImage";
 import {
@@ -256,12 +264,12 @@ const FollowerItem = React.memo(
             setIsOptimisticFollowing(true);
             onFollowBack(follower);
           }}
-          className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold transition-all  border-0 shrink-0 cursor-pointer ${
+          className={`px-3.5 py-1.5 rounded-full text-[12px] font-medium transition-all border-0 shrink-0 cursor-pointer ${
             isFriend
               ? "bg-neutral-100 text-neutral-800 hover:bg-neutral-200"
               : isActuallyFollowing
                 ? "bg-neutral-100 text-neutral-800 hover:bg-neutral-200"
-                : "bg-[#fe2c55] text-white hover:brightness-105 shadow-none"
+                : "bg-[#0a84ff] text-white hover:bg-[#007aff] shadow-none"
           }`}
         >
           {isFriend ? "Friends" : isActuallyFollowing ? "Following" : "Follow back"}
@@ -879,22 +887,41 @@ const MessageBubble = React.memo(function MessageBubble({
   const bubbleRef = React.useRef<HTMLDivElement>(null);
   const replyIconLeftRef = React.useRef<HTMLDivElement>(null);
   const touchStartRef = React.useRef<{ x: number; y: number } | null>(null);
+  const mouseHoldStartRef = React.useRef<{ x: number; y: number } | null>(null);
   const longPressTimerRef = React.useRef<any>(null);
+  const mouseHoldTimerRef = React.useRef<any>(null);
+  const didMouseHoldMenuRef = React.useRef<boolean>(false);
   const currentDragXRef = React.useRef<number>(0);
   const isVerticalScrollRef = React.useRef<boolean>(false);
   const isSwipeReplyActiveRef = React.useRef<boolean>(false);
 
+  React.useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+      if (mouseHoldTimerRef.current) clearTimeout(mouseHoldTimerRef.current);
+    };
+  }, []);
+
   const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    const touch = e.touches[0];
+    if (!touch) return;
+    const coords = { clientX: touch.clientX, clientY: touch.clientY };
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
     currentDragXRef.current = 0;
     isVerticalScrollRef.current = false;
     isSwipeReplyActiveRef.current = false;
     if (bubbleRef.current) {
       bubbleRef.current.style.transition = 'none';
     }
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
     longPressTimerRef.current = setTimeout(() => {
-      onLongPress(e, msg.id);
-    }, 420);
+      onLongPress({
+        preventDefault: () => {},
+        stopPropagation: () => {},
+        clientX: coords.clientX,
+        clientY: coords.clientY,
+      } as unknown as React.UIEvent, msg.id);
+    }, 390);
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
@@ -971,6 +998,50 @@ const MessageBubble = React.memo(function MessageBubble({
     touchStartRef.current = null;
   };
 
+  const cancelMouseHold = () => {
+    if (mouseHoldTimerRef.current) {
+      clearTimeout(mouseHoldTimerRef.current);
+      mouseHoldTimerRef.current = null;
+    }
+    mouseHoldStartRef.current = null;
+  };
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    // Only primary left button hold triggers PC bubble hold menu
+    if (e.button !== 0) return;
+    const coords = { clientX: e.clientX, clientY: e.clientY };
+    mouseHoldStartRef.current = { x: coords.clientX, y: coords.clientY };
+    didMouseHoldMenuRef.current = false;
+    if (mouseHoldTimerRef.current) clearTimeout(mouseHoldTimerRef.current);
+    mouseHoldTimerRef.current = setTimeout(() => {
+      mouseHoldTimerRef.current = null;
+      didMouseHoldMenuRef.current = true;
+      onContextMenu({
+        preventDefault: () => {},
+        stopPropagation: () => {},
+        clientX: coords.clientX,
+        clientY: coords.clientY,
+      } as unknown as React.MouseEvent, msg.id);
+    }, 360);
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!mouseHoldStartRef.current || !mouseHoldTimerRef.current) return;
+    const dx = e.clientX - mouseHoldStartRef.current.x;
+    const dy = e.clientY - mouseHoldStartRef.current.y;
+    if (Math.abs(dx) > 7 || Math.abs(dy) > 7) {
+      cancelMouseHold();
+    }
+  };
+
+  const handleClickCapture = (e: React.MouseEvent) => {
+    if (didMouseHoldMenuRef.current) {
+      didMouseHoldMenuRef.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
   const emojiRegex = /^[\p{Extended_Pictographic}\s]+$/u;
   const trimmedMsg = (msg.content || "").trim();
   const isEmojiOnly = emojiRegex.test(trimmedMsg) && Array.from(trimmedMsg).length <= 3 && trimmedMsg.length > 0;
@@ -980,7 +1051,11 @@ const MessageBubble = React.memo(function MessageBubble({
     <div
       id={`msg-${msg.id}`}
       className={`flex ${isMe ? "justify-end pr-0.5 sm:pr-1" : "justify-start pl-0.5 sm:pl-1"} ${isFirstInGroup ? "mt-2" : "mt-[1px]"} group relative touch-pan-y chat-msg-row-opt`}
-      onContextMenu={(e) => onLongPress(e, msg.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onContextMenu(e, msg.id);
+      }}
     >
       {!isMe && isLastInGroup && avatarUrl && (
         <img
@@ -1016,7 +1091,7 @@ const MessageBubble = React.memo(function MessageBubble({
         {/* Swipe Right to Reply Indicator */}
         <div 
           ref={replyIconLeftRef}
-          className="absolute left-[-32px] top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center bg-white/95 border border-purple-200/80 text-purple-600 rounded-full pointer-events-none z-10 opacity-0 shadow-xs"
+          className="absolute left-[-32px] top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center bg-white/95 border border-sky-200/80 text-[#0a84ff] rounded-full pointer-events-none z-10 opacity-0 shadow-xs"
         >
           <Reply className="w-3.5 h-3.5" strokeWidth={2.4} />
         </div>
@@ -1028,53 +1103,71 @@ const MessageBubble = React.memo(function MessageBubble({
         )}
 
         <div
-          onContextMenu={(e) => onContextMenu(e, msg.id)}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={cancelMouseHold}
+          onMouseLeave={cancelMouseHold}
+          onDragStart={cancelMouseHold}
+          onClickCapture={handleClickCapture}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onContextMenu(e, msg.id);
+          }}
           onDoubleClick={() => onToggleReaction(msg.id, (msg as any).reaction)}
-          className={`relative flex flex-col ${isMe ? "items-end" : "items-start"} max-w-full select-none`}
+          className={`relative flex flex-col ${isMe ? "items-end" : "items-start"} max-w-full select-none cursor-pointer`}
         >
-          {/* Reply preview inside message bubble if it's a reply */}
+          {/* Story/Note preview box above bubble, or standard in-chat reply quote */}
           {msg.replyTo && (
-            <div
-              className={`mb-1 px-2.5 py-1.5 rounded-xl text-[11px] border-l-2 transition-all max-w-full overflow-hidden flex items-center space-x-2 cursor-pointer ${
-                isMe
-                  ? "bg-black/15 text-white/95 border-white/70"
-                  : "bg-gray-200/80 text-gray-800 border-purple-500"
-              }`}
-              onClick={() => {
-                const el = document.getElementById(`msg-${msg.replyTo.id}`);
-                if (el) {
-                  el.scrollIntoView({ behavior: "smooth", block: "center" });
-                  el.style.backgroundColor = "rgba(254, 44, 85, 0.15)";
-                  setTimeout(() => { el.style.backgroundColor = ""; }, 2000);
-                }
-              }}
-            >
-              {/* Media Thumbnails inside Bubble Reply Box */}
-              {msg.replyTo.mediaUrl && (msg.replyTo.type === "image" || (!msg.replyTo.type && !msg.replyTo.stickerUrl)) && (
-                <img src={formatMediaUrl(msg.replyTo.mediaUrl)} className="w-5 h-5 rounded object-cover shrink-0 border border-black/10" alt="Reply thumbnail" referrerPolicy="no-referrer" />
-              )}
-              {(msg.replyTo.type === "sticker" || msg.replyTo.stickerUrl) && (
-                <img src={msg.replyTo.stickerUrl || msg.replyTo.mediaUrl} className="w-5 h-5 object-contain shrink-0" alt="Sticker thumbnail" referrerPolicy="no-referrer" />
-              )}
-              {msg.replyTo.type === "reel" && (
-                <div className="w-4 h-5 rounded overflow-hidden shrink-0 bg-black flex items-center justify-center">
-                  <Play className="w-2.5 h-2.5 text-white fill-white" />
-                </div>
-              )}
-              {msg.replyTo.type === "voice" && (
-                <Mic className={`w-3.5 h-3.5 shrink-0 ${isMe ? "text-white" : "text-rose-500"}`} />
-              )}
+            isStoryReplyAttachment(msg.replyTo) ? (
+              <StoryPreviewCard
+                replyTo={msg.replyTo}
+                isMe={isMe}
+                authorLabel={msg.replyTo.authorName}
+              />
+            ) : (
+              <div
+                className={`mb-1 px-2.5 py-1.5 rounded-xl text-[11px] border transition-all max-w-full overflow-hidden flex items-center space-x-2 cursor-pointer ${
+                  isMe
+                    ? "bg-black/15 text-white/95 border-white/25"
+                    : "bg-gray-200/80 text-gray-800 border-gray-300/70"
+                }`}
+                onClick={() => {
+                  const el = document.getElementById(`msg-${msg.replyTo.id}`);
+                  if (el) {
+                    el.scrollIntoView({ behavior: "smooth", block: "center" });
+                    el.style.backgroundColor = "rgba(10, 132, 255, 0.14)";
+                    setTimeout(() => { el.style.backgroundColor = ""; }, 2000);
+                  }
+                }}
+              >
+                {/* Media Thumbnails inside Bubble Reply Box */}
+                {msg.replyTo.mediaUrl && (msg.replyTo.type === "image" || (!msg.replyTo.type && !msg.replyTo.stickerUrl)) && (
+                  <img src={formatMediaUrl(msg.replyTo.mediaUrl)} className="w-5 h-5 rounded object-cover shrink-0 border border-black/10" alt="Reply thumbnail" referrerPolicy="no-referrer" />
+                )}
+                {(msg.replyTo.type === "sticker" || msg.replyTo.stickerUrl) && (
+                  <img src={msg.replyTo.stickerUrl || msg.replyTo.mediaUrl} className="w-5 h-5 object-contain shrink-0" alt="Sticker thumbnail" referrerPolicy="no-referrer" />
+                )}
+                {msg.replyTo.type === "reel" && (
+                  <div className="w-4 h-5 rounded overflow-hidden shrink-0 bg-black flex items-center justify-center">
+                    <Play className="w-2.5 h-2.5 text-white fill-white" />
+                  </div>
+                )}
+                {msg.replyTo.type === "voice" && (
+                  <Mic className={`w-3.5 h-3.5 shrink-0 ${isMe ? "text-white" : "text-[#0a84ff]"}`} />
+                )}
 
-              <div className="flex-1 min-w-0">
-                <p className="line-clamp-1 italic text-ellipsis break-words font-normal text-[11px] max-w-[200px]">
-                  {msg.replyTo.content ||
-                    (msg.replyTo.type === "sticker" || msg.replyTo.stickerUrl ? "Sticker" :
-                     msg.replyTo.type === "image" ? "Photo" :
-                     msg.replyTo.type === "voice" ? "Voice message" :
-                     msg.replyTo.type === "reel" ? "Reel" : "Attachment")}
-                </p>
+                <div className="flex-1 min-w-0">
+                  <p className="line-clamp-1 italic text-ellipsis break-words font-normal text-[11px] max-w-[200px]">
+                    {msg.replyTo.content ||
+                      (msg.replyTo.type === "sticker" || msg.replyTo.stickerUrl ? "Sticker" :
+                       msg.replyTo.type === "image" ? "Photo" :
+                       msg.replyTo.type === "voice" ? "Voice message" :
+                       msg.replyTo.type === "reel" ? "Reel" : "Attachment")}
+                  </p>
+                </div>
               </div>
-            </div>
+            )
           )}
 
           <div className="max-w-full relative">
@@ -1504,6 +1597,8 @@ const MessageBubble = React.memo(function MessageBubble({
     prev.msg.id === next.msg.id &&
     prev.msg.status === next.msg.status &&
     prev.msg.content === next.msg.content &&
+    prev.msg.replyTo?.id === next.msg.replyTo?.id &&
+    prev.msg.replyTo?.type === next.msg.replyTo?.type &&
     (prev.msg as any).reaction === (next.msg as any).reaction &&
     prev.isFirstInGroup === next.isFirstInGroup &&
     prev.isLastInGroup === next.isLastInGroup &&
@@ -1526,6 +1621,9 @@ const getTextWidth = (text: string, font = '15px system-ui, -apple-system, sans-
   context.font = font;
   return context.measureText(text).width;
 };
+
+const isDemoId = (v?: string | null): boolean =>
+  typeof v === "string" && (v.startsWith("demo-") || v.startsWith("demo_"));
 
 export default function Messages() {
   // useShallow keeps this screen from re-rendering on every unrelated store
@@ -1557,7 +1655,11 @@ export default function Messages() {
     setActiveCallState,
     followingIds,
     setFollowingIds,
-    followerIds
+    followerIds,
+    appTheme,
+    enterToSend,
+    showTypingIndicator,
+    readReceipts,
   } = useAppStore(useShallow((s: any) => ({
     chatTheme: s.chatTheme,
     setChatTheme: s.setChatTheme,
@@ -1583,7 +1685,11 @@ export default function Messages() {
     setActiveCallState: s.setActiveCallState,
     followingIds: s.followingIds,
     setFollowingIds: s.setFollowingIds,
-    followerIds: s.followerIds
+    followerIds: s.followerIds,
+    appTheme: s.appTheme,
+    enterToSend: s.enterToSend,
+    showTypingIndicator: s.showTypingIndicator,
+    readReceipts: s.readReceipts,
   })));
 
   const handleStartCall = async (type: 'audio' | 'video') => {
@@ -1598,6 +1704,8 @@ export default function Messages() {
       status: 'ringing',
       isCaller: true
     });
+
+    if (isDemoId(currentUser.uid) || isDemoId(activeContact.uid)) return;
 
     try {
       const { callId } = await initiateCall(
@@ -1717,23 +1825,51 @@ export default function Messages() {
     otherUid?: string;
     friendName: string;
   } | null>(null);
+  const suppressNextBackdropClickRef = useRef<boolean>(false);
+  const suppressBackdropTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Hide mobile bottom navigation bar when context menu or confirmation modal is open
-  useEffect(() => {
-    if (chatContextMenu || confirmAction) {
-      setIsBottomNavHidden(true);
-    } else {
-      if (!activeChat) {
-        setIsBottomNavHidden(false);
-      }
+  const markHoldMenuOpened = () => {
+    suppressNextBackdropClickRef.current = true;
+    if (suppressBackdropTimerRef.current) {
+      clearTimeout(suppressBackdropTimerRef.current);
+      suppressBackdropTimerRef.current = null;
     }
-  }, [chatContextMenu, confirmAction, activeChat, setIsBottomNavHidden]);
+    const clearSoon = () => {
+      if (suppressBackdropTimerRef.current) {
+        clearTimeout(suppressBackdropTimerRef.current);
+      }
+      suppressBackdropTimerRef.current = setTimeout(() => {
+        suppressNextBackdropClickRef.current = false;
+        suppressBackdropTimerRef.current = null;
+      }, 120);
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mouseup', clearSoon, { once: true, capture: true });
+      window.addEventListener('touchend', clearSoon, { once: true, capture: true });
+    }
+    suppressBackdropTimerRef.current = setTimeout(() => {
+      suppressNextBackdropClickRef.current = false;
+      suppressBackdropTimerRef.current = null;
+    }, 4000);
+  };
 
   useEffect(() => {
     return () => {
       setIsBottomNavHidden(false);
     };
   }, [setIsBottomNavHidden]);
+
+  useEffect(() => {
+    if (!contextMenu && !chatContextMenu) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setContextMenu(null);
+        setChatContextMenu(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [contextMenu, chatContextMenu]);
 
   const [pinnedChatIds, setPinnedChatIds] = useState<string[]>(() => {
     try {
@@ -1774,7 +1910,7 @@ export default function Messages() {
       // the conversation so the sender's gateway, the in-app notification
       // center and every other device of this account honour it.
       const uid = currentUser?.uid;
-      if (uid) {
+      if (uid && !isDemoId(uid) && !isDemoId(convId)) {
         updateDoc(doc(db, "conversations", convId), {
           [`mutedBy.${uid}`]: !isMuted,
         }).catch((err) => console.warn("Mute sync notice:", err));
@@ -1815,24 +1951,37 @@ export default function Messages() {
     typeof window !== "undefined" ? window.innerWidth >= 768 : false
   );
 
-  // ---- PC only: draggable divider between the chat list and the conversation ----
+  // ---- PC only: lag-free draggable divider between chat list & conversation ----
   const SIDEBAR_MIN = 320;
   const SIDEBAR_MAX = 620;
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1440;
     try {
       const saved = Number(localStorage.getItem("ennvo_messages_sidebar_w"));
-      if (saved >= SIDEBAR_MIN && saved <= SIDEBAR_MAX) return saved;
+      if (saved >= SIDEBAR_MIN && saved <= SIDEBAR_MAX) {
+        return clampMessagesSidebarWidth(saved, vw, SIDEBAR_MIN, SIDEBAR_MAX, 360);
+      }
     } catch (e) {}
-    return typeof window !== "undefined" && window.innerWidth >= 1280 ? 470 : 440;
+    return clampMessagesSidebarWidth(vw >= 1280 ? 470 : 440, vw, SIDEBAR_MIN, SIDEBAR_MAX, 360);
   });
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const sidebarContainerRef = useRef<HTMLDivElement>(null);
   const sidebarDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  const sidebarResizeRafRef = useRef<number | null>(null);
   const sidebarWidthRef = useRef<number>(sidebarWidth);
   sidebarWidthRef.current = sidebarWidth;
 
-  const applySidebarWidth = (next: number) => {
-    const clamped = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(next)));
+  const commitSidebarWidth = (next: number) => {
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1440;
+    const clamped = clampMessagesSidebarWidth(next, vw, SIDEBAR_MIN, SIDEBAR_MAX, 360);
+    sidebarWidthRef.current = clamped;
+    if (sidebarContainerRef.current) {
+      sidebarContainerRef.current.style.width = `${clamped}px`;
+    }
     setSidebarWidth(clamped);
+    try {
+      localStorage.setItem("ennvo_messages_sidebar_w", String(clamped));
+    } catch (err) {}
     return clamped;
   };
 
@@ -1841,7 +1990,7 @@ export default function Messages() {
     e.preventDefault();
     e.stopPropagation();
     (e.currentTarget as HTMLDivElement).setPointerCapture?.(e.pointerId);
-    sidebarDragRef.current = { startX: e.clientX, startWidth: sidebarWidth };
+    sidebarDragRef.current = { startX: e.clientX, startWidth: sidebarWidthRef.current };
     setIsResizingSidebar(true);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
@@ -1850,31 +1999,65 @@ export default function Messages() {
   const handleSidebarResizeEnd = (e?: React.PointerEvent<HTMLDivElement>) => {
     if (!sidebarDragRef.current) return;
     sidebarDragRef.current = null;
+    if (sidebarResizeRafRef.current !== null) {
+      cancelAnimationFrame(sidebarResizeRafRef.current);
+      sidebarResizeRafRef.current = null;
+    }
     setIsResizingSidebar(false);
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
     try {
       e?.currentTarget?.releasePointerCapture?.(e.pointerId as number);
     } catch (err) {}
-    try {
-      localStorage.setItem("ennvo_messages_sidebar_w", String(sidebarWidthRef.current));
-    } catch (err) {}
+    commitSidebarWidth(sidebarWidthRef.current);
   };
 
   const resetSidebarWidth = () => {
-    const next = applySidebarWidth(380);
-    try {
-      localStorage.setItem("ennvo_messages_sidebar_w", String(next));
-    } catch (err) {}
+    commitSidebarWidth(440);
   };
 
-  // Global listeners keep the drag alive even when the pointer leaves the handle.
+  const handleSidebarResizeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 48 : 16;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      commitSidebarWidth(sidebarWidthRef.current - step);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      commitSidebarWidth(sidebarWidthRef.current + step);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      commitSidebarWidth(SIDEBAR_MIN);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      commitSidebarWidth(SIDEBAR_MAX);
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      resetSidebarWidth();
+    }
+  };
+
+  // Global listeners update width smoothly via rAF + DOM ref without React re-renders per pixel
   useEffect(() => {
     if (!isResizingSidebar) return;
     const onMove = (ev: PointerEvent) => {
       const drag = sidebarDragRef.current;
       if (!drag) return;
-      applySidebarWidth(drag.startWidth + (ev.clientX - drag.startX));
+      const vw = typeof window !== "undefined" ? window.innerWidth : 1440;
+      const next = clampMessagesSidebarWidth(
+        drag.startWidth + (ev.clientX - drag.startX),
+        vw,
+        SIDEBAR_MIN,
+        SIDEBAR_MAX,
+        360
+      );
+      sidebarWidthRef.current = next;
+      if (sidebarResizeRafRef.current !== null) return;
+      sidebarResizeRafRef.current = requestAnimationFrame(() => {
+        sidebarResizeRafRef.current = null;
+        if (sidebarContainerRef.current) {
+          sidebarContainerRef.current.style.width = `${sidebarWidthRef.current}px`;
+        }
+      });
     };
     const onUp = () => handleSidebarResizeEnd();
     window.addEventListener("pointermove", onMove, { passive: true });
@@ -1884,6 +2067,10 @@ export default function Messages() {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      if (sidebarResizeRafRef.current !== null) {
+        cancelAnimationFrame(sidebarResizeRafRef.current);
+        sidebarResizeRafRef.current = null;
+      }
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
     };
@@ -1925,12 +2112,67 @@ export default function Messages() {
   const [viewingStickerType, setViewingStickerType] = useState<'image' | 'video' | 'animated'>('image');
   const [replyingTo, setReplyingTo] = useState<any | null>(null);
   const [showChatSettings, setShowChatSettings] = useState(false);
+  const [showChatSearch, setShowChatSearch] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState("");
+  const [reportSentToast, setReportSentToast] = useState(false);
   const [isBlocked, setIsBlocked] = useState(false);
   const [lastSeenFollowers, setLastSeenFollowers] = useState<number>(0);
   const [storyPreview, setStoryPreview] = useState<string | null>(null);
   const [storyFile, setStoryFile] = useState<File | null>(null);
   const [storyUploading, setStoryUploading] = useState(false);
   const isTypingActiveRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    setShowChatSearch(false);
+    setChatSearchQuery("");
+    setReportSentToast(false);
+    setShowSharedMedia(false);
+  }, [activeChat]);
+
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    const targetId = activeChat && activeChat !== "jarvis" && !isDemoId(activeChat)
+      ? conversations.find((c: any) => c.id === activeChat)?.participantIds?.find((id: string) => id !== uid)
+      : undefined;
+    if (!uid || !targetId || isDemoId(uid) || isDemoId(targetId)) {
+      setIsBlocked(false);
+      return;
+    }
+    let cancelled = false;
+    import("../services/followService").then(({ isUserBlocked }) => {
+      isUserBlocked(uid, targetId).then((blocked) => {
+        if (!cancelled) setIsBlocked(Boolean(blocked));
+      }).catch(() => {});
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeChat, currentUser?.uid, conversations]);
+
+  useEffect(() => {
+    const hasEscapeTarget = Boolean(
+      confirmAction ||
+      chatContextMenu ||
+      contextMenu ||
+      showChatSearch ||
+      showSharedMedia ||
+      showChatSettings ||
+      showPrivacySheet ||
+      viewingStickerUrl
+    );
+    if (!hasEscapeTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (confirmAction) setConfirmAction(null);
+      else if (chatContextMenu) setChatContextMenu(null);
+      else if (contextMenu) setContextMenu(null);
+      else if (showChatSearch) { setShowChatSearch(false); setChatSearchQuery(""); }
+      else if (showSharedMedia) setShowSharedMedia(false);
+      else if (showChatSettings) setShowChatSettings(false);
+      else if (showPrivacySheet) setShowPrivacySheet(false);
+      else if (viewingStickerUrl) setViewingStickerUrl(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmAction, chatContextMenu, contextMenu, showChatSearch, showSharedMedia, showChatSettings, showPrivacySheet, viewingStickerUrl]);
 
 
   const typingTimerRef = useRef<any>(null);
@@ -2101,14 +2343,14 @@ export default function Messages() {
 
   const handleNoteReply = async (targetUserId: string, messageText: string, noteText: string) => {
     if (!currentUser) return;
-    const { createConversation, sendMessage } = await import("../services/chatService");
+    const { createConversation, sendMessage, createClientMessageId } = await import("../services/chatService");
+    const targetUser = userDataCache[targetUserId] || followers.find((f) => f.id === targetUserId);
     
     let targetConv = conversations.find(
       (c) => !c.isGroup && c.participantIds?.includes(targetUserId) && c.participantIds?.length === 2
     );
     let convId = targetConv?.id;
     if (!convId) {
-      const targetUser = userDataCache[targetUserId] || followers.find((f) => f.id === targetUserId);
       convId = await createConversation(
         [currentUser.uid, targetUserId],
         {
@@ -2123,21 +2365,28 @@ export default function Messages() {
         }
       );
     }
-    
-    const formattedContent = `💬 Replying to note: "${noteText}"\n${messageText}`;
-    await sendMessage(convId, currentUser.uid, "text", formattedContent);
+
+    const noteReplyAttachment = buildNoteReplyPayload({
+      userId: targetUserId,
+      authorName: targetUser?.name,
+      authorAvatar: targetUser?.avatar,
+      noteText,
+    });
+    await sendMessage(convId, currentUser.uid, "text", messageText, undefined, undefined, noteReplyAttachment, {
+      clientMessageId: createClientMessageId(currentUser.uid),
+    });
   };
 
   const handleNoteReaction = async (targetUserId: string, emoji: string, noteText: string) => {
     if (!currentUser) return;
-    const { createConversation, sendMessage } = await import("../services/chatService");
+    const { createConversation, sendMessage, createClientMessageId } = await import("../services/chatService");
+    const targetUser = userDataCache[targetUserId] || followers.find((f) => f.id === targetUserId);
     
     let targetConv = conversations.find(
       (c) => !c.isGroup && c.participantIds?.includes(targetUserId) && c.participantIds?.length === 2
     );
     let convId = targetConv?.id;
     if (!convId) {
-      const targetUser = userDataCache[targetUserId] || followers.find((f) => f.id === targetUserId);
       convId = await createConversation(
         [currentUser.uid, targetUserId],
         {
@@ -2152,8 +2401,16 @@ export default function Messages() {
         }
       );
     }
-    
-    await sendMessage(convId, currentUser.uid, "text", `Reacted ${emoji} to your note: "${noteText}"`);
+
+    const noteReplyAttachment = buildNoteReplyPayload({
+      userId: targetUserId,
+      authorName: targetUser?.name,
+      authorAvatar: targetUser?.avatar,
+      noteText,
+    });
+    await sendMessage(convId, currentUser.uid, "text", emoji, undefined, undefined, noteReplyAttachment, {
+      clientMessageId: createClientMessageId(currentUser.uid),
+    });
   };
 
   const [showStickerModal, setShowStickerModal] = useState(false);
@@ -2745,7 +3002,7 @@ export default function Messages() {
 
   useEffect(() => {
     const uid = currentUser?.uid;
-    if (!uid) return;
+    if (!uid || isDemoId(uid)) return;
     const unsubscribe = subscribeConversations(
       uid,
       setConversations,
@@ -2824,7 +3081,7 @@ export default function Messages() {
 
   // Listen in REAL-TIME to user profile changes for visible participants
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || isDemoId(currentUser.uid)) return;
     const unsubs: (() => void)[] = [];
 
     watchedProfileIds.forEach((uid) => {
@@ -2865,6 +3122,9 @@ export default function Messages() {
     // tear down and restart the message listener, re-reading the cache and
     // re-ordering the bubbles while the user was reading.
     const uid = currentUser?.uid;
+    if (isDemoId(uid) || isDemoId(activeChat)) {
+      return;
+    }
 
     if (uid) {
       import("../services/chatService").then((m) =>
@@ -3040,19 +3300,6 @@ export default function Messages() {
     };
   }, [activeChat]);
 
-  // Tell the native side which chat is open, so the notification for this very
-  // chat is skipped while every other chat still notifies.
-  useEffect(() => {
-    try {
-      native.setActiveChat(activeChat || '');
-    } catch (e) {}
-    return () => {
-      try {
-        native.setActiveChat('');
-      } catch (e) {}
-    };
-  }, [activeChat]);
-
   const prevMessagesCountRef = useRef(messages.length);
   useLayoutEffect(() => {
     const isAdded = messages.length > prevMessagesCountRef.current;
@@ -3083,6 +3330,18 @@ export default function Messages() {
 
   useEffect(() => {
     if (!currentUser) return;
+    if (isDemoId(currentUser.uid)) {
+      setPresenceData((prev) => ({
+        ...prev,
+        demo_friend_1: { isOnline: true, lastSeen: Date.now() },
+        demo_friend_2: { isOnline: false, lastSeen: Date.now() - 18 * 60_000 },
+        demo_friend_3: { isOnline: true, lastSeen: Date.now() },
+        "demo-creator-1": { isOnline: true, lastSeen: Date.now() },
+        "demo-creator-2": { isOnline: false, lastSeen: Date.now() - 18 * 60_000 },
+        "demo-creator-3": { isOnline: true, lastSeen: Date.now() },
+      }));
+      return;
+    }
     const currentUnsubs = subscribedPresenceRef.current;
     
     // Subscribe presence for all conversation participants
@@ -3110,21 +3369,29 @@ export default function Messages() {
   }, [conversations, currentUser, activeChat]);
 
   const handleLongPress = (e: React.UIEvent, msgId: string) => {
-    e.preventDefault();
+    if (typeof (e as any)?.preventDefault === "function") (e as any).preventDefault();
+    if (typeof (e as any)?.stopPropagation === "function") (e as any).stopPropagation();
     if (typeof window !== "undefined" && window.navigator?.vibrate) {
       try { window.navigator.vibrate(25); } catch (err) {}
     }
-    const x =
-      "touches" in e
+    const rawX =
+      "touches" in e && (e as React.TouchEvent).touches?.[0]
         ? (e as React.TouchEvent).touches[0].clientX
         : (e as React.MouseEvent).clientX;
-    const y =
-      "touches" in e
+    const rawY =
+      "touches" in e && (e as React.TouchEvent).touches?.[0]
         ? (e as React.TouchEvent).touches[0].clientY
         : (e as React.MouseEvent).clientY;
+    const pos = resolveBubbleHoldMenuCoords(
+      rawX,
+      rawY,
+      typeof window !== "undefined" ? window.innerWidth : 1280,
+      typeof window !== "undefined" ? window.innerHeight : 800,
+    );
+    markHoldMenuOpened();
     setContextMenu({
-      x: Math.min(x, window.innerWidth - 270),
-      y: Math.min(y, window.innerHeight - 250),
+      x: pos.x,
+      y: pos.y,
       msgId,
     });
   };
@@ -3163,7 +3430,9 @@ export default function Messages() {
     }
     setSelectedMediaItems([]);
     setReplyingTo(null);
-    setTyping(activeChat, currentUser.uid, false);
+    if (!isDemoId(currentUser.uid) && !isDemoId(activeChat)) {
+      setTyping(activeChat, currentUser.uid, false);
+    }
     shouldAutoScrollRef.current = true;
 
     // Handle Ennvo Jarvis AI Assistant messages
@@ -3316,6 +3585,11 @@ export default function Messages() {
 
     shouldAutoScrollRef.current = true;
 
+    if (isDemoId(currentUser.uid) || isDemoId(activeChat)) {
+      isSendingMsgRef.current = false;
+      return;
+    }
+
     try {
       if (mediaItemsToSend.length > 0) {
         // Parallel media resolution with timeout and lightweight base64 fallback
@@ -3421,10 +3695,13 @@ export default function Messages() {
     setInputText(val);
 
     if (
+      showTypingIndicator &&
       activeChat &&
       activeChat !== "followers" &&
       activeChat !== "activity" &&
-      currentUser
+      currentUser &&
+      !isDemoId(currentUser.uid) &&
+      !isDemoId(activeChat)
     ) {
       if (val.trim().length > 0) {
         if (!isTypingActiveRef.current) {
@@ -3445,19 +3722,18 @@ export default function Messages() {
   };
 
   const handleContextMenu = (e: React.MouseEvent, msgId: string) => {
-    e.preventDefault();
-    let x = e.clientX;
-    let y = e.clientY;
-
-    const menuWidth = 270;
-    const menuHeight = 250;
-
-    if (x + menuWidth > window.innerWidth)
-      x = window.innerWidth - menuWidth - 10;
-    if (y + menuHeight > window.innerHeight)
-      y = window.innerHeight - menuHeight - 10;
-
-    setContextMenu({ x, y, msgId });
+    if (typeof e?.preventDefault === "function") e.preventDefault();
+    if (typeof e?.stopPropagation === "function") e.stopPropagation();
+    const pos = resolveBubbleHoldMenuCoords(
+      e.clientX,
+      e.clientY,
+      typeof window !== "undefined" ? window.innerWidth : 1280,
+      typeof window !== "undefined" ? window.innerHeight : 800,
+    );
+    if ((e as any)?.type !== "contextmenu") {
+      markHoldMenuOpened();
+    }
+    setContextMenu({ x: pos.x, y: pos.y, msgId });
   };
 
   const touchTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -3544,6 +3820,7 @@ export default function Messages() {
       if (typeof window !== "undefined" && window.navigator?.vibrate) {
         try { window.navigator.vibrate(28); } catch (_) {}
       }
+      markHoldMenuOpened();
       setChatContextMenu({ x: clientX, y: clientY, convId, otherUid });
     }, 320);
   };
@@ -3575,6 +3852,16 @@ export default function Messages() {
   };
 
   const closeContextMenu = () => {
+    if (suppressNextBackdropClickRef.current) {
+      suppressNextBackdropClickRef.current = false;
+      return;
+    }
+    setContextMenu(null);
+    setChatContextMenu(null);
+  };
+
+  const dismissContextMenusNow = () => {
+    suppressNextBackdropClickRef.current = false;
     setContextMenu(null);
     setChatContextMenu(null);
   };
@@ -4092,11 +4379,19 @@ export default function Messages() {
             onContextMenu={handleContextMenu}
             onToggleReaction={async (msgId, currentReaction) => {
               if (activeChat) {
+                const nextReaction = currentReaction === "❤️" ? null : "❤️";
+                setMessagesCache((prev) => ({
+                  ...prev,
+                  [activeChat]: (prev[activeChat] || []).map((m: any) =>
+                    m.id === msgId || m.tempId === msgId ? { ...m, reaction: nextReaction } : m
+                  ),
+                }));
+                if (isDemoId(currentUser?.uid) || isDemoId(activeChat)) return;
                 try {
                   const { updateDoc, doc } = await import("firebase/firestore");
                   await updateDoc(
                     doc(db, "conversations", activeChat, "messages", msgId),
-                    { reaction: currentReaction === "❤️" ? null : "❤️" }
+                    { reaction: nextReaction }
                   );
                 } catch (err) {}
               }
@@ -4120,7 +4415,7 @@ export default function Messages() {
   // later never pushes the chat up.
   const lastMessage = messages.length ? messages[messages.length - 1] : null;
   const lastSeenLabel = React.useMemo(() => {
-    if (!lastMessage || lastMessage.senderId !== currentUser?.uid) return null;
+    if (!readReceipts || !lastMessage || lastMessage.senderId !== currentUser?.uid) return null;
     if ((lastMessage as any).status !== 'seen') return null;
     const c: any = (lastMessage as any).createdAt;
     const mTime = c?.toMillis ? c.toMillis() : (c?.seconds ? c.seconds * 1000 : (typeof c === 'number' ? c : Date.now()));
@@ -4129,7 +4424,7 @@ export default function Messages() {
     if (diffSec < 3600) return `Seen ${Math.max(1, Math.floor(diffSec / 60))}m ago`;
     if (diffSec < 86400) return `Seen ${Math.floor(diffSec / 3600)}h ago`;
     return `Seen ${Math.floor(diffSec / 86400)}d ago`;
-  }, [lastMessage, currentUser?.uid]);
+  }, [lastMessage, currentUser?.uid, readReceipts]);
 
   return (
     <div
@@ -4144,7 +4439,8 @@ export default function Messages() {
 
       {/* Left Sidebar (Contacts & Stories) - Pure High-White Glass & Solid OLED Dark Mode Seamlessly under PC Dock */}
       <div
-        className={`w-full md:w-auto md:pl-[100px] lg:pl-[110px] flex-shrink-0 border-r border-neutral-200/50 dark:border-white/10 flex-col h-full bg-transparent md:bg-white dark:md:bg-[#0b0b0e] z-10 transition-colors ${activeChat ? "hidden md:flex" : "flex"}`}
+        ref={sidebarContainerRef}
+        className={`w-full md:w-auto md:pl-[100px] lg:pl-[110px] flex-shrink-0 border-r border-neutral-200/50 dark:border-white/10 flex-col h-full bg-transparent md:bg-white dark:md:bg-[#0b0b0e] z-10 ${activeChat ? "hidden md:flex" : "flex"}`}
         style={isDesktop ? { width: sidebarWidth } : undefined}
       >
         {/* Top Controls Area (NO Boxed Header - completely transparent so blur & background flows seamlessly to the top) */}
@@ -4773,7 +5069,7 @@ export default function Messages() {
                         }
                       }}
                       onMouseUp={handleChatTouchEnd}
-                      className="flex items-center justify-between px-3 py-2 my-[1px] rounded-[18px] cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.07] active:bg-black/[0.07] dark:active:bg-white/[0.12] transition-all duration-75 group touch-manipulation select-none will-change-transform"
+                      className="flex items-center justify-between px-3 py-2 my-[1px] rounded-[18px] cursor-pointer hover:bg-black/[0.04] dark:hover:bg-white/[0.07] active:bg-black/[0.07] dark:active:bg-white/[0.12] transition-colors duration-100 group touch-manipulation select-none"
                     >
                       <div className="flex items-center space-x-3 min-w-0 flex-1">
                         <div
@@ -4928,22 +5224,37 @@ export default function Messages() {
         </PullToRefresh>
       </div>
 
-      {/* PC only: drag this divider to resize the chat list (double click resets) */}
+      {/* PC only: drag this divider to resize the chat list (double click or Enter resets) */}
       {isDesktop && (
         <div
           role="separator"
+          tabIndex={0}
           aria-orientation="vertical"
           aria-label="Resize chat list"
-          title="Drag to resize · double click to reset"
+          aria-valuemin={SIDEBAR_MIN}
+          aria-valuemax={SIDEBAR_MAX}
+          aria-valuenow={sidebarWidth}
+          title="Drag to resize · arrow keys adjust · double click to reset"
           onPointerDown={handleSidebarResizeStart}
           onDoubleClick={resetSidebarWidth}
-          className={`hidden md:flex items-center justify-center w-[9px] -ml-[9px] shrink-0 cursor-col-resize touch-none select-none relative z-30 ${
-            isResizingSidebar ? "bg-sky-500/20" : "hover:bg-sky-500/15"
+          onKeyDown={handleSidebarResizeKeyDown}
+          className={`hidden md:flex group/divider items-center justify-center w-[10px] -ml-[5px] -mr-[5px] shrink-0 cursor-col-resize touch-none select-none relative z-30 focus:outline-none ${
+            isResizingSidebar ? "bg-[#0a84ff]/10" : "hover:bg-[#0a84ff]/5 focus-visible:bg-[#0a84ff]/10"
           }`}
         >
           <span
             className={`w-[2px] h-full rounded-full transition-colors duration-150 ${
-              isResizingSidebar ? "bg-sky-500" : "bg-neutral-200/80 group-hover:bg-sky-400"
+              isResizingSidebar
+                ? "bg-[#0a84ff]"
+                : "bg-neutral-200/80 dark:bg-white/10 group-hover/divider:bg-[#0a84ff]/70 group-focus-visible/divider:bg-[#0a84ff]"
+            }`}
+          />
+          <span
+            aria-hidden="true"
+            className={`absolute top-1/2 -translate-y-1/2 w-[5px] h-8 rounded-full transition-all duration-150 ${
+              isResizingSidebar
+                ? "bg-[#0a84ff] scale-100 opacity-100"
+                : "bg-[#0a84ff]/80 scale-75 opacity-0 group-hover/divider:opacity-100 group-hover/divider:scale-100 group-focus-visible/divider:opacity-100"
             }`}
           />
         </div>
@@ -5237,7 +5548,7 @@ export default function Messages() {
                                   />
                                   <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-white rounded-full flex items-center justify-center border border-neutral-100 shadow-2xs">
                                     {n.type === "like" && (
-                                      <Heart className="w-2.5 h-2.5 text-red-500 fill-red-500" />
+                                      <Heart className="w-2.5 h-2.5 text-[#0a84ff] fill-[#0a84ff]" />
                                     )}
                                     {n.type === "comment" && (
                                       <MessageCircle className="w-2.5 h-2.5 text-blue-500 fill-blue-500" />
@@ -5319,12 +5630,12 @@ export default function Messages() {
                                       setFollowingIds(prevF);
                                     }
                                   }}
-                                  className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold transition-all  border-0 shrink-0 cursor-pointer ${
+                                  className={`px-3.5 py-1.5 rounded-full text-[12px] font-medium transition-all border-0 shrink-0 cursor-pointer ${
                                     (followingIds || []).includes(n.actorId) && (followerIds || []).includes(n.actorId)
                                       ? 'bg-neutral-100 text-neutral-800 hover:bg-neutral-200'
                                       : (followingIds || []).includes(n.actorId)
                                         ? 'bg-neutral-100 text-neutral-800 hover:bg-neutral-200'
-                                        : 'bg-[#fe2c55] text-white hover:brightness-105 shadow-none'
+                                        : 'bg-[#0a84ff] text-white hover:bg-[#007aff] shadow-none'
                                   }`}
                                 >
                                   {(followingIds || []).includes(n.actorId) && (followerIds || []).includes(n.actorId)
@@ -5560,50 +5871,58 @@ export default function Messages() {
                         }}
                       />
                     ) : (
-                      <div className="absolute inset-0 pointer-events-none z-0 select-none bg-slate-50/70 dark:bg-black" />
+                      <div className="absolute inset-0 pointer-events-none z-0 select-none bg-slate-50/70" />
                     )}
                   </>
                 );
               })()}
 
-              {/* Chat Header - Crisp, Crystal Clear, NOT BLURRED, Seamlessly blended with theme */}
+              {/* Chat Header - Crisp, Contrast-Aware & Smoothly Blended with Background */}
               {(() => {
-                const isThemeImage = 
-                  activeConvTheme === 'bg-image' || 
-                  activeConvTheme === '/chat-background.jpg' ||
-                  activeConvTheme.startsWith('http') || 
-                  activeConvTheme.startsWith('/') || 
-                  activeConvTheme.startsWith('data:') ||
-                  activeConvTheme.includes('.png') ||
-                  activeConvTheme.includes('.jpg') ||
-                  activeConvTheme.includes('.webp') ||
-                  activeConvTheme.includes('background') ||
-                  activeConvTheme.includes('wallpaper');
-                const wallpaperImgSrc = isThemeImage 
-                  ? (activeConvTheme === 'bg-image' ? '/chat-background.jpg' : activeConvTheme) 
-                  : offlineWallpaperUrl;
+                const isDefaultLightWallpaper = activeConvTheme === 'bg-image' || activeConvTheme === '/chat-background.jpg';
+                const chatSurface = resolveChatThemeSurface(
+                  activeConvTheme,
+                  "light",
+                  activeConvThemeBrightness
+                );
+                const isDarkHeaderText =
+                  chatSurface.isDarkSurface || (chatSurface.isImageWallpaper && !isDefaultLightWallpaper);
+                const isTypingNow = typingUsers.length > 0 || isJarvisTyping;
+                const presenceSubtitle = formatPresenceSubtitle({
+                  isTyping: isTypingNow,
+                  isAi: activeChat === "jarvis",
+                  isGroup: activeContact?.isGroup,
+                  memberCount: activeConversation?.participantIds?.length || 0,
+                  isOnline: activeContact?.online,
+                  lastSeen: activeContact?.lastSeen,
+                });
 
                 return (
                   <div
-                    className="sticky top-0 z-40 shrink-0 w-full relative overflow-hidden px-3 md:px-5 pt-[max(10px,calc(var(--app-safe-top)+8px))] pb-2.5 flex items-center justify-between gap-2 select-none border-b-0 shadow-none touch-manipulation"
+                    className={`sticky top-0 z-40 shrink-0 w-full relative overflow-hidden px-3 md:px-5 pt-[max(10px,calc(var(--app-safe-top)+8px))] pb-2.5 flex items-center justify-between gap-2 select-none border-b-0 shadow-none touch-manipulation ${
+                      chatSurface.isImageWallpaper && !isDefaultLightWallpaper
+                        ? "bg-gradient-to-b from-black/45 via-black/20 to-transparent"
+                        : isDefaultLightWallpaper
+                        ? "bg-gradient-to-b from-white/85 via-white/55 to-transparent"
+                        : ""
+                    }`}
                   >
-                    {/* No header bar: the chat background stays visible behind the
-                        profile, the name and the call button. */}
-
                     {/* Left: Back button + Friend Profile Info */}
                     <div className="relative z-10 flex items-center space-x-2 min-w-0 flex-1">
                       <button
-                        className="md:hidden w-9.5 h-9.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-all text-neutral-800 dark:text-neutral-100 shrink-0 flex items-center justify-center cursor-pointer border-0 shadow-none touch-manipulation"
+                        type="button"
+                        className={`md:hidden w-9.5 h-9.5 rounded-full transition-colors shrink-0 flex items-center justify-center cursor-pointer border-0 shadow-none touch-manipulation ${
+                          isDarkHeaderText
+                            ? "text-white hover:bg-white/15"
+                            : "text-neutral-800 dark:text-neutral-100 hover:bg-black/5 dark:hover:bg-white/10"
+                        }`}
                         onClick={(e) => {
                           e.stopPropagation();
                           setActiveChat(null);
                         }}
                         title="Back to inbox"
                       >
-                        <ArrowLeft
-                          className="w-5 h-5 text-neutral-800 dark:text-neutral-100"
-                          strokeWidth={2.4}
-                        />
+                        <ArrowLeft className="w-5 h-5" strokeWidth={2.2} />
                       </button>
 
                       <div
@@ -5636,8 +5955,8 @@ export default function Messages() {
                                 className="w-full h-full rounded-full object-cover"
                               />
                               {activeContact?.online && (
-                                <span 
-                                  className="absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white dark:border-neutral-900 bg-sky-500 shadow-xs z-10" 
+                                <span
+                                  className="absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white dark:border-neutral-900 bg-[#0a84ff] shadow-xs z-10"
                                   title="Online"
                                 />
                               )}
@@ -5645,29 +5964,64 @@ export default function Messages() {
                           )}
                         </div>
 
-                        {/* Friend name */}
+                        {/* Friend name + live presence / typing status */}
                         <div className="min-w-0 flex-1 flex flex-col justify-center pl-1">
-                          <div className="flex items-center space-x-2">
+                          <div className="flex items-center space-x-1.5">
                             <h2
-                              className="font-bold text-[17px] sm:text-[18px] text-neutral-900 dark:text-white truncate tracking-tight text-left leading-tight"
+                              className={`font-semibold text-[16px] sm:text-[17px] truncate tracking-tight text-left leading-tight ${
+                                isDarkHeaderText
+                                  ? "text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]"
+                                  : "text-neutral-900 dark:text-white"
+                              }`}
                             >
                               {activeContact?.name}
                             </h2>
+                            {mutedChatIds.includes(activeContact?.id || "") && (
+                              <BellOff
+                                className={`w-3.5 h-3.5 shrink-0 ${
+                                  isDarkHeaderText ? "text-white/75" : "text-neutral-400"
+                                }`}
+                              />
+                            )}
                           </div>
-                          {(typingUsers.length > 0 || isJarvisTyping) && (
-                            <span className="text-[11px] font-semibold text-purple-700 dark:text-purple-300 flex items-center gap-1 mt-0.5">
-                              <span className="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse" />
-                              typing...
-                            </span>
-                          )}
+                          <div
+                            className={`text-[11.5px] font-normal flex items-center gap-1.5 mt-0.5 truncate ${
+                              isTypingNow
+                                ? isDarkHeaderText
+                                  ? "text-sky-300 font-medium"
+                                  : "text-[#0a84ff] font-medium"
+                                : isDarkHeaderText
+                                ? "text-white/80 drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]"
+                                : "text-neutral-500 dark:text-neutral-400"
+                            }`}
+                          >
+                            {isTypingNow ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <span className="inline-flex items-center gap-0.5">
+                                  <span className="w-1 h-1 rounded-full bg-[#0a84ff] ios-typing-dot-1" />
+                                  <span className="w-1 h-1 rounded-full bg-[#0a84ff] ios-typing-dot-2" />
+                                  <span className="w-1 h-1 rounded-full bg-[#0a84ff] ios-typing-dot-3" />
+                                </span>
+                                <span>typing…</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 truncate">
+                                {activeContact?.online && !activeContact?.isGroup && (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#0a84ff] shrink-0" />
+                                )}
+                                <span className="truncate">{presenceSubtitle}</span>
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
 
-                    {/* Right: Audio Call, Video Call, Details (Clean Soft 2D Buttons) */}
+                    {/* Right: Audio Call, Video Call, Details (Contrast-Aware 2D Buttons) */}
                     <div className="relative z-10 flex items-center space-x-1 shrink-0">
                       {activeChat === "jarvis" ? (
                         <button
+                          type="button"
                           onClick={() => {
                             const welcome = [{
                               id: "jarvis-welcome-1",
@@ -5680,37 +6034,56 @@ export default function Messages() {
                             setJarvisMessages(welcome);
                             try { localStorage.setItem("jarvis_chat_history", JSON.stringify(welcome)); } catch(e){}
                           }}
-                          className="px-3.5 py-1.5 bg-white/90 dark:bg-neutral-800 hover:bg-white dark:hover:bg-neutral-700 text-purple-700 dark:text-purple-300 text-xs font-semibold rounded-full border-0 transition-all cursor-pointer shadow-none touch-manipulation"
+                          className={`px-3.5 py-1.5 text-xs font-medium rounded-full border-0 transition-colors cursor-pointer shadow-none touch-manipulation ${
+                            isDarkHeaderText
+                              ? "bg-white/20 hover:bg-white/30 text-white backdrop-blur-md"
+                              : "bg-white/90 dark:bg-neutral-800 hover:bg-white dark:hover:bg-neutral-700 text-[#0a84ff]"
+                          }`}
                         >
                           Reset Chat
                         </button>
                       ) : activeContact && !activeContact.isGroup ? (
                         <>
                           <button
+                            type="button"
                             onClick={() => handleStartCall('audio')}
                             title="Audio Call"
-                            className="w-9.5 h-9.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-neutral-700 dark:text-neutral-200 hover:text-black dark:hover:text-white flex items-center justify-center shrink-0 cursor-pointer border-0 shadow-none transition-all touch-manipulation"
+                            aria-label="Audio Call"
+                            className={`w-9.5 h-9.5 rounded-full flex items-center justify-center shrink-0 cursor-pointer border-0 shadow-none transition-colors touch-manipulation ${
+                              isDarkHeaderText
+                                ? "text-white/95 hover:text-white hover:bg-white/15"
+                                : "text-neutral-700 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10"
+                            }`}
                           >
-                            <Phone className="w-5 h-5" strokeWidth={2.1} />
+                            <Phone className="w-5 h-5" strokeWidth={2} />
                           </button>
                           <button
+                            type="button"
                             onClick={() => handleStartCall('video')}
                             title="Video Call"
-                            className="w-9.5 h-9.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-neutral-700 dark:text-neutral-200 hover:text-black dark:hover:text-white flex items-center justify-center shrink-0 cursor-pointer border-0 shadow-none transition-all touch-manipulation"
+                            aria-label="Video Call"
+                            className={`w-9.5 h-9.5 rounded-full flex items-center justify-center shrink-0 cursor-pointer border-0 shadow-none transition-colors touch-manipulation ${
+                              isDarkHeaderText
+                                ? "text-white/95 hover:text-white hover:bg-white/15"
+                                : "text-neutral-700 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10"
+                            }`}
                           >
-                            <Video className="w-5 h-5" strokeWidth={2.1} />
+                            <Video className="w-5 h-5" strokeWidth={2} />
                           </button>
                         </>
                       ) : null}
                       <button
+                        type="button"
                         onClick={() => setShowChatSettings(true)}
                         title="Chat Details"
-                        className="w-9.5 h-9.5 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-neutral-700 dark:text-neutral-200 hover:text-black dark:hover:text-white flex items-center justify-center shrink-0 cursor-pointer border-0 shadow-none transition-all touch-manipulation"
+                        aria-label="Chat Details"
+                        className={`w-9.5 h-9.5 rounded-full flex items-center justify-center shrink-0 cursor-pointer border-0 shadow-none transition-colors touch-manipulation ${
+                          isDarkHeaderText
+                            ? "text-white/95 hover:text-white hover:bg-white/15"
+                            : "text-neutral-700 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10"
+                        }`}
                       >
-                        <Info
-                          className="w-5 h-5"
-                          strokeWidth={2.1}
-                        />
+                        <Info className="w-5 h-5" strokeWidth={2} />
                       </button>
                     </div>
                   </div>
@@ -5776,49 +6149,86 @@ export default function Messages() {
                         }
                       }}
                     />
-                    <h2
-                      className={`text-xl font-normal cursor-pointer hover:underline ${chatTheme === "bg-white" ? "text-gray-900" : "text-gray-900"}`}
-                      onClick={() => {
-                        if (activeContact?.isGroup) {
-                          setShowChatSettings(true);
-                        } else if (activeContact?.uid) {
-                          setViewingUser({
-                            uid: activeContact.uid,
-                            name: activeContact.name,
-                            avatar: activeContact.avatar,
-                          });
-                          pushPage("profile");
-                        }
-                      }}
-                    >
-                      {activeContact?.name}
-                    </h2>
-                    {!activeContact?.isGroup && (
-                      <button
-                        onClick={() => {
-                          if (activeContact?.uid) {
-                            setViewingUser({
-                              uid: activeContact.uid,
-                              name: activeContact.name,
-                              avatar: activeContact.avatar,
-                            });
-                            pushPage("profile");
-                          }
-                        }}
-                        className="mt-4 bg-black/5 hover:bg-black/10 text-gray-900 font-normal px-4 py-1.5 rounded-lg transition-colors text-sm"
-                      >
-                        View Profile
-                      </button>
-                    )}
+                    {(() => {
+                      const isDefaultLightWallpaper = activeConvTheme === 'bg-image' || activeConvTheme === '/chat-background.jpg';
+                      const surface = resolveChatThemeSurface(
+                        activeConvTheme,
+                        "light",
+                        activeConvThemeBrightness
+                      );
+                      const onDark = surface.isDarkSurface || (surface.isImageWallpaper && !isDefaultLightWallpaper);
+                      return (
+                        <>
+                          <h2
+                            className={`text-xl font-medium cursor-pointer hover:underline ${
+                              onDark
+                                ? "text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
+                                : "text-neutral-900 dark:text-white"
+                            }`}
+                            onClick={() => {
+                              if (activeContact?.isGroup) {
+                                setShowChatSettings(true);
+                              } else if (activeContact?.uid) {
+                                setViewingUser({
+                                  uid: activeContact.uid,
+                                  name: activeContact.name,
+                                  avatar: activeContact.avatar,
+                                });
+                                pushPage("profile");
+                              }
+                            }}
+                          >
+                            {activeContact?.name}
+                          </h2>
+                          {!activeContact?.isGroup && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (activeContact?.uid) {
+                                  setViewingUser({
+                                    uid: activeContact.uid,
+                                    name: activeContact.name,
+                                    avatar: activeContact.avatar,
+                                  });
+                                  pushPage("profile");
+                                }
+                              }}
+                              className={`mt-4 font-normal px-4 py-1.5 rounded-full transition-colors text-sm cursor-pointer ${
+                                onDark
+                                  ? "bg-white/15 hover:bg-white/25 text-white backdrop-blur-md border border-white/20"
+                                  : "bg-black/5 hover:bg-black/10 text-neutral-900 dark:bg-white/10 dark:hover:bg-white/15 dark:text-white"
+                              }`}
+                            >
+                              View Profile
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
 
                   {renderedMessages}
+
+                  {(typingUsers.length > 0 || isJarvisTyping) && (
+                    <div className="flex items-end space-x-2 px-2 py-1.5 animate-in fade-in duration-150">
+                      <img
+                        src={activeContact?.avatar as string}
+                        alt=""
+                        className="w-6 h-6 rounded-full object-cover shrink-0"
+                      />
+                      <div className="px-3.5 py-2.5 rounded-[18px] rounded-bl-xs bg-white/85 dark:bg-neutral-800/90 backdrop-blur-md border border-neutral-200/70 dark:border-white/10 flex items-center space-x-1 shadow-xs">
+                        <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 dark:bg-neutral-300 ios-typing-dot-1" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 dark:bg-neutral-300 ios-typing-dot-2" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-neutral-400 dark:bg-neutral-300 ios-typing-dot-3" />
+                      </div>
+                    </div>
+                  )}
 
                   {lastMessage && lastMessage.senderId === currentUser?.uid && (
                     <div className="h-[15px] flex items-center justify-end pr-3 text-[10.5px] font-normal text-gray-400 select-none shrink-0">
                       {lastSeenLabel && (
                         <>
-                          <CheckCheck className="w-3 h-3 text-sky-500/80 mr-1" />
+                          <CheckCheck className="w-3 h-3 text-[#0a84ff]/80 mr-1" />
                           <span>{lastSeenLabel}</span>
                         </>
                       )}
@@ -5829,10 +6239,26 @@ export default function Messages() {
                   </div>
                 </div>
 
-                {/* Soft Bottom Ambient Glow & Fade Mask - messages vanish into this glow when scrolling near input box */}
-                <div 
-                  className="absolute inset-x-0 bottom-0 h-28 pointer-events-none z-20 bg-gradient-to-t from-white via-white/75 to-transparent dark:from-black dark:via-black/75 dark:to-transparent [mask-image:linear-gradient(to_top,black_25%,transparent)]"
-                />
+                {/* Adaptive Bottom Ambient Glow & Fade Mask */}
+                {(() => {
+                  const isDefaultLightWallpaper = activeConvTheme === 'bg-image' || activeConvTheme === '/chat-background.jpg';
+                  const surface = resolveChatThemeSurface(
+                    activeConvTheme,
+                    "light",
+                    activeConvThemeBrightness
+                  );
+                  const fadeClass =
+                    surface.isImageWallpaper && !isDefaultLightWallpaper
+                      ? "bg-gradient-to-t from-black/30 via-black/10 to-transparent"
+                      : surface.isDarkSurface
+                      ? "bg-gradient-to-t from-black/75 via-black/40 to-transparent"
+                      : "bg-gradient-to-t from-white/85 via-white/50 to-transparent";
+                  return (
+                    <div
+                      className={`absolute inset-x-0 bottom-0 h-24 pointer-events-none z-20 ${fadeClass}`}
+                    />
+                  );
+                })()}
 
                 {/* Floating Input Area */}
                 <div
@@ -6094,13 +6520,28 @@ export default function Messages() {
                       </motion.div>
                     )}
 
-                    {/* Modern Clean Chat Input Form - Compact, Soft, Perfect Concentric Circles */}
+                    {/* Liquid Glass Chat Composer Pill */}
+                    {(() => {
+                      const isDefaultLightWallpaper = activeConvTheme === 'bg-image' || activeConvTheme === '/chat-background.jpg';
+                      const composerSurface = resolveChatThemeSurface(
+                        activeConvTheme,
+                        "light",
+                        activeConvThemeBrightness
+                      );
+                      const isGlassDark =
+                        composerSurface.isDarkSurface ||
+                        (composerSurface.isImageWallpaper && !isDefaultLightWallpaper);
+                      return (
                     <form
                       onSubmit={handleSend}
                       className="pointer-events-auto flex items-center w-full max-w-4xl mx-auto px-2 py-1.5 select-none"
                     >
-                      {/* Main Clean Pill Container - Sleek, not elongated, no bloated box */}
-                      <div className="w-full bg-[#f0f2f5] border-0 rounded-[26px] px-2 py-1.5 flex items-center space-x-1.5 transition-colors min-w-0 min-h-[52px] shadow-none self-center">
+                      {/* Main Liquid Glass Pill Container */}
+                      <div
+                        className={`w-full ultra-glass-chat-container ${
+                          isGlassDark ? "ultra-glass-dark" : ""
+                        } rounded-[26px] px-2 py-1.5 flex items-center space-x-1.5 min-w-0 min-h-[52px] self-center`}
+                      >
                         
                         {/* Hidden File Inputs */}
                         <input
@@ -6120,7 +6561,7 @@ export default function Messages() {
                           multiple
                         />
 
-                        {/* LEFT CIRCLE BUTTON: Cancel when recording, Sky Blur file share when idle */}
+                        {/* LEFT CIRCLE BUTTON: Cancel when recording, Soft Blue Attach when idle */}
                         {isRecording ? (
                           <button
                             type="button"
@@ -6135,10 +6576,14 @@ export default function Messages() {
                             <button
                               type="button"
                               onClick={() => setShowAttachMenu((prev) => !prev)}
-                              className={`w-10 h-10 rounded-full bg-sky-500/10 text-sky-600 border-0 hover:bg-sky-500/15 flex items-center justify-center shrink-0 cursor-pointer transition-colors touch-manipulation shadow-none ${showAttachMenu ? 'rotate-45' : ''}`}
+                              className={`w-10 h-10 rounded-full border-0 flex items-center justify-center shrink-0 cursor-pointer transition-all touch-manipulation shadow-none ${
+                                isGlassDark
+                                  ? "bg-white/10 text-sky-300 hover:bg-white/15"
+                                  : "bg-[#0a84ff]/10 text-[#0a84ff] hover:bg-[#0a84ff]/15"
+                              } ${showAttachMenu ? "rotate-45" : ""}`}
                               title="Share File / Media"
                             >
-                              <Paperclip className="w-4 h-4 stroke-[2.2]" />
+                              <Paperclip className="w-4 h-4 stroke-[2.1]" />
                             </button>
 
                             <AnimatePresence>
@@ -6231,14 +6676,21 @@ export default function Messages() {
                                   e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`;
                                 }}
                                 onKeyDown={(e) => {
-                                  if (e.key === 'Enter' && !e.shiftKey) {
+                                  const shouldSend = enterToSend
+                                    ? (e.key === 'Enter' && !e.shiftKey)
+                                    : (e.key === 'Enter' && (e.ctrlKey || e.metaKey));
+                                  if (shouldSend) {
                                     e.preventDefault();
                                     handleSend(e as any);
                                     e.currentTarget.style.height = 'auto';
                                   }
                                 }}
-                                placeholder="Message..."
-                                className="w-full bg-transparent py-2 px-2.5 border-0 outline-none ring-0 focus:outline-none focus:ring-0 focus:border-0 text-[16px] font-normal text-neutral-900 placeholder:text-neutral-500 min-w-0 resize-none h-[40px] max-h-[140px] overflow-y-auto no-scrollbar leading-6 flex items-center self-center"
+                                placeholder={enterToSend ? "Message..." : "Message... (Ctrl+Enter to send)"}
+                                className={`w-full bg-transparent py-2 px-2.5 border-0 outline-none ring-0 focus:outline-none focus:ring-0 focus:border-0 text-[15.5px] font-normal min-w-0 resize-none h-[40px] max-h-[140px] overflow-y-auto no-scrollbar leading-6 flex items-center self-center ${
+                                  isGlassDark
+                                    ? "text-white placeholder:text-white/60"
+                                    : "text-neutral-900 dark:text-white placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
+                                }`}
                               />
                             </div>
 
@@ -6251,12 +6703,16 @@ export default function Messages() {
                                 }
                                 setShowStickerModal((prev) => !prev);
                               }}
-                              className="w-10 h-10 text-neutral-600 hover:text-neutral-900 hover:bg-black/5 rounded-full transition-colors shrink-0 flex items-center justify-center cursor-pointer border-0 shadow-none bg-transparent touch-manipulation"
+                              className={`w-10 h-10 rounded-full transition-colors shrink-0 flex items-center justify-center cursor-pointer border-0 shadow-none bg-transparent touch-manipulation ${
+                                isGlassDark
+                                  ? "text-white/80 hover:text-white hover:bg-white/10"
+                                  : "text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10"
+                              }`}
                               title="Stickers"
                             >
                               <svg
                                 viewBox="0 0 24 24"
-                                className="w-4.5 h-4.5 text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white transition-colors"
+                                className="w-4.5 h-4.5 transition-colors"
                                 fill="none"
                                 stroke="currentColor"
                                 strokeWidth="2"
@@ -6340,84 +6796,109 @@ export default function Messages() {
                                 </svg>
                               </button>
 
-                              {/* Voice Mic Button: Same circle dimensions & sky-blur style as File button */}
+                              {/* Voice Mic Button: Same circle dimensions & soft blue glass accent */}
                               <button
                                 type="button"
                                 onClick={startRecording}
-                                className={`absolute inset-0 w-10 h-10 rounded-full bg-sky-500/10 text-sky-600 border-0 hover:bg-sky-500/15 flex items-center justify-center cursor-pointer shadow-none touch-manipulation transition-colors duration-100 ${
+                                className={`absolute inset-0 w-10 h-10 rounded-full border-0 flex items-center justify-center cursor-pointer shadow-none touch-manipulation transition-colors duration-100 ${
+                                  isGlassDark
+                                    ? "bg-white/10 text-sky-300 hover:bg-white/15"
+                                    : "bg-[#0a84ff]/10 text-[#0a84ff] hover:bg-[#0a84ff]/15"
+                                } ${
                                   !(inputText.trim() || selectedImagePreview || selectedMediaItems.length > 0)
                                     ? "opacity-100 scale-100 pointer-events-auto"
                                     : "opacity-0 scale-50 pointer-events-none"
                                 }`}
                                 title="Voice Message"
                               >
-                                <Mic className="w-4.5 h-4.5 stroke-[2.2]" />
+                                <Mic className="w-4.5 h-4.5 stroke-[2.1]" />
                               </button>
                             </>
                           )}
                         </div>
                       </div>
                     </form>
+                      );
+                    })()}
                   </>
                 )}
               </div>
             </div>
 
               {/* Context Menu (Ultra Glass & Unique Emojis) */}
-              <AnimatePresence>
-                {contextMenu && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-[240] bg-black/25 backdrop-blur-xs transition-opacity"
-                      onClick={closeContextMenu}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        closeContextMenu();
-                      }}
-                    ></div>
-                    <motion.div
-                      initial={{ opacity: 0, scale: 0.94, y: 4 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.94, y: 4 }}
-                      transition={{ duration: 0.12, ease: "easeOut" }}
-                      className="fixed bg-white border border-neutral-200/90 rounded-2xl p-2 w-64 md:w-72 z-[250] overflow-hidden shadow-lg select-none"
-                      style={{
-                        top: Math.max(70, Math.min(contextMenu.y, (window.innerHeight || 800) - 270)),
-                        left: Math.max(16, Math.min(contextMenu.x, (window.innerWidth || 400) - 280)),
-                      }}
-                    >
+              {typeof document !== "undefined" &&
+                createPortal(
+                  <AnimatePresence>
+                    {contextMenu && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-[240] bg-black/25 backdrop-blur-xs transition-opacity"
+                          onClick={closeContextMenu}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            closeContextMenu();
+                          }}
+                        ></div>
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.94, y: 4 }}
+                          animate={{ opacity: 1, scale: 1, y: 0 }}
+                          exit={{ opacity: 0, scale: 0.94, y: 4 }}
+                          transition={{ duration: 0.12, ease: "easeOut" }}
+                          onClick={(e) => e.stopPropagation()}
+                          className="fixed bg-white dark:bg-[#14171f] border border-neutral-200/90 dark:border-white/15 rounded-2xl p-2 w-64 md:w-72 z-[250] overflow-hidden shadow-lg select-none"
+                          style={{
+                            top: Math.max(70, Math.min(contextMenu.y, (window.innerHeight || 800) - 270)),
+                            left: Math.max(16, Math.min(contextMenu.x, (window.innerWidth || 400) - 304)),
+                          }}
+                        >
                       {/* Clean 2D Reaction Emojis Bar */}
-                      <div className="flex items-center justify-between px-1.5 py-1 bg-neutral-100 rounded-xl mb-1.5 border border-neutral-200/60 overflow-x-auto no-scrollbar">
+                      <div className="flex items-center justify-between px-1.5 py-1 bg-neutral-100 dark:bg-white/[0.06] rounded-xl mb-1.5 border border-neutral-200/60 dark:border-white/10 overflow-x-auto no-scrollbar">
                         {["💖", "🔥", "😮", "😭", "⚡", "🚀", "💯", "👍", "📌"].map((emoji) => (
                           <button
                             key={emoji}
+                            type="button"
                             onClick={async () => {
                               if (activeChat) {
-                                try {
-                                  const { updateDoc, doc } =
-                                    await import("firebase/firestore");
-                                  const targetMsg = messages.find((m) => m.id === contextMenu.msgId);
-                                  const isSame = (targetMsg as any)?.reaction === emoji;
-                                  await updateDoc(
-                                    doc(
-                                      db,
-                                      "conversations",
-                                      activeChat,
-                                      "messages",
-                                      contextMenu.msgId,
-                                    ),
-                                    {
-                                      reaction: isSame ? null : emoji,
-                                    },
-                                  );
-                                } catch (e) {
-                                  console.error("Failed to react", e);
+                                const targetMsgId = contextMenu.msgId;
+                                const targetMsg = messages.find((m) => m.id === targetMsgId || (m as any).tempId === targetMsgId);
+                                const isSame = (targetMsg as any)?.reaction === emoji;
+                                const nextReaction = isSame ? null : emoji;
+
+                                setMessagesCache((prev) => ({
+                                  ...prev,
+                                  [activeChat]: (prev[activeChat] || []).map((m: any) =>
+                                    m.id === targetMsgId || m.tempId === targetMsgId ? { ...m, reaction: nextReaction } : m
+                                  ),
+                                }));
+
+                                dismissContextMenusNow();
+
+                                if (!isDemoId(currentUser?.uid) && !isDemoId(activeChat)) {
+                                  try {
+                                    const { updateDoc, doc } =
+                                      await import("firebase/firestore");
+                                    await updateDoc(
+                                      doc(
+                                        db,
+                                        "conversations",
+                                        activeChat,
+                                        "messages",
+                                        targetMsgId,
+                                      ),
+                                      {
+                                        reaction: nextReaction,
+                                      },
+                                    );
+                                  } catch (e) {
+                                    console.error("Failed to react", e);
+                                  }
                                 }
+                              } else {
+                                dismissContextMenusNow();
                               }
-                              closeContextMenu();
                             }}
-                            className="text-[19px] transition-transform p-1 shrink-0 cursor-pointer"
+                            className="text-[19px] hover:scale-115 active:scale-95 transition-transform p-1 shrink-0 cursor-pointer"
                           >
                             {emoji}
                           </button>
@@ -6437,6 +6918,7 @@ export default function Messages() {
                             <>
                               {isSticker && stkUrl && (
                                 <button
+                                  type="button"
                                   onClick={() => {
                                     toggleSaveSticker(currentUserId, {
                                       id: `stk-${Date.now()}`,
@@ -6444,11 +6926,11 @@ export default function Messages() {
                                       title: "Sticker",
                                       type: targetMsg?.stickerType || "image"
                                     });
-                                    closeContextMenu();
+                                    dismissContextMenusNow();
                                   }}
-                                  className="w-full text-left px-3 py-2 hover:bg-neutral-100 active:bg-neutral-200/80 rounded-xl flex items-center space-x-2.5 transition-colors text-purple-700 cursor-pointer"
+                                  className="w-full text-left px-3 py-2 hover:bg-sky-50 dark:hover:bg-white/[0.07] active:bg-sky-100/80 rounded-xl flex items-center space-x-2.5 transition-colors text-[#0a84ff] dark:text-sky-400 cursor-pointer"
                                 >
-                                  <Bookmark className={`w-4 h-4 ${isAlreadySaved ? "fill-purple-600" : ""}`} />
+                                  <Bookmark className={`w-4 h-4 ${isAlreadySaved ? "fill-[#0a84ff] dark:fill-sky-400" : ""}`} />
                                   <span className="font-medium text-[13px]">
                                     {isAlreadySaved ? "Remove from Saved Stickers" : "Save to My Stickers"}
                                   </span>
@@ -6456,6 +6938,7 @@ export default function Messages() {
                               )}
 
                               <button
+                                type="button"
                                 onClick={() => {
                                   if (targetMsg) {
                                     setReplyingTo(targetMsg as any);
@@ -6463,38 +6946,40 @@ export default function Messages() {
                                       textareaRef.current?.focus();
                                     }, 100);
                                   }
-                                  closeContextMenu();
+                                  dismissContextMenusNow();
                                 }}
-                                className="w-full text-left px-3 py-2 hover:bg-neutral-100 active:bg-neutral-200/80 rounded-xl flex items-center space-x-2.5 transition-colors text-neutral-800 cursor-pointer"
+                                className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-white/[0.07] active:bg-neutral-200/80 rounded-xl flex items-center space-x-2.5 transition-colors text-neutral-800 dark:text-neutral-100 cursor-pointer"
                               >
-                                <Reply className="w-4 h-4 text-purple-600" />
+                                <Reply className="w-4 h-4 text-[#0a84ff] dark:text-sky-400" />
                                 <span className="font-medium text-[13px]">Reply to message</span>
                               </button>
 
                               {isSticker && stkUrl && (
                                 <button
+                                  type="button"
                                   onClick={() => {
                                     navigator.clipboard.writeText(stkUrl);
-                                    closeContextMenu();
+                                    dismissContextMenusNow();
                                   }}
-                                  className="w-full text-left px-3 py-2 hover:bg-neutral-100 active:bg-neutral-200/80 rounded-xl flex items-center space-x-2.5 transition-colors text-neutral-800 cursor-pointer"
+                                  className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-white/[0.07] active:bg-neutral-200/80 rounded-xl flex items-center space-x-2.5 transition-colors text-neutral-800 dark:text-neutral-100 cursor-pointer"
                                 >
-                                  <Share2 className="w-4 h-4 text-neutral-600" />
+                                  <Share2 className="w-4 h-4 text-neutral-600 dark:text-neutral-400" />
                                   <span className="font-medium text-[13px]">Share / Copy Link</span>
                                 </button>
                               )}
 
                               {!isSticker && (
                                 <button
+                                  type="button"
                                   onClick={() => {
                                     if (targetMsg?.content) {
                                       navigator.clipboard.writeText(targetMsg.content);
                                     }
-                                    closeContextMenu();
+                                    dismissContextMenusNow();
                                   }}
-                                  className="w-full text-left px-3 py-2 hover:bg-neutral-100 active:bg-neutral-200/80 rounded-xl flex items-center space-x-2.5 transition-colors text-neutral-800 cursor-pointer"
+                                  className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-white/[0.07] active:bg-neutral-200/80 rounded-xl flex items-center space-x-2.5 transition-colors text-neutral-800 dark:text-neutral-100 cursor-pointer"
                                 >
-                                  <Copy className="w-4 h-4 text-neutral-600" />
+                                  <Copy className="w-4 h-4 text-neutral-600 dark:text-neutral-400" />
                                   <span className="font-medium text-[13px]">Copy text</span>
                                 </button>
                               )}
@@ -6502,7 +6987,7 @@ export default function Messages() {
                           );
                         })()}
 
-                        <div className="h-px bg-neutral-100 my-1"></div>
+                        <div className="h-px bg-neutral-100 dark:bg-white/10 my-1"></div>
 
                         <button
                           onClick={() => {
@@ -6515,7 +7000,7 @@ export default function Messages() {
                               // "Delete for me" only hides it on this device
                               // and must never delete the other person's copy.
                               const isMine = targetMsg?.senderId === currentUser?.uid;
-                              closeContextMenu();
+                              dismissContextMenusNow();
                               // 1. Instant 0ms optimistic local deletion
                               setMessagesCache((prev) => ({
                                 ...prev,
@@ -6539,7 +7024,7 @@ export default function Messages() {
                                     currentUser?.uid
                                   );
 
-                                  if (!isMine) return;
+                                  if (!isMine || isDemoId(currentUser?.uid) || isDemoId(activeChat)) return;
 
                                   await deleteDoc(
                                     doc(
@@ -6594,13 +7079,13 @@ export default function Messages() {
                                 }
                               })();
                             } else {
-                              closeContextMenu();
+                              dismissContextMenusNow();
                             }
                           }}
-                          className="w-full text-left px-3 py-2 hover:bg-rose-50 active:bg-rose-100/90 rounded-xl flex items-center space-x-2.5 transition-colors text-rose-600 font-semibold cursor-pointer"
+                          className="w-full text-left px-3 py-2 hover:bg-rose-50 dark:hover:bg-rose-500/10 active:bg-rose-100/90 rounded-xl flex items-center space-x-2.5 transition-colors text-rose-600 dark:text-rose-400 font-medium cursor-pointer"
                         >
-                          <Trash2 className="w-4 h-4 text-rose-500" />
-                          <span className="font-semibold text-[13px]">
+                          <Trash2 className="w-4 h-4 text-rose-500 dark:text-rose-400" />
+                          <span className="font-medium text-[13px]">
                             {messages.find((m) => m.id === contextMenu.msgId)
                               ?.senderId === currentUser?.uid
                               ? "Unsend message"
@@ -6611,7 +7096,9 @@ export default function Messages() {
                     </motion.div>
                   </>
                 )}
-              </AnimatePresence>
+              </AnimatePresence>,
+                  document.body
+                )}
             </motion.div>
           )
         ) : (
@@ -6762,7 +7249,7 @@ export default function Messages() {
                   {/* Close button */}
                   <button 
                     type="button" 
-                    onClick={closeContextMenu}
+                    onClick={dismissContextMenusNow}
                     className="absolute top-3.5 right-3.5 w-7 h-7 rounded-full bg-neutral-100 hover:bg-neutral-200 dark:bg-white/10 dark:hover:bg-white/15 flex items-center justify-center text-neutral-500 dark:text-neutral-300 transition-colors cursor-pointer"
                     title="Close"
                   >
@@ -6936,15 +7423,29 @@ export default function Messages() {
                     const action = confirmAction;
                     setConfirmAction(null);
                     if (action.type === 'clear_chat') {
+                      if (isDemoId(currentUser?.uid) || isDemoId(action.convId)) {
+                        setMessagesCache((prev: any) => ({ ...prev, [action.convId]: [] }));
+                        return;
+                      }
                       try {
                         const { clearConversationMessages, forgetConversationCache } = await import("../services/chatService");
                         await clearConversationMessages(action.convId);
                         forgetConversationCache(action.convId, currentUser?.uid);
-                        setMessagesCache((prev) => ({ ...prev, [action.convId]: [] }));
+                        setMessagesCache((prev: any) => ({ ...prev, [action.convId]: [] }));
                       } catch (err) {
                         console.error("Error clearing chat messages:", err);
                       }
                     } else if (action.type === 'delete_friend') {
+                      if (isDemoId(currentUser?.uid) || isDemoId(action.convId)) {
+                        setMessagesCache((prev: any) => {
+                          const next = { ...prev };
+                          delete next[action.convId];
+                          return next;
+                        });
+                        if (activeChat === action.convId) setActiveChat(null);
+                        setConversations((c: any) => c.filter((x: any) => x.id !== action.convId));
+                        return;
+                      }
                       try {
                         if (currentUser && action.otherUid) {
                           const { unfollowUser } = await import("../services/followService");
@@ -6954,29 +7455,39 @@ export default function Messages() {
                         const { forgetConversationCache } = await import("../services/chatService");
                         await deleteDoc(doc(db, "conversations", action.convId));
                         forgetConversationCache(action.convId, currentUser?.uid);
-                        setMessagesCache((prev) => {
+                        setMessagesCache((prev: any) => {
                           const next = { ...prev };
                           delete next[action.convId];
                           return next;
                         });
                         if (activeChat === action.convId) setActiveChat(null);
-                        setConversations((c) => c.filter((x) => x.id !== action.convId));
+                        setConversations((c: any) => c.filter((x: any) => x.id !== action.convId));
                       } catch (err) {
                         console.error("Error deleting friend:", err);
                       }
                     } else if (action.type === 'delete_chat') {
+                      if (isDemoId(currentUser?.uid) || isDemoId(action.convId)) {
+                        setMessagesCache((prev: any) => {
+                          const next = { ...prev };
+                          delete next[action.convId];
+                          return next;
+                        });
+                        if (activeChat === action.convId) setActiveChat(null);
+                        setConversations((c: any) => c.filter((x: any) => x.id !== action.convId));
+                        return;
+                      }
                       try {
                         const { deleteDoc, doc } = await import("firebase/firestore");
                         const { forgetConversationCache } = await import("../services/chatService");
                         await deleteDoc(doc(db, "conversations", action.convId));
                         forgetConversationCache(action.convId, currentUser?.uid);
-                        setMessagesCache((prev) => {
+                        setMessagesCache((prev: any) => {
                           const next = { ...prev };
                           delete next[action.convId];
                           return next;
                         });
                         if (activeChat === action.convId) setActiveChat(null);
-                        setConversations((c) => c.filter((x) => x.id !== action.convId));
+                        setConversations((c: any) => c.filter((x: any) => x.id !== action.convId));
                       } catch (err) {
                         console.error("Error deleting chat:", err);
                       }
@@ -7191,54 +7702,149 @@ export default function Messages() {
         </div>
       )}
 
-      {/* Chat Settings Overlay - Soft Rounded 2D Mobile Clean UI */}
+      {/* Chat Settings Overlay - Soft Rounded 2D Dark-Mode Aware Drawer */}
       <AnimatePresence>
         {showChatSettings && activeContact && (
           <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 20 }}
-            transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-[120] bg-slate-50 md:bg-white flex flex-col md:w-[380px] md:left-auto md:border-l border-gray-100 shadow-2xl will-change-transform"
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed inset-0 z-[120] bg-slate-50 md:bg-white dark:bg-[#0b0b0e] dark:md:bg-[#101218] flex flex-col md:w-[380px] md:left-auto md:border-l border-gray-100 dark:border-white/10 shadow-2xl"
           >
             {/* Header */}
-            <div className="pt-[calc(var(--app-safe-top)+16px)] md:pt-3 pb-3 px-4 min-h-[calc(72px+var(--app-safe-top))] md:min-h-[64px] border-b border-gray-100 flex items-center justify-between sticky top-0 bg-white/95 backdrop-blur-md z-10 shadow-2xs">
+            <div className="pt-[calc(var(--app-safe-top)+16px)] md:pt-3 pb-3 px-4 min-h-[calc(72px+var(--app-safe-top))] md:min-h-[64px] border-b border-gray-100 dark:border-white/10 flex items-center justify-between sticky top-0 bg-white/95 dark:bg-[#101218]/95 backdrop-blur-md z-10 shadow-2xs">
               <div className="flex items-center space-x-2.5">
                 <button
+                  type="button"
                   onClick={() => {
-                    if (showSharedMedia) {
+                    if (showChatSearch) {
+                      setShowChatSearch(false);
+                      setChatSearchQuery("");
+                    } else if (showSharedMedia) {
                       setShowSharedMedia(false);
                     } else {
                       setShowChatSettings(false);
                     }
                   }}
-                  className="p-2.5 -ml-1 hover:bg-gray-100 rounded-full transition-all cursor-pointer text-gray-800"
+                  className="p-2.5 -ml-1 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full transition-colors cursor-pointer text-gray-800 dark:text-neutral-200"
                 >
-                  <ArrowLeft className="w-5 h-5 text-gray-800" strokeWidth={2.2} />
+                  <ArrowLeft className="w-5 h-5" strokeWidth={2.1} />
                 </button>
-                <h2 className="font-bold text-[16px] md:text-[17px] text-gray-900">
-                  {showSharedMedia ? "Shared Media" : (activeContact.isGroup ? "Group Details" : "Conversation Details")}
+                <h2 className="font-semibold text-[16px] md:text-[17px] text-gray-900 dark:text-white">
+                  {showChatSearch
+                    ? "Search Messages"
+                    : showSharedMedia
+                    ? "Shared Media"
+                    : activeContact.isGroup
+                    ? "Group Details"
+                    : "Conversation Details"}
                 </h2>
               </div>
               <button
+                type="button"
                 onClick={() => setShowChatSettings(false)}
-                className="p-2.5 hover:bg-gray-100 rounded-full text-gray-400 hover:text-gray-600 transition-colors cursor-pointer"
+                className="p-2.5 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-neutral-200 transition-colors cursor-pointer"
+                aria-label="Close details"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {showSharedMedia ? (
-              <div className="flex-1 flex flex-col h-full overflow-hidden bg-white">
+            {showChatSearch ? (
+              <div className="flex-1 flex flex-col h-full overflow-hidden bg-white dark:bg-[#101218]">
+                <div className="p-3 border-b border-gray-100 dark:border-white/10">
+                  <div className="relative flex items-center">
+                    <Search className="w-4 h-4 absolute left-3.5 text-neutral-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={chatSearchQuery}
+                      onChange={(e) => setChatSearchQuery(e.target.value)}
+                      placeholder="Search messages in this chat..."
+                      autoFocus
+                      className="w-full bg-neutral-100 dark:bg-white/10 rounded-full pl-9.5 pr-8 py-2 text-[13.5px] font-normal text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#0a84ff]/30"
+                    />
+                    {chatSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setChatSearchQuery("")}
+                        className="absolute right-2.5 p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex-1 overflow-y-auto p-3 space-y-1.5 scrollbar-thin">
+                  {(() => {
+                    const q = chatSearchQuery.trim().toLowerCase();
+                    const searchable = (messages || []).filter((m: any) => {
+                      const txt = String(m.content || m.text || "").toLowerCase();
+                      if (!txt) return false;
+                      return q ? txt.includes(q) : true;
+                    });
+                    const matches = [...searchable].reverse().slice(0, 60);
+                    if (matches.length === 0) {
+                      return (
+                        <div className="py-16 text-center px-4">
+                          <Search className="w-8 h-8 text-neutral-300 dark:text-neutral-600 mx-auto mb-2.5" />
+                          <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+                            {q ? "No matching messages" : "Type to search messages"}
+                          </p>
+                          <p className="text-xs text-neutral-400 mt-1">
+                            Tap any result to jump straight to that bubble.
+                          </p>
+                        </div>
+                      );
+                    }
+                    return matches.map((m: any) => {
+                      const isMine = m.senderId === currentUser?.uid;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setShowChatSettings(false);
+                            setShowChatSearch(false);
+                            requestAnimationFrame(() => {
+                              const el = document.getElementById(`msg-${m.id}`);
+                              if (el) {
+                                el.scrollIntoView({ behavior: "smooth", block: "center" });
+                                el.style.backgroundColor = "rgba(10, 132, 255, 0.16)";
+                                setTimeout(() => {
+                                  el.style.backgroundColor = "";
+                                }, 1800);
+                              }
+                            });
+                          }}
+                          className="w-full text-left p-3 rounded-2xl bg-neutral-50/80 dark:bg-white/[0.04] hover:bg-[#0a84ff]/10 dark:hover:bg-[#0a84ff]/15 transition-colors cursor-pointer border border-neutral-100 dark:border-white/5"
+                        >
+                          <div className="flex items-center justify-between text-[11px] text-neutral-400 mb-0.5">
+                            <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                              {isMine ? "You" : activeContact.name}
+                            </span>
+                            <span>{m.createdAt ? formatTime(m.createdAt) : ""}</span>
+                          </div>
+                          <p className="text-[13px] font-normal text-neutral-800 dark:text-neutral-200 line-clamp-2">
+                            {m.content || m.text}
+                          </p>
+                        </button>
+                      );
+                    });
+                  })()}
+                </div>
+              </div>
+            ) : showSharedMedia ? (
+              <div className="flex-1 flex flex-col h-full overflow-hidden bg-white dark:bg-[#101218]">
                 {/* Filter Tabs */}
-                <div className="flex items-center space-x-1 px-3 py-2 border-b border-gray-100 bg-gray-50/80 shrink-0">
+                <div className="flex items-center space-x-1 px-3 py-2 border-b border-gray-100 dark:border-white/10 bg-gray-50/80 dark:bg-white/[0.03] shrink-0">
                   <button
                     type="button"
                     onClick={() => setSharedMediaTab("all")}
-                    className={`flex-1 py-1.5 text-xs font-semibold rounded-xl transition-all ${
+                    className={`flex-1 py-1.5 text-xs font-medium rounded-xl transition-all cursor-pointer ${
                       sharedMediaTab === "all"
-                        ? "bg-white text-gray-900 shadow-2xs"
-                        : "text-gray-500 hover:text-gray-900"
+                        ? "bg-white dark:bg-white/15 text-gray-900 dark:text-white shadow-2xs"
+                        : "text-gray-500 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-white"
                     }`}
                   >
                     All ({sharedMediaItems.length})
@@ -7246,10 +7852,10 @@ export default function Messages() {
                   <button
                     type="button"
                     onClick={() => setSharedMediaTab("media")}
-                    className={`flex-1 py-1.5 text-xs font-semibold rounded-xl transition-all ${
+                    className={`flex-1 py-1.5 text-xs font-medium rounded-xl transition-all cursor-pointer ${
                       sharedMediaTab === "media"
-                        ? "bg-white text-gray-900 shadow-2xs"
-                        : "text-gray-500 hover:text-gray-900"
+                        ? "bg-white dark:bg-white/15 text-gray-900 dark:text-white shadow-2xs"
+                        : "text-gray-500 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-white"
                     }`}
                   >
                     Photos ({sharedMediaItems.filter((i: any) => i.isImg || i.isVid).length})
@@ -7257,10 +7863,10 @@ export default function Messages() {
                   <button
                     type="button"
                     onClick={() => setSharedMediaTab("reels")}
-                    className={`flex-1 py-1.5 text-xs font-semibold rounded-xl transition-all ${
+                    className={`flex-1 py-1.5 text-xs font-medium rounded-xl transition-all cursor-pointer ${
                       sharedMediaTab === "reels"
-                        ? "bg-white text-gray-900 shadow-2xs"
-                        : "text-gray-500 hover:text-gray-900"
+                        ? "bg-white dark:bg-white/15 text-gray-900 dark:text-white shadow-2xs"
+                        : "text-gray-500 dark:text-neutral-400 hover:text-gray-900 dark:hover:text-white"
                     }`}
                   >
                     Reels ({sharedMediaItems.filter((i: any) => i.isReel).length})
@@ -7271,10 +7877,10 @@ export default function Messages() {
                 <div className="flex-1 overflow-y-auto p-1.5 scrollbar-thin">
                   {displayedSharedItems.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
-                      <div className="w-14 h-14 rounded-full bg-gray-100 flex items-center justify-center mb-3">
+                      <div className="w-14 h-14 rounded-full bg-gray-100 dark:bg-white/10 flex items-center justify-center mb-3">
                         <ImageIcon className="w-7 h-7 text-gray-400" />
                       </div>
-                      <p className="font-semibold text-gray-800 text-sm">
+                      <p className="font-medium text-gray-800 dark:text-neutral-200 text-sm">
                         {sharedMediaTab === "reels"
                           ? "No shared reels"
                           : sharedMediaTab === "media"
@@ -7372,7 +7978,7 @@ export default function Messages() {
             ) : activeContact.isGroup ? (
               <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
                 {/* 2D Soft Card Profile Header */}
-                <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-2xs flex flex-col items-center text-center">
+                <div className="bg-white dark:bg-[#171921] rounded-3xl p-5 border border-gray-100 dark:border-white/10 shadow-2xs flex flex-col items-center text-center">
                   <div className="relative mb-3 cursor-pointer">
                     <input
                       type="file"
@@ -7405,7 +8011,7 @@ export default function Messages() {
                     {activeContact.avatar ? (
                       <img
                         src={activeContact.avatar}
-                        className="w-20 h-20 rounded-2xl object-cover border border-gray-100 shadow-sm"
+                        className="w-20 h-20 rounded-2xl object-cover border border-gray-100 dark:border-white/10 shadow-sm"
                         alt={activeContact.name}
                         onClick={() =>
                           document.getElementById("groupAvatarUpload")?.click()
@@ -7439,7 +8045,7 @@ export default function Messages() {
                   </div>
 
                   <div
-                    className="flex items-center space-x-1.5 cursor-pointer group hover:bg-gray-50 px-3 py-1 rounded-xl transition-colors"
+                    className="flex items-center space-x-1.5 cursor-pointer group hover:bg-gray-50 dark:hover:bg-white/5 px-3 py-1 rounded-xl transition-colors"
                     onClick={async () => {
                       const newName = prompt(
                         "Enter new group name:",
@@ -7459,10 +8065,10 @@ export default function Messages() {
                       }
                     }}
                   >
-                    <h3 className="text-lg font-bold text-gray-900">
+                    <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
                       {activeContact.name}
                     </h3>
-                    <div className="p-1 bg-gray-100 rounded-lg text-gray-500 group-hover:bg-gray-200 transition-colors">
+                    <div className="p-1 bg-gray-100 dark:bg-white/10 rounded-lg text-gray-500 dark:text-neutral-300 group-hover:bg-gray-200 dark:group-hover:bg-white/15 transition-colors">
                       <svg
                         xmlns="http://www.w3.org/2000/svg"
                         width="12"
@@ -7479,18 +8085,19 @@ export default function Messages() {
                       </svg>
                     </div>
                   </div>
-                  <span className="text-xs text-gray-500 font-medium mt-0.5">
+                  <span className="text-xs text-gray-500 dark:text-neutral-400 font-normal mt-0.5">
                     {activeConversation?.participantIds?.length || 0} Members
                   </span>
                 </div>
 
                 {/* Group Members List */}
-                <div className="bg-white rounded-3xl p-4 border border-gray-100 shadow-2xs space-y-2">
+                <div className="bg-white dark:bg-[#171921] rounded-3xl p-4 border border-gray-100 dark:border-white/10 shadow-2xs space-y-2">
                   <div className="flex items-center justify-between px-1">
-                    <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                    <h4 className="text-xs font-medium text-gray-500 dark:text-neutral-400 uppercase tracking-wider">
                       Members
                     </h4>
                     <button
+                      type="button"
                       onClick={() => {
                         const currentIds =
                           activeConversation?.participantIds || [];
@@ -7498,7 +8105,6 @@ export default function Messages() {
                           (f) => !currentIds.includes(f.id),
                         );
                         if (availableFriends.length === 0) {
-                          alert("No more friends to add!");
                           return;
                         }
                         const addMenu = document.createElement("div");
@@ -7507,13 +8113,13 @@ export default function Messages() {
                         addMenu.innerHTML = `
                            <div class="bg-white rounded-3xl w-full max-w-sm max-h-[70vh] flex flex-col overflow-hidden shadow-2xl animate-in zoom-in-95">
                              <div class="p-4 border-b border-gray-100 flex items-center justify-between">
-                               <h3 class="font-bold text-gray-900">Add Members</h3>
+                               <h3 class="font-semibold text-gray-900">Add Members</h3>
                                <button id="closeAdd" class="p-1 hover:bg-gray-100 rounded-full"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-gray-500"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
                              </div>
                              <div class="flex-1 overflow-y-auto p-2" id="addList">
                              </div>
                              <div class="p-4 border-t border-gray-100">
-                               <button id="confirmAdd" class="w-full bg-purple-600 text-white font-bold py-3 rounded-xl shadow-md">Add Selected</button>
+                               <button id="confirmAdd" class="w-full bg-[#0a84ff] text-white font-medium py-3 rounded-xl shadow-md">Add Selected</button>
                              </div>
                            </div>
                          `;
@@ -7525,7 +8131,7 @@ export default function Messages() {
                           el.className =
                             "flex items-center space-x-3 p-3 hover:bg-gray-50 rounded-xl cursor-pointer";
                           el.innerHTML = `
-                             <input type="checkbox" value="${f.id}" class="add-checkbox w-5 h-5 rounded border-gray-300 text-purple-600 focus:ring-purple-500" />
+                             <input type="checkbox" value="${f.id}" class="add-checkbox w-5 h-5 rounded border-gray-300 text-[#0a84ff] focus:ring-[#0a84ff]" />
                              <img src="${f.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(f.name || 'User')}&background=random`}" class="w-10 h-10 rounded-full object-cover" />
                              <span class="font-medium text-gray-900 text-sm">${f.name}</span>
                            `;
@@ -7586,7 +8192,7 @@ export default function Messages() {
                             }
                           });
                       }}
-                      className="text-purple-600 text-xs font-bold px-2.5 py-1 bg-purple-50 hover:bg-purple-100 rounded-full transition-colors flex items-center space-x-1"
+                      className="text-[#0a84ff] text-xs font-medium px-2.5 py-1 bg-[#0a84ff]/10 hover:bg-[#0a84ff]/15 rounded-full transition-colors flex items-center space-x-1 cursor-pointer"
                     >
                       <UserPlus className="w-3.5 h-3.5" />
                       <span>Add</span>
@@ -7611,19 +8217,19 @@ export default function Messages() {
                     return (
                       <div
                         key={pid}
-                        className="flex items-center justify-between p-2.5 hover:bg-gray-50 rounded-2xl transition-colors cursor-pointer text-left"
+                        className="flex items-center justify-between p-2.5 hover:bg-gray-50 dark:hover:bg-white/5 rounded-2xl transition-colors cursor-pointer text-left"
                       >
                         <div className="flex items-center space-x-3">
                           <img
                             src={pAvatar}
-                            className="w-9 h-9 rounded-full object-cover border border-gray-100"
+                            className="w-9 h-9 rounded-full object-cover border border-gray-100 dark:border-white/10"
                           />
                           <div className="flex flex-col">
-                            <span className="font-semibold text-gray-900 text-sm">
+                            <span className="font-medium text-gray-900 dark:text-white text-sm">
                               {isMe ? "You" : pName}
                             </span>
                             {isAdmin && (
-                              <span className="text-[10px] text-purple-600 font-bold uppercase tracking-wide">
+                              <span className="text-[10px] text-[#0a84ff] font-medium uppercase tracking-wide">
                                 Admin
                               </span>
                             )}
@@ -7635,16 +8241,17 @@ export default function Messages() {
                 </div>
 
                 {/* Settings & Leave */}
-                <div className="bg-white rounded-3xl p-3 border border-gray-100 shadow-2xs space-y-1">
+                <div className="bg-white dark:bg-[#171921] rounded-3xl p-3 border border-gray-100 dark:border-white/10 shadow-2xs space-y-1">
                   <button
+                    type="button"
                     onClick={() => setShowThemeSettings(true)}
-                    className="w-full flex items-center justify-between p-3 hover:bg-gray-50 rounded-2xl transition-colors cursor-pointer text-left"
+                    className="w-full flex items-center justify-between p-3 hover:bg-gray-50 dark:hover:bg-white/5 rounded-2xl transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center space-x-3">
-                      <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+                      <div className="w-9 h-9 rounded-xl bg-[#0a84ff]/10 text-[#0a84ff] flex items-center justify-center">
                         <Palette className="w-4 h-4" />
                       </div>
-                      <span className="font-semibold text-gray-900 text-sm">
+                      <span className="font-medium text-gray-900 dark:text-white text-sm">
                         Chat Theme
                       </span>
                     </div>
@@ -7654,19 +8261,19 @@ export default function Messages() {
                   <button
                     type="button"
                     onClick={() => setShowSharedMedia(true)}
-                    className="w-full flex items-center justify-between p-3 hover:bg-gray-50 rounded-2xl transition-colors cursor-pointer text-left"
+                    className="w-full flex items-center justify-between p-3 hover:bg-gray-50 dark:hover:bg-white/5 rounded-2xl transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center space-x-3">
-                      <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                      <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-[#0a84ff] flex items-center justify-center">
                         <ImageIcon className="w-4 h-4" />
                       </div>
-                      <span className="font-semibold text-gray-900 text-sm">
+                      <span className="font-medium text-gray-900 dark:text-white text-sm">
                         Shared Media
                       </span>
                     </div>
                     <div className="flex items-center space-x-1 text-gray-400">
                       {sharedMediaItems.length > 0 && (
-                        <span className="text-xs bg-gray-100 text-gray-600 font-semibold px-2 py-0.5 rounded-full">
+                        <span className="text-xs bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-neutral-300 font-medium px-2 py-0.5 rounded-full">
                           {sharedMediaItems.length}
                         </span>
                       )}
@@ -7675,49 +8282,22 @@ export default function Messages() {
                   </button>
 
                   <button
-                    onClick={async () => {
-                      if (
-                        confirm("Are you sure you want to leave this group?")
-                      ) {
-                        try {
-                          const { doc, getDoc, updateDoc } =
-                            await import("firebase/firestore");
-                          if (!currentUser) return;
-                          const convRef = doc(
-                            db,
-                            "conversations",
-                            activeContact.id,
-                          );
-                          const snap = await getDoc(convRef);
-                          if (snap.exists()) {
-                            const d = snap.data();
-                            const newIds = d.participantIds.filter(
-                              (id: string) => id !== currentUser.uid,
-                            );
-                            if (newIds.length === 0) {
-                              const { deleteDoc } =
-                                await import("firebase/firestore");
-                              await deleteDoc(convRef);
-                            } else {
-                              await updateDoc(convRef, {
-                                participantIds: newIds,
-                              });
-                            }
-                            setShowChatSettings(false);
-                            setActiveChat(null);
-                          }
-                        } catch (err) {
-                          console.error(err);
-                        }
-                      }
+                    type="button"
+                    onClick={() => {
+                      setShowChatSettings(false);
+                      setConfirmAction({
+                        type: "delete_chat",
+                        convId: activeContact.id,
+                        friendName: activeContact.name,
+                      });
                     }}
-                    className="w-full flex items-center space-x-3 p-3 hover:bg-red-50 rounded-2xl transition-colors group text-left cursor-pointer"
+                    className="w-full flex items-center space-x-3 p-3 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-2xl transition-colors group text-left cursor-pointer"
                   >
-                    <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center group-hover:bg-red-100">
+                    <div className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center group-hover:bg-red-100 dark:group-hover:bg-red-950/70">
                       <Trash2 className="w-4 h-4" />
                     </div>
-                    <span className="font-semibold text-red-600 text-sm">
-                      Leave Group
+                    <span className="font-medium text-red-600 dark:text-red-400 text-sm">
+                      Leave / Delete Group
                     </span>
                   </button>
                 </div>
@@ -7725,80 +8305,109 @@ export default function Messages() {
             ) : (
               <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
                 {/* 2D Profile Card */}
-                <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-2xs flex flex-col items-center text-center">
-                  <div className="relative mb-3">
-                    <img
-                      src={activeContact.avatar}
-                      className="w-20 h-20 rounded-2xl object-cover border border-gray-100 shadow-sm"
-                      alt={activeContact.name}
-                    />
-                    {activeContact.online && (
-                      <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-emerald-500 border-2 border-white rounded-full"></div>
-                    )}
-                  </div>
-                  <h3 className="text-lg font-bold text-gray-900 leading-tight">
-                    {activeContact.name}
-                  </h3>
-                  <p className="text-xs text-gray-500 font-medium mt-0.5">
-                    @{activeContact.name.toLowerCase().replace(/ /g, "_")}
-                  </p>
+                {(() => {
+                  const isMutedConv = mutedChatIds.includes(activeContact.id);
+                  const presenceLine = formatPresenceSubtitle({
+                    isTyping: typingUsers.length > 0 || isJarvisTyping,
+                    isAi: activeChat === "jarvis",
+                    isOnline: activeContact.online,
+                    lastSeen: activeContact.lastSeen,
+                  });
+                  return (
+                    <div className="bg-white dark:bg-[#171921] rounded-3xl p-5 border border-gray-100 dark:border-white/10 shadow-2xs flex flex-col items-center text-center">
+                      <div className="relative mb-3">
+                        <img
+                          src={activeContact.avatar}
+                          className="w-20 h-20 rounded-2xl object-cover border border-gray-100 dark:border-white/10 shadow-sm"
+                          alt={activeContact.name}
+                        />
+                        {activeContact.online && (
+                          <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-[#0a84ff] border-2 border-white dark:border-[#171921] rounded-full"></div>
+                        )}
+                      </div>
+                      <h3 className="text-lg font-semibold text-gray-900 dark:text-white leading-tight">
+                        {activeContact.name}
+                      </h3>
+                      <p className="text-xs text-gray-500 dark:text-neutral-400 font-normal mt-0.5">
+                        @{activeContact.name.toLowerCase().replace(/ /g, "_")} · {presenceLine}
+                      </p>
 
-                  {/* 3 Quick 2D Action Pills */}
-                  <div className="grid grid-cols-3 gap-3 w-full mt-5">
-                    <button
-                      onClick={() => {
-                        if (activeContact.uid === "jarvis") return;
-                        setViewingUser({
-                          uid: activeContact.uid!,
-                          name: activeContact.name,
-                          avatar: activeContact.avatar,
-                        });
-                        pushPage("profile");
-                      }}
-                      className="flex flex-col items-center justify-center p-3 bg-slate-50 hover:bg-purple-50 hover:text-purple-600 rounded-2xl border border-gray-100 transition-all group cursor-pointer"
-                    >
-                      <UserSquare className="w-5 h-5 text-gray-700 group-hover:text-purple-600 mb-1" />
-                      <span className="text-[11px] font-semibold text-gray-600 group-hover:text-purple-600">
-                        Profile
-                      </span>
-                    </button>
+                      {/* 3 Quick 2D Action Pills */}
+                      <div className="grid grid-cols-3 gap-3 w-full mt-5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (activeContact.uid === "jarvis") return;
+                            setShowChatSettings(false);
+                            setViewingUser({
+                              uid: activeContact.uid!,
+                              name: activeContact.name,
+                              avatar: activeContact.avatar,
+                            });
+                            pushPage("profile");
+                          }}
+                          className="flex flex-col items-center justify-center p-3 bg-slate-50 dark:bg-white/[0.04] hover:bg-[#0a84ff]/10 hover:text-[#0a84ff] rounded-2xl border border-gray-100 dark:border-white/10 transition-colors group cursor-pointer"
+                        >
+                          <UserSquare className="w-5 h-5 text-gray-700 dark:text-neutral-200 group-hover:text-[#0a84ff] mb-1" />
+                          <span className="text-[11px] font-medium text-gray-600 dark:text-neutral-300 group-hover:text-[#0a84ff]">
+                            Profile
+                          </span>
+                        </button>
 
-                    <button
-                      className="flex flex-col items-center justify-center p-3 bg-slate-50 hover:bg-purple-50 hover:text-purple-600 rounded-2xl border border-gray-100 transition-all group cursor-pointer"
-                    >
-                      <Bell className="w-5 h-5 text-gray-700 group-hover:text-purple-600 mb-1" />
-                      <span className="text-[11px] font-semibold text-gray-600 group-hover:text-purple-600">
-                        Mute
-                      </span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleMuteChat(activeContact.id)}
+                          className={`flex flex-col items-center justify-center p-3 rounded-2xl border transition-colors group cursor-pointer ${
+                            isMutedConv
+                              ? "bg-[#0a84ff]/10 border-[#0a84ff]/30 text-[#0a84ff]"
+                              : "bg-slate-50 dark:bg-white/[0.04] border-gray-100 dark:border-white/10 hover:bg-[#0a84ff]/10 hover:text-[#0a84ff]"
+                          }`}
+                        >
+                          {isMutedConv ? (
+                            <BellOff className="w-5 h-5 text-[#0a84ff] mb-1" />
+                          ) : (
+                            <Bell className="w-5 h-5 text-gray-700 dark:text-neutral-200 group-hover:text-[#0a84ff] mb-1" />
+                          )}
+                          <span className={`text-[11px] font-medium ${isMutedConv ? "text-[#0a84ff]" : "text-gray-600 dark:text-neutral-300 group-hover:text-[#0a84ff]"}`}>
+                            {isMutedConv ? "Unmute" : "Mute"}
+                          </span>
+                        </button>
 
-                    <button
-                      className="flex flex-col items-center justify-center p-3 bg-slate-50 hover:bg-purple-50 hover:text-purple-600 rounded-2xl border border-gray-100 transition-all group cursor-pointer"
-                    >
-                      <Search className="w-5 h-5 text-gray-700 group-hover:text-purple-600 mb-1" />
-                      <span className="text-[11px] font-semibold text-gray-600 group-hover:text-purple-600">
-                        Search
-                      </span>
-                    </button>
-                  </div>
-                </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChatSearchQuery("");
+                            setShowChatSearch(true);
+                          }}
+                          className="flex flex-col items-center justify-center p-3 bg-slate-50 dark:bg-white/[0.04] hover:bg-[#0a84ff]/10 hover:text-[#0a84ff] rounded-2xl border border-gray-100 dark:border-white/10 transition-colors group cursor-pointer"
+                        >
+                          <Search className="w-5 h-5 text-gray-700 dark:text-neutral-200 group-hover:text-[#0a84ff] mb-1" />
+                          <span className="text-[11px] font-medium text-gray-600 dark:text-neutral-300 group-hover:text-[#0a84ff]">
+                            Search
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Chat Customization Options */}
-                <div className="bg-white rounded-3xl p-3 border border-gray-100 shadow-2xs space-y-1">
-                  <h4 className="px-3 pt-1 pb-1 text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                <div className="bg-white dark:bg-[#171921] rounded-3xl p-3 border border-gray-100 dark:border-white/10 shadow-2xs space-y-1">
+                  <h4 className="px-3 pt-1 pb-1 text-[11px] font-medium text-gray-400 uppercase tracking-wider">
                     Customization
                   </h4>
 
                   <button
+                    type="button"
                     onClick={() => setShowThemeSettings(true)}
-                    className="w-full flex items-center justify-between p-3 hover:bg-purple-50/50 rounded-2xl transition-colors cursor-pointer text-left group"
+                    className="w-full flex items-center justify-between p-3 hover:bg-[#0a84ff]/5 dark:hover:bg-white/5 rounded-2xl transition-colors cursor-pointer text-left group"
                   >
                     <div className="flex items-center space-x-3">
-                      <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center group-hover:bg-purple-600 group-hover:text-white transition-colors">
+                      <div className="w-9 h-9 rounded-xl bg-[#0a84ff]/10 text-[#0a84ff] flex items-center justify-center group-hover:bg-[#0a84ff] group-hover:text-white transition-colors">
                         <Palette className="w-4 h-4" />
                       </div>
                       <div>
-                        <span className="font-semibold text-gray-900 text-sm block">
+                        <span className="font-medium text-gray-900 dark:text-white text-sm block">
                           Chat Themes
                         </span>
                         <span className="text-[11px] text-gray-400">
@@ -7806,20 +8415,20 @@ export default function Messages() {
                         </span>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-gray-400 group-hover:text-purple-600 transition-colors" />
+                    <ChevronRight className="w-4 h-4 text-gray-400 group-hover:text-[#0a84ff] transition-colors" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setShowSharedMedia(true)}
-                    className="w-full flex items-center justify-between p-3 hover:bg-blue-50/50 rounded-2xl transition-colors cursor-pointer text-left group"
+                    className="w-full flex items-center justify-between p-3 hover:bg-[#0a84ff]/5 dark:hover:bg-white/5 rounded-2xl transition-colors cursor-pointer text-left group"
                   >
                     <div className="flex items-center space-x-3">
-                      <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center group-hover:bg-blue-600 group-hover:text-white transition-colors">
+                      <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-[#0a84ff] flex items-center justify-center group-hover:bg-[#0a84ff] group-hover:text-white transition-colors">
                         <ImageIcon className="w-4 h-4" />
                       </div>
                       <div>
-                        <span className="font-semibold text-gray-900 text-sm block">
+                        <span className="font-medium text-gray-900 dark:text-white text-sm block">
                           Shared Media
                         </span>
                         <span className="text-[11px] text-gray-400">
@@ -7829,7 +8438,7 @@ export default function Messages() {
                     </div>
                     <div className="flex items-center space-x-1 text-gray-400">
                       {sharedMediaItems.length > 0 && (
-                        <span className="text-xs bg-gray-100 text-gray-600 font-semibold px-2 py-0.5 rounded-full">
+                        <span className="text-xs bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-neutral-300 font-medium px-2 py-0.5 rounded-full">
                           {sharedMediaItems.length}
                         </span>
                       )}
@@ -7839,38 +8448,80 @@ export default function Messages() {
                 </div>
 
                 {/* Privacy & Actions */}
-                <div className="bg-white rounded-3xl p-3 border border-gray-100 shadow-2xs space-y-1">
-                  <h4 className="px-3 pt-1 pb-1 text-[11px] font-bold text-gray-400 uppercase tracking-wider">
+                <div className="bg-white dark:bg-[#171921] rounded-3xl p-3 border border-gray-100 dark:border-white/10 shadow-2xs space-y-1">
+                  <h4 className="px-3 pt-1 pb-1 text-[11px] font-medium text-gray-400 uppercase tracking-wider">
                     Privacy & Support
                   </h4>
 
                   <button
-                    onClick={() => setIsBlocked(!isBlocked)}
-                    className="w-full flex items-center space-x-3 p-3 hover:bg-gray-50 rounded-2xl transition-colors group cursor-pointer text-left"
+                    type="button"
+                    onClick={async () => {
+                      const next = !isBlocked;
+                      setIsBlocked(next);
+                      const uid = currentUser?.uid;
+                      const targetId = activeContact.uid;
+                      if (!uid || !targetId || targetId === "jarvis" || isDemoId(uid) || isDemoId(targetId)) return;
+                      try {
+                        const { blockUser, unblockUser } = await import("../services/followService");
+                        if (next) {
+                          await blockUser(uid, targetId, { name: activeContact.name, avatar: activeContact.avatar });
+                        } else {
+                          await unblockUser(uid, targetId);
+                        }
+                      } catch (err) {
+                        console.error("Block toggle error:", err);
+                      }
+                    }}
+                    className="w-full flex items-center space-x-3 p-3 hover:bg-gray-50 dark:hover:bg-white/5 rounded-2xl transition-colors group cursor-pointer text-left"
                   >
-                    <div className="w-9 h-9 rounded-xl bg-slate-100 text-gray-600 flex items-center justify-center">
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                      isBlocked
+                        ? "bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400"
+                        : "bg-slate-100 dark:bg-white/10 text-gray-600 dark:text-neutral-300"
+                    }`}>
                       <EyeOff className="w-4 h-4" />
                     </div>
-                    <span className="font-semibold text-gray-700 text-sm">
-                      {isBlocked ? "Unblock" : "Block"} User
+                    <span className="font-medium text-gray-700 dark:text-neutral-200 text-sm">
+                      {isBlocked ? "Unblock" : "Block"} {activeContact.name}
                     </span>
                   </button>
 
-                  <button className="w-full flex items-center space-x-3 p-3 hover:bg-gray-50 rounded-2xl transition-colors group cursor-pointer text-left">
-                    <div className="w-9 h-9 rounded-xl bg-slate-100 text-gray-600 flex items-center justify-center">
-                      <Shield className="w-4 h-4" />
+                  <button
+                    type="button"
+                    onClick={() => setReportSentToast(true)}
+                    className="w-full flex items-center justify-between p-3 hover:bg-gray-50 dark:hover:bg-white/5 rounded-2xl transition-colors group cursor-pointer text-left"
+                  >
+                    <div className="flex items-center space-x-3">
+                      <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-white/10 text-gray-600 dark:text-neutral-300 flex items-center justify-center">
+                        <Shield className="w-4 h-4" />
+                      </div>
+                      <span className="font-medium text-gray-700 dark:text-neutral-200 text-sm">
+                        {reportSentToast ? "Report submitted" : "Report User"}
+                      </span>
                     </div>
-                    <span className="font-semibold text-gray-700 text-sm">
-                      Report User
-                    </span>
+                    {reportSentToast && (
+                      <Check className="w-4 h-4 text-[#0a84ff]" />
+                    )}
                   </button>
 
-                  <button className="w-full flex items-center space-x-3 p-3 hover:bg-red-50 rounded-2xl transition-colors group cursor-pointer text-left">
-                    <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center group-hover:bg-red-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowChatSettings(false);
+                      setConfirmAction({
+                        type: "clear_chat",
+                        convId: activeContact.id,
+                        otherUid: otherParticipantId,
+                        friendName: activeContact.name,
+                      });
+                    }}
+                    className="w-full flex items-center space-x-3 p-3 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-2xl transition-colors group cursor-pointer text-left"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center group-hover:bg-red-100 dark:group-hover:bg-red-950/70">
                       <Trash2 className="w-4 h-4" />
                     </div>
                     <div>
-                      <span className="font-semibold text-red-600 text-sm block">
+                      <span className="font-medium text-red-600 dark:text-red-400 text-sm block">
                         Delete Chat
                       </span>
                       <span className="text-[11px] text-red-400">

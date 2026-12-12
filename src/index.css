@@ -3,7 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
   
   --animate-infinite-scroll: infinite-scroll 1.5s linear infinite;
   @keyframes infinite-scroll {
@@ -107,6 +107,23 @@ video::-webkit-media-controls-play-button {
 
 html {
   background-color: #ffffff;
+}
+
+html[data-font-scale="compact"] {
+  font-size: 14.5px;
+}
+
+html[data-font-scale="comfortable"] {
+  font-size: 17px;
+}
+
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }
 
 /* Safe area insets.
@@ -598,33 +615,33 @@ video:not([controls]) {
   top: 50%;
   transform: translateY(-50%) translateZ(0);
   z-index: 70;
-  width: 62px;
+  width: 64px;
   padding: 12px 0;
   border-radius: 34px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(24px) saturate(170%);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  border-top: 1.5px solid rgba(255, 255, 255, 0.95);
-  box-shadow: 0 4px 18px -2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.02);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.94);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06), 0 1px 4px rgba(15, 23, 42, 0.03);
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
-  transition: all 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.2s ease, border-color 0.2s ease;
   will-change: transform;
 }
 
 html.dark .ultra-glass-pc-dock,
 .ultra-glass-pc-dock.dark-mode {
-  background: rgba(18, 18, 22, 0.88);
-  backdrop-filter: blur(24px) saturate(170%);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-top: 1.5px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.35);
+  background: rgba(30, 34, 42, 0.62);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.26);
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.14);
 }
 
 .ultra-glass-pc-item {
@@ -648,47 +665,52 @@ html.dark .ultra-glass-pc-dock,
 }
 
 .ultra-glass-pc-item.is-drag-hovered {
-  transform: scale(1.22);
+  transform: scale(1.18);
 }
 
 .ultra-glass-pc-icon {
   width: 22px;
   height: 22px;
-  fill: none;
-  stroke: #475569 !important;
+  color: #475569;
+  stroke: currentColor !important;
   stroke-width: 1.85;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: stroke 0.2s ease, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.2s ease;
+  transition: color 0.18s ease, stroke 0.18s ease, transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .ultra-glass-pc-item:hover .ultra-glass-pc-icon {
-  stroke: #0f172a !important;
+  color: #0f172a;
+  stroke: currentColor !important;
 }
 
 .ultra-glass-pc-dock.dark-mode .ultra-glass-pc-icon,
 html.dark .ultra-glass-pc-dock .ultra-glass-pc-icon {
-  stroke: rgba(255, 255, 255, 0.65) !important;
+  color: rgba(255, 255, 255, 0.68);
+  stroke: currentColor !important;
 }
 
 .ultra-glass-pc-dock.dark-mode .ultra-glass-pc-item:hover .ultra-glass-pc-icon,
 html.dark .ultra-glass-pc-dock .ultra-glass-pc-item:hover .ultra-glass-pc-icon {
-  stroke: #ffffff !important;
+  color: #ffffff;
+  stroke: currentColor !important;
 }
 
 .ultra-glass-pc-item.active .ultra-glass-pc-icon {
-  stroke: #020617 !important;
-  stroke-width: 2.4 !important;
+  color: #0a84ff !important;
+  stroke: #0a84ff !important;
+  stroke-width: 2.2 !important;
   transform: scale(1.08);
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.15));
+  filter: none !important;
 }
 
 .ultra-glass-pc-dock.dark-mode .ultra-glass-pc-item.active .ultra-glass-pc-icon,
 html.dark .ultra-glass-pc-dock .ultra-glass-pc-item.active .ultra-glass-pc-icon {
-  stroke: #ffffff !important;
-  stroke-width: 2.4 !important;
+  color: #0a84ff !important;
+  stroke: #0a84ff !important;
+  stroke-width: 2.2 !important;
   transform: scale(1.08);
-  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.35));
+  filter: none !important;
 }
 
 /* =========================================================
@@ -710,7 +732,7 @@ html.dark .ultra-glass-pc-dock .ultra-glass-pc-item.active .ultra-glass-pc-icon 
   overflow: hidden;
   transform: translateZ(0);
   backface-visibility: hidden;
-  contain: content;
+  contain: layout style paint;
 }
 
 /* =========================================================
@@ -743,20 +765,20 @@ html.dark .reels-pc-glass-btn:hover {
   background: #25262b;
 }
 
-/* PC Clean 2D Navigation Controller (Up / Down) */
+/* PC Clean 2D Navigation Controller (Up / Down, Zero Black Glow) */
 .reels-pc-glass-nav {
-  background: #ffffff;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(14, 165, 233, 0.22);
+  box-shadow: none !important;
   transform: translateY(-50%) translateZ(0);
   will-change: transform;
-  transition: transform 0.1s ease;
+  transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 html.dark .reels-pc-glass-nav {
   background: #18191c;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: none !important;
 }
 
 /* Remove ugly intrusive default video play buttons, posters, and controls in Android/iOS WebView */
@@ -784,39 +806,35 @@ video::-webkit-media-controls-enclosure {
   pointer-events: none !important;
 }
 
-/* Ultra Smooth Crystal Liquid Water Glass Chat Input Styling - Enhanced Liquid Glass */
+/* Clean Fast Frosted Chat Input with Crisp Blue Border (No Outer Glow) */
 .ultra-glass-chat-container {
-  backdrop-filter: blur(20px) saturate(190%);
-  -webkit-backdrop-filter: blur(20px) saturate(190%);
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.65) 0%,
-    rgba(255, 255, 255, 0.50) 100%
-  ) !important;
-  border: 1px solid rgba(255, 255, 255, 0.85) !important;
-  border-top: 1.5px solid rgba(255, 255, 255, 0.98) !important;
-  box-shadow: 
-    0 4px 20px -2px rgba(0, 0, 0, 0.06),
-    inset 0 1.5px 2px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.03) !important;
-  border-radius: 9999px;
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  background: rgba(255, 255, 255, 0.84) !important;
+  border: 1.5px solid rgba(10, 132, 255, 0.45) !important;
+  box-shadow: none !important;
+  border-radius: 26px;
   transform: translateZ(0);
   -webkit-transform: translateZ(0);
-  will-change: transform, box-shadow;
-  transition: background 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .ultra-glass-chat-container:focus-within {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.82) 0%,
-    rgba(255, 255, 255, 0.68) 100%
-  ) !important;
-  border-color: rgba(255, 255, 255, 0.95) !important;
-  box-shadow: 
-    0 8px 28px -3px rgba(0, 0, 0, 0.09),
-    inset 0 1.5px 2px 0 #ffffff,
-    0 0 0 2.5px rgba(168, 85, 247, 0.20) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: #0a84ff !important;
+  box-shadow: none !important;
+}
+
+.ultra-glass-chat-container.ultra-glass-dark {
+  background: rgba(20, 24, 34, 0.82) !important;
+  border: 1.5px solid rgba(56, 189, 248, 0.48) !important;
+  box-shadow: none !important;
+}
+
+.ultra-glass-chat-container.ultra-glass-dark:focus-within {
+  background: rgba(24, 29, 41, 0.94) !important;
+  border-color: #38bdf8 !important;
+  box-shadow: none !important;
 }
 
 /* iOS Ultra Liquid Glass Floating Header Capsules - Matched with Input Box */
@@ -1039,28 +1057,31 @@ html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container
 
 /* Navigation Dock & Bottom Bar in dark mode */
 html.dark .ultra-glass-pc-dock {
-  background: rgba(0, 0, 0, 0.85) !important;
-  backdrop-filter: blur(28px) saturate(200%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(200%) !important;
+  background: rgba(28, 32, 40, 0.62) !important;
+  backdrop-filter: blur(20px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(165%) !important;
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  border-top: 1.5px solid rgba(255, 255, 255, 0.35) !important;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7) !important;
+  border-top: 1.5px solid rgba(255, 255, 255, 0.26) !important;
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.14) !important;
 }
 
 /* PC Side Navigation in Dark Mode */
 html.dark .ultra-glass-pc-dock .ultra-glass-pc-icon {
-  stroke: rgba(255, 255, 255, 0.45) !important;
+  color: rgba(255, 255, 255, 0.62) !important;
+  stroke: currentColor !important;
   filter: none !important;
 }
 
 html.dark .ultra-glass-pc-dock .ultra-glass-pc-item:hover .ultra-glass-pc-icon {
-  stroke: rgba(255, 255, 255, 0.82) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  stroke: currentColor !important;
   filter: none !important;
 }
 
 html.dark .ultra-glass-pc-dock .ultra-glass-pc-item.active .ultra-glass-pc-icon {
-  stroke: #ffffff !important;
-  stroke-width: 2.35 !important;
+  color: #0a84ff !important;
+  stroke: #0a84ff !important;
+  stroke-width: 2.2 !important;
   filter: none !important;
 }
 
@@ -1314,7 +1335,7 @@ html.dark {
   box-shadow: 0 2px 6px rgba(0,0,0,0.3);
 }
 
-.act-badge-like { background: #ff2d55; }
+.act-badge-like { background: #0a84ff; }
 .act-badge-comment { background: #34c759; }
 .act-badge-mention { background: #af52de; }
 .act-badge-follow { background: #007aff; }
@@ -1324,11 +1345,12 @@ html.dark {
   padding: 8px 16px;
   border-radius: 20px;
   font-size: 0.78rem;
-  font-weight: 700;
+  font-weight: 500;
   border: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: transform 0.2s var(--ios-spring), background 0.3s, box-shadow 0.3s;
+  flex-shrink: 0;
+  transition: transform 0.2s var(--ios-spring), background 0.25s, box-shadow 0.25s;
 }
 
 .act-btn-pill:active {
@@ -1336,9 +1358,9 @@ html.dark {
 }
 
 .act-btn-follow-back {
-  background: linear-gradient(to right, #ff3b5c, #ff5376);
+  background: linear-gradient(to right, #0a84ff, #007aff);
   color: #fff;
-  box-shadow: 0 4px 14px rgba(255, 59, 92, 0.35);
+  box-shadow: 0 4px 14px rgba(10, 132, 255, 0.25);
 }
 
 .act-btn-following {
@@ -1352,9 +1374,9 @@ html:not(.dark) .act-btn-following {
 }
 
 .act-btn-solid-follow {
-  background: linear-gradient(to right, #ff3b5c, #ff5376);
+  background: linear-gradient(to right, #0a84ff, #007aff);
   color: #fff;
-  box-shadow: 0 4px 14px rgba(255, 59, 92, 0.35);
+  box-shadow: 0 4px 14px rgba(10, 132, 255, 0.25);
 }
 
 /* Stack Accordion Physics - GPU Composited (No CPU blur) */
@@ -1626,11 +1648,10 @@ button,
   backface-visibility: hidden;
 }
 
-/* Reels: rows that are off screen are not laid out or painted, so long feeds
-   keep scrolling at 60/120fps instead of slowing down after a few dozen reels. */
+/* Reels: strict containment keeps only visible/adjacent slides composited cleanly. */
 .reel-cv {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 100vh;
+  contain: layout style paint;
+  transform: translateZ(0);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1657,27 +1678,29 @@ html.ennvo-lite .reel-cv {
 }
 
 /* ------------------------------------------------------------------ *
- * PC left dock: the same translucent glass language as the Android
- * bottom navigation, so the desktop and the phone feel like one app.
- * One blur layer only (no per-item glow) keeps it cheap to composite.
+ * PC left dock: clean frosted glass surface, zero dark black glow,
+ * zero vertical bar, theme-blue (#0a84ff) active indicator inside icons.
+ * Single composited backdrop-filter layer stays smooth and lag-free.
  * ------------------------------------------------------------------ */
 .ultra-glass-pc-dock {
-  width: 66px;
-  border-radius: 36px;
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(30px) saturate(180%);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  border-top: 1.5px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 18px 50px rgba(2, 6, 23, 0.14), 0 2px 8px rgba(2, 6, 23, 0.06);
+  width: 64px;
+  border-radius: 34px;
+  background: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(20px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(165%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  border-top: 1.5px solid rgba(255, 255, 255, 0.95) !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06), 0 1px 4px rgba(15, 23, 42, 0.03) !important;
 }
 
 html.dark .ultra-glass-pc-dock,
 .ultra-glass-pc-dock.dark-mode {
-  background: rgba(18, 18, 22, 0.64);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-top: 1.5px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  background: rgba(28, 32, 40, 0.62) !important;
+  backdrop-filter: blur(20px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(165%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-top: 1.5px solid rgba(255, 255, 255, 0.26) !important;
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.14) !important;
 }
 
 .ultra-glass-pc-item {
@@ -1686,68 +1709,40 @@ html.dark .ultra-glass-pc-dock,
 }
 
 .ultra-glass-pc-item.active::before {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  border-radius: 50%;
-  background: rgba(14, 165, 233, 0.14);
-  pointer-events: none;
+  content: none !important;
+  display: none !important;
 }
 
-html.dark .ultra-glass-pc-item.active::before,
-.ultra-glass-pc-dock.dark-mode .ultra-glass-pc-item.active::before {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.ultra-glass-pc-item.active .ultra-glass-pc-icon {
-  stroke: #0284c7 !important;
-  filter: none !important;
-}
-
+.ultra-glass-pc-item.active .ultra-glass-pc-icon,
 html.dark .ultra-glass-pc-dock .ultra-glass-pc-item.active .ultra-glass-pc-icon,
 .ultra-glass-pc-dock.dark-mode .ultra-glass-pc-item.active .ultra-glass-pc-icon {
-  stroke: #ffffff !important;
+  color: #0a84ff !important;
+  stroke: #0a84ff !important;
   filter: none !important;
 }
 
-/* ------------------------------------------------------------------ *
- * PC dock, final: flat 2D surface (no blur) + one small blue "cursor"
- * next to the active item. Cheaper to composite than the glass layer.
- * ------------------------------------------------------------------ */
-.ultra-glass-pc-dock {
-  width: 64px;
-  border-radius: 30px;
-  background: #ffffff;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  border: 1px solid rgba(2, 6, 23, 0.06);
-  border-top: 1px solid rgba(2, 6, 23, 0.06);
-  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.08);
+/* Smooth compositor-only floating emoji reaction for Story & Note Viewers */
+@keyframes storyFloatUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.75);
+  }
+  15% {
+    opacity: 1;
+    transform: translate3d(calc(var(--drift-x, 0px) * 0.2), -24px, 0) scale(var(--emoji-scale, 1.05));
+  }
+  75% {
+    opacity: 0.9;
+    transform: translate3d(calc(var(--drift-x, 0px) * 0.8), -260px, 0) scale(calc(var(--emoji-scale, 1.05) * 1.15));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift-x, 0px), -360px, 0) scale(calc(var(--emoji-scale, 1.05) * 1.25));
+  }
 }
 
-html.dark .ultra-glass-pc-dock,
-.ultra-glass-pc-dock.dark-mode {
-  background: #101014;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+.story-emoji-float {
+  animation: storyFloatUp var(--float-duration, 1750ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
 }
 
-.ultra-glass-pc-item.active::before {
-  content: '';
-  position: absolute;
-  inset: auto;
-  left: -8px;
-  top: 50%;
-  width: 3px;
-  height: 18px;
-  border-radius: 999px;
-  background: #0a84ff;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-html.dark .ultra-glass-pc-item.active::before,
-.ultra-glass-pc-dock.dark-mode .ultra-glass-pc-item.active::before {
-  background: #0a84ff;
-}

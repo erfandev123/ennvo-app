@@ -1,10 +1,8 @@
 import React, { useState, useCallback, memo, useEffect, useRef, lazy, Suspense } from 'react';
-import { X, Heart, MessageCircle, Share2, Play, ArrowLeft, MoreHorizontal, Send, Bookmark, VolumeX, ChevronUp, ChevronDown, Globe, ImageIcon, UserPlus, MapPin, Share, Trash2, Download, Music, Sparkles, Zap } from 'lucide-react';
+import { X, Heart, MessageCircle, Share2, Play, Pause, ArrowLeft, MoreHorizontal, Send, Bookmark, VolumeX, Volume2, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Globe, ImageIcon, UserPlus, MapPin, Share, Trash2, Download, Music, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Sidebar from './components/Sidebar';
 import BottomNav from './components/BottomNav';
-import { App as CapApp } from '@capacitor/app';
-import { StatusBar, Style } from '@capacitor/status-bar';
 
 // Heavy pages are split into their own chunks so a new user on a slow network
 // never has to download the entire app before seeing anything.
@@ -42,9 +40,11 @@ import { deleteStory } from './services/storyService';
 import { subscribeReels } from './services/postService';
 import { deviceNotification } from './services/deviceNotification';
 import { formatTime, downloadMediaFile } from './utils';
+import { buildStoryReplyPayload, createFloatingEmojiSpec, FloatingEmojiSpec } from './utils/pcUiUtils';
 import { doc, onSnapshot, collection, query, where, limit } from 'firebase/firestore';
 import { db, auth } from './firebase';
 const ReelItem = lazy(() => import('./components/ReelItem').then(m => ({ default: m.ReelItem })));
+const DesktopReelCommentsDrawer = lazy(() => import('./components/ReelItem').then(m => ({ default: m.DesktopReelCommentsDrawer })));
 const SharePortal = lazy(() => import('./components/ReelItem').then(m => ({ default: m.SharePortal })));
 const LikesList = lazy(() => import('./components/LikesList').then(m => ({ default: m.LikesList })));
 const AnalyticsModal = lazy(() => import('./components/AnalyticsModal').then(m => ({ default: m.AnalyticsModal })));
@@ -53,24 +53,18 @@ const MediaViewerModal = lazy(() => import('./components/MediaViewerModal').then
 const MiniChat = lazy(() => import('./components/MiniChat'));
 import { UploadProgressBar } from './components/UploadProgressBar';
 import { getPost } from './services/postService';
-import { bridge, PendingSharePayload } from './native/bridge';
-import { native } from './native';
 import { 
   startNotificationCenter, 
   stopNotificationCenter, 
   setInAppToastListener, 
   setActiveChatInCenter 
 } from './services/notificationCenter';
-import { registerNativePushAndReplies, unregisterNativePush } from './services/nativePushReplies';
-import { initDeepLinkListeners, openFromLink } from './services/deepLinkService';
-import { applyPendingOpen } from './services/pendingOpen';
-import { subscribeAppConfig, AndroidAppConfig, notifyAppReady } from './services/appConfigService';
+import { initDeepLinkListeners } from './services/deepLinkService';
+import { subscribeAppConfig, WebAppConfig } from './services/appConfigService';
 import { ErrorBoundary, initGlobalErrorHandlers } from './components/ErrorBoundary';
 import { 
   BannedSuspendedModal, 
   MaintenanceScreen, 
-  AppUpdateModal, 
-  ShareReceivedSheet, 
   BannedInfo 
 } from './components/AppStatusModals';
 import { applyRouteSEO } from './services/seoService';
@@ -118,9 +112,7 @@ const InAppToaster = memo(() => {
     return () => setInAppToastListener(null);
   }, [showToast]);
 
-  // The Android shell forwards the FCM payload here while the app is open
-  // (see AppFcmService). This is the reliable in-app notification: it does not
-  // depend on a conversation being inside the live query window.
+  // Optional live in-app push event forwarding while the app is open.
   useEffect(() => {
     const handler = (event: Event) => {
       const d: any = (event as CustomEvent).detail || {};
@@ -237,10 +229,10 @@ const InAppToaster = memo(() => {
                 alt="Ennvo" 
                 className="w-4 h-4 rounded-full object-cover ring-1 ring-sky-300/40 shadow-xs" 
               />
-              <span className="text-[10.5px] font-black tracking-widest text-sky-600 dark:text-sky-400 uppercase">ENNVO</span>
+              <span className="text-[10.5px] font-medium tracking-widest text-sky-600 dark:text-sky-400 uppercase">ENNVO</span>
             </div>
             <div className="flex items-center space-x-1">
-              <span className="text-[10px] font-semibold text-neutral-400 dark:text-neutral-400">now</span>
+              <span className="text-[10px] font-normal text-neutral-400 dark:text-neutral-400">now</span>
             </div>
           </div>
 
@@ -259,7 +251,7 @@ const InAppToaster = memo(() => {
                   ) : toast.type === 'message' ? (
                     <MessageCircle className="w-2.5 h-2.5 text-sky-500 fill-sky-500" />
                   ) : toast.type === 'like' ? (
-                    <Heart className="w-2.5 h-2.5 text-rose-500 fill-rose-500" />
+                    <Heart className="w-2.5 h-2.5 text-[#0a84ff] fill-[#0a84ff]" />
                   ) : (
                     <Sparkles className="w-2.5 h-2.5 text-sky-500 fill-sky-500" />
                   )}
@@ -268,11 +260,11 @@ const InAppToaster = memo(() => {
 
               {toast.type === 'typing' ? (
                 <div className="flex-1 min-w-0 pr-2">
-                  <h4 className="text-[13.5px] font-bold text-neutral-900 dark:text-white leading-tight truncate">
+                  <h4 className="text-[13.5px] font-medium text-neutral-900 dark:text-white leading-tight truncate">
                     {toast.actorName || 'Friend'}
                   </h4>
                   <div className="flex items-center space-x-1.5 mt-0.5">
-                    <span className="text-[12px] font-semibold text-sky-600 dark:text-sky-400 truncate">
+                    <span className="text-[12px] font-normal text-sky-600 dark:text-sky-400 truncate">
                       typing a message...
                     </span>
                     <div className="flex items-center space-x-1 bg-sky-100 dark:bg-sky-950/60 px-1.5 py-0.5 rounded-full">
@@ -284,7 +276,7 @@ const InAppToaster = memo(() => {
                 </div>
               ) : toast.type === 'message' ? (
                 <div className="flex-1 min-w-0 pr-2">
-                  <h4 className="text-[13.5px] font-bold text-neutral-900 dark:text-white leading-tight truncate">
+                  <h4 className="text-[13.5px] font-medium text-neutral-900 dark:text-white leading-tight truncate">
                     {toast.actorName || 'User'}
                   </h4>
                   <p className="text-[12px] font-normal text-neutral-600 dark:text-neutral-200 truncate leading-tight mt-0.5">
@@ -293,7 +285,7 @@ const InAppToaster = memo(() => {
                 </div>
               ) : (
                 <div className="flex-1 min-w-0 pr-2">
-                  <h4 className="text-[13.5px] font-bold text-neutral-900 dark:text-white leading-tight truncate">
+                  <h4 className="text-[13.5px] font-medium text-neutral-900 dark:text-white leading-tight truncate">
                     {toast.actorName || 'User'}
                   </h4>
                   <p className="text-[12px] text-neutral-600 dark:text-neutral-200 font-normal leading-snug mt-0.5 truncate">
@@ -374,7 +366,9 @@ export default function App() {
     isBottomNavHidden,
     popPage,
     cachedReels,
-    appTheme
+    appTheme,
+    reducedMotion,
+    fontScale
   } = useAppStore(useShallow((s: any) => ({
     currentPage: s.currentPage,
     pushPage: s.pushPage,
@@ -404,6 +398,8 @@ export default function App() {
     popPage: s.popPage,
     cachedReels: s.cachedReels,
     appTheme: s.appTheme,
+    reducedMotion: s.reducedMotion,
+    fontScale: s.fontScale,
   })))
 
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -429,55 +425,12 @@ export default function App() {
     } catch (e) {}
   }, [currentPage]);
 
-  // Hide native Capacitor Splash Screen on mount
-  // (the launch splash is owned by AndroidX core-splashscreen and MainActivity;
-  //  it is dismissed by Android.appReady() from main.tsx after the first paint)
-
-  // Expose global openChat & incomingCall trigger for Android Native Notification Intents
   useEffect(() => {
     (window as any).openChat = (convId: string) => {
       if (!convId) return;
       const store = useAppStore.getState();
       store.pushPage('messages');
       store.setActiveChat(convId);
-    };
-
-    // The native side calls window.onNativeOpen() when a notification is tapped
-    // (see MainActivity.handleIntent -> runJs("window.onNativeOpen&&...")).
-    (window as any).onNativeOpen = () => {
-      // The same helper that runs before the first render, so a warm start
-      // opens the chat / activity just as fast.
-      applyPendingOpen(true);
-    };
-
-    // A notification that carries a deep link (activity, profile, post ...) is
-    // routed through the normal in-app router instead of reloading the app.
-    (window as any).onNativeDeepLink = (url: string) => {
-      if (!url) return;
-      import('./services/deepLinkService')
-        .then((m) => m.openFromLink(url))
-        .catch(() => {});
-    };
-
-    // Cold start: the native intent was handled before React mounted, so the
-    // pending payload is still waiting. Consume it now that the handlers exist -
-    // this is what makes a notification tap open the right chat / activity page
-    // instead of the reels feed.
-    const consumePending = () => {
-      try {
-        (window as any).onNativeOpen();
-        const callAction = (window as any).onNativeCallAction;
-        if (typeof callAction === 'function') callAction();
-      } catch (e) {}
-    };
-    setTimeout(consumePending, 350);
-    setTimeout(consumePending, 1600);
-
-    (window as any).handleIncomingCall = (callerName: string, callerAvatar: string, type: string, callId: string) => {
-      // Trigger in-app incoming call overlay
-      window.dispatchEvent(new CustomEvent('nativeIncomingCall', {
-        detail: { callerName, callerAvatar, type, callId }
-      }));
     };
   }, []);
 
@@ -495,9 +448,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [isAuthenticated, currentPage]);
 
-  const [showExitToast, setShowExitToast] = useState(false);
   const [showGoogleSetPasswordModal, setShowGoogleSetPasswordModal] = useState(false);
-  const lastBackPressRef = useRef<number>(0);
 
   // Auto-prompt Google users who do not have a password set yet
   useEffect(() => {
@@ -525,83 +476,37 @@ export default function App() {
       document.head.appendChild(metaThemeColor);
     }
     metaThemeColor.setAttribute('content', targetColor);
-
-    // Tell the Android shell which colour the app is painted in. The window
-    // and the WebView use it, so the areas the WebView does not cover (the
-    // notch, the keyboard animation) never flash a black band.
-    try {
-      native.setStatusBarColor(targetColor, isDark);
-    } catch (e) {}
   }, [currentPage, appTheme, viewingReel, viewingMedia]);
 
-  // State for App Updates, Banned Accounts, Native Shares, and Battery Prompt
-  const [appConfig, setAppConfig] = useState<AndroidAppConfig | null>(null);
-  const [showOptionalUpdate, setShowOptionalUpdate] = useState(false);
-  const [bannedInfo, setBannedInfo] = useState<BannedInfo | null>(null);
-  const [pendingShare, setPendingShare] = useState<PendingSharePayload | null>(null);
-  const [showBatteryPrompt, setShowBatteryPrompt] = useState(false);
-
-  // Push notifications are killed on many phones by aggressive battery savers,
-  // and Android 13 can deny the notification permission. Check both once after
-  // the first launch and offer the one-tap fix instead of staying silent.
   useEffect(() => {
-    if (!native.isAvailable()) return;
-    try {
-      if (localStorage.getItem('ennvo_battery_prompt_done')) return;
-    } catch (e) {}
-    const needsBattery = native.isBatteryOptimized();
-    const needsPermission = !native.hasNotificationPermission();
-    if (!needsBattery && !needsPermission) return;
-    const timer = setTimeout(() => setShowBatteryPrompt(true), 2600);
-    return () => clearTimeout(timer);
-  }, []);
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('reduce-motion', Boolean(reducedMotion));
+    document.documentElement.setAttribute('data-font-scale', fontScale || 'standard');
+  }, [reducedMotion, fontScale]);
 
-  // The "let Ennvo run in the background" popup is gone: it appeared on every
-  // fresh install and felt like an ad. The app keeps its foreground service for
-  // calls, and the setting is still available manually in Settings.
+  const [appConfig, setAppConfig] = useState<WebAppConfig | null>(null);
+  const [bannedInfo, setBannedInfo] = useState<BannedInfo | null>(null);
 
-  // 1. Initialize Error Handlers, Deep Links & Notify App Ready
+  // 1. Initialize Error Handlers & Web Deep Links
   useEffect(() => {
     initGlobalErrorHandlers();
     initDeepLinkListeners();
-    notifyAppReady();
-
-    // Check for native shares
-    const checkShare = () => {
-      const s = bridge.getPendingShare();
-      if (s && (s.text || (s.files && s.files.length > 0))) {
-        setPendingShare(s);
-      }
-    };
-    checkShare();
-    (window as any).onShareReceived = () => checkShare();
   }, []);
 
-  // 2. Listen for Remote App Configuration & Update System (PROMPT-1 Task 10)
+  // 2. Listen for Remote Maintenance & RTC Configuration
   useEffect(() => {
     const unsub = subscribeAppConfig((cfg) => {
       setAppConfig(cfg);
-      const appInfo = bridge.getAppInfo();
-      const currentCode = appInfo.versionCode || 1;
-      if (currentCode < cfg.latestVersionCode && !cfg.forceUpdate && currentCode >= cfg.minVersionCode) {
-        const dismissedVer = sessionStorage.getItem(`ennvo_update_dismissed_${cfg.latestVersionCode}`);
-        if (!dismissedVer) {
-          setShowOptionalUpdate(true);
-        }
-      }
     });
     return () => unsub();
   }, []);
 
-  // 3. Centralized Notification Center & Native Push Token registration (PROMPT-1 Tasks 3 & 4)
+  // 3. Centralized Notification Center
   useEffect(() => {
     if (currentUser?.uid) {
       startNotificationCenter(currentUser.uid);
-      registerNativePushAndReplies(currentUser.uid);
-      bridge.setUserId(currentUser.uid);
     } else {
       stopNotificationCenter();
-      bridge.setUserId('');
     }
     return () => {
       stopNotificationCenter();
@@ -615,6 +520,7 @@ export default function App() {
   // 4. Banned and Disabled Accounts Enforcement (PROMPT-1 Task 11)
   useEffect(() => {
     if (!currentUser?.uid) return;
+    if (String(currentUser.uid).startsWith('demo-') || String(currentUser.uid).startsWith('demo_')) return;
     const unsub = onSnapshot(doc(db, 'users', currentUser.uid), (snap) => {
       if (snap.exists()) {
         const data = snap.data();
@@ -724,9 +630,7 @@ export default function App() {
       }
 
       // 5. Walk back through the real page stack first (profile -> settings ->
-      //    the tab the user came from ...), then fall through to home, then exit.
-      //    This is how Android back behaves in the app: it never jumps straight
-      //    to home and it never returns to a page the user already left.
+      //    the tab the user came from ...), then fall through to home.
       const stack: string[] = (store.navigationStack || ['home']).filter(Boolean);
       if (stack.length > 1) {
         store.backPage();
@@ -734,73 +638,22 @@ export default function App() {
         return;
       }
 
-      // 6. Main Navigation Tabs (server tabs other than the Reels/home tab)
+      // 6. Main Navigation Tabs
       if (store.currentPage !== 'home') {
         store.backPage();
-        window.history.pushState({ page: 'init' }, '');
-        return;
-      }
-
-      // 7. Already at Root 'home' -> Double back press within 2.5s to exit
-      const now = Date.now();
-      if (lastBackPressRef.current && (now - lastBackPressRef.current < 2500)) {
-        if (typeof (window as any).AndroidApp?.exitApp === 'function') {
-          (window as any).AndroidApp.exitApp();
-        } else if (typeof (window as any).AndroidInterface?.exitApp === 'function') {
-          (window as any).AndroidInterface.exitApp();
-        } else {
-          CapApp.exitApp().catch(() => {});
-        }
-      } else {
-        lastBackPressRef.current = now;
-        setShowExitToast(true);
-        setTimeout(() => setShowExitToast(false), 2500);
         window.history.pushState({ page: 'init' }, '');
       }
     };
 
     window.addEventListener('popstate', handleNavigationBack);
-    (window as any).handleAndroidBack = handleNavigationBack;
-
-    let capBackSub: any = null;
-    try {
-      CapApp.addListener('backButton', () => {
-        handleNavigationBack();
-      }).then(sub => {
-        capBackSub = sub;
-      }).catch(() => {});
-    } catch (e) {}
-
-    // Every time the app comes back to the front the device token is checked.
-    // Firebase rotates it from time to time and a phone with an old token
-    // never receives a push.
-    let capResumeSub: any = null;
-    try {
-      CapApp.addListener('resume', () => {
-        const uid = useAppStore.getState().currentUser?.uid;
-        if (uid) {
-          import('./services/nativePushReplies')
-            .then((m) => m.refreshNativePushToken(uid))
-            .catch(() => {});
-        }
-      }).then(sub => {
-        capResumeSub = sub;
-      }).catch(() => {});
-    } catch (e) {}
-
     return () => {
       window.removeEventListener('popstate', handleNavigationBack);
-      if (capBackSub && capBackSub.remove) {
-        capBackSub.remove();
-      }
-      if (capResumeSub && capResumeSub.remove) {
-        capResumeSub.remove();
-      }
     };
   }, []);
 
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.uid) return;
+    if (String(currentUser.uid).startsWith('demo-') || String(currentUser.uid).startsWith('demo_')) return;
     
     // Request the device permission once. Push itself is delivered by the
     // native FCM service on Android and by the gateway; the old web FCM call
@@ -847,7 +700,229 @@ export default function App() {
   }, [isAuthenticated, currentUser?.uid, setNotificationCount, setMessageCount]);
 
   useEffect(() => {
+    const isAutostart = typeof window !== 'undefined' && (
+      new URLSearchParams(window.location.search).get('autostart') === '1' ||
+      sessionStorage.getItem('ennvo_autostart') === '1'
+    );
+    if (isAutostart && typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem('ennvo_autostart', '1');
+    }
+
     const unsubscribe = onAuthChange((user) => {
+      if (!user && isAutostart) {
+        const store = useAppStore.getState();
+        const demoUser: any = {
+          uid: 'demo-preview-user',
+          name: 'Alex Morgan',
+          username: 'alexmorgan',
+          email: 'alex@ennvo.app',
+          avatar: 'https://ui-avatars.com/api/?name=Alex+Morgan&background=0a84ff&color=fff',
+          bio: 'Exploring Ennvo',
+          location: 'Dhaka, Bangladesh',
+          locationCity: 'Dhaka',
+          locationCountry: 'Bangladesh',
+          locationCoords: { lat: 23.8103, lng: 90.4125 },
+          followersCount: 120,
+          followingCount: 45,
+          isVerified: true,
+          hasPassword: true,
+          authProvider: 'password',
+          highlights: [
+            'https://picsum.photos/seed/ennvohl1/720/1280',
+            'https://picsum.photos/seed/ennvohl2/720/1280',
+          ],
+          statusNote: 'Building clean interfaces in Dhaka',
+        };
+        const demoReels = [
+          {
+            id: 'demo-reel-1',
+            authorId: 'demo-creator-1',
+            authorName: 'Maya Lin',
+            authorUsername: 'mayalin',
+            authorAvatar: 'https://ui-avatars.com/api/?name=Maya+Lin&background=0ea5e9&color=fff',
+            authorIsVerified: true,
+            type: 'reel',
+            location: 'Dhaka, Bangladesh',
+            text: 'Morning sky glow & smooth 2D UI vibes ✨ #ennvo #design',
+            media: ['https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4'],
+            thumbnailUrl: 'https://picsum.photos/seed/ennvoreel1/540/960',
+            likes: ['u1', 'u2'],
+            likesCount: 42,
+            commentsCount: 3,
+            repostsCount: 5,
+            viewsCount: 1240,
+            createdAt: { seconds: Math.floor(Date.now() / 1000) },
+          },
+          {
+            id: 'demo-reel-2',
+            authorId: 'demo-creator-2',
+            authorName: 'Rafiul Islam',
+            authorUsername: 'rafiul',
+            authorAvatar: 'https://ui-avatars.com/api/?name=Rafiul+Islam&background=2563eb&color=fff',
+            type: 'reel',
+            location: 'Brahmanbaria, Bangladesh',
+            text: 'City sunset cruise & evening breeze 🌊 #travel #reels',
+            media: ['https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4'],
+            thumbnailUrl: 'https://picsum.photos/seed/ennvoreel2/540/960',
+            likes: [],
+            likesCount: 18,
+            commentsCount: 1,
+            repostsCount: 2,
+            viewsCount: 680,
+            createdAt: { seconds: Math.floor(Date.now() / 1000) - 3600 },
+          },
+          {
+            id: 'demo-reel-3',
+            authorId: 'demo-creator-3',
+            authorName: 'Nadia Rahman',
+            authorUsername: 'nadiarahman',
+            authorAvatar: 'https://ui-avatars.com/api/?name=Nadia+Rahman&background=0284c7&color=fff',
+            authorIsVerified: true,
+            type: 'reel',
+            location: 'Sylhet, Bangladesh',
+            text: 'Minimal studio sound session & ambient beats 🎧 #music #studio',
+            media: ['https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoy.mp4'],
+            thumbnailUrl: 'https://picsum.photos/seed/ennvoreel3/540/960',
+            likes: ['u1'],
+            likesCount: 95,
+            commentsCount: 7,
+            repostsCount: 11,
+            viewsCount: 3420,
+            createdAt: { seconds: Math.floor(Date.now() / 1000) - 7200 },
+          },
+        ];
+        const demoPosts = [
+          {
+            id: 'demo-post-1',
+            authorId: 'demo-creator-1',
+            authorName: 'Maya Lin',
+            authorUsername: 'mayalin',
+            authorAvatar: 'https://ui-avatars.com/api/?name=Maya+Lin&background=0ea5e9&color=fff',
+            authorIsVerified: true,
+            type: 'post',
+            location: 'Dhaka, Bangladesh',
+            text: 'Clean daylight workspace and crisp typography make everything feel effortless. #design #minimal',
+            media: ['https://picsum.photos/seed/ennvopost1/800/560'],
+            likes: [],
+            likesCount: 19,
+            commentsCount: 2,
+            repostsCount: 1,
+            createdAt: { seconds: Math.floor(Date.now() / 1000) - 600 },
+          },
+          {
+            id: 'demo-post-2',
+            authorId: 'demo-creator-2',
+            authorName: 'Rafiul Islam',
+            authorUsername: 'rafiul',
+            authorAvatar: 'https://ui-avatars.com/api/?name=Rafiul+Islam&background=2563eb&color=fff',
+            type: 'post',
+            location: 'Brahmanbaria, Bangladesh',
+            text: 'Golden hour coffee walk along the riverfront. Best light of the week. #photography #lifestyle',
+            media: ['https://picsum.photos/seed/ennvopost2/800/560'],
+            likes: ['u1'],
+            likesCount: 34,
+            commentsCount: 4,
+            repostsCount: 3,
+            createdAt: { seconds: Math.floor(Date.now() / 1000) - 1800 },
+          },
+        ];
+        const nowMs = Date.now();
+        const demoConversations = [
+          {
+            id: 'demo-conv-1',
+            participantIds: ['demo-preview-user', 'demo-creator-1'],
+            participantNames: {
+              'demo-preview-user': 'Alex Morgan',
+              'demo-creator-1': 'Maya Lin',
+            },
+            participantAvatars: {
+              'demo-preview-user': demoUser.avatar,
+              'demo-creator-1': 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+            },
+            lastMessage: 'Just pushed the clean UI update — let me know how the glass input feels!',
+            lastMessageType: 'text',
+            lastSenderId: 'demo-creator-1',
+            lastMessageTime: nowMs - 120_000,
+            updatedAt: { toMillis: () => nowMs - 120_000 },
+            unreadCount: { 'demo-preview-user': 1 },
+          },
+          {
+            id: 'demo-conv-2',
+            participantIds: ['demo-preview-user', 'demo-creator-2'],
+            participantNames: {
+              'demo-preview-user': 'Alex Morgan',
+              'demo-creator-2': 'Rafiul Islam',
+            },
+            participantAvatars: {
+              'demo-preview-user': demoUser.avatar,
+              'demo-creator-2': 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
+            },
+            lastMessage: 'Riverfront sunset photos are ready whenever you want to review.',
+            lastMessageType: 'text',
+            lastSenderId: 'demo-creator-2',
+            lastMessageTime: nowMs - 18 * 60_000,
+            updatedAt: { toMillis: () => nowMs - 18 * 60_000 },
+            unreadCount: { 'demo-preview-user': 0 },
+          },
+        ];
+        const demoChatMessages: Record<string, any[]> = {
+          'demo-conv-1': [
+            {
+              id: 'demo-msg-1',
+              senderId: 'demo-creator-1',
+              type: 'text',
+              content: 'Hey Alex! Welcome back to Ennvo desktop.',
+              createdAt: nowMs - 300_000,
+              status: 'seen',
+            },
+            {
+              id: 'demo-msg-2',
+              senderId: 'demo-preview-user',
+              type: 'text',
+              content: 'Testing the draggable pane divider and smooth glass chat composer right now.',
+              createdAt: nowMs - 210_000,
+              status: 'seen',
+            },
+            {
+              id: 'demo-msg-3',
+              senderId: 'demo-creator-1',
+              type: 'text',
+              content: 'Just pushed the clean UI update — let me know how the glass input feels!',
+              createdAt: nowMs - 120_000,
+              status: 'delivered',
+            },
+          ],
+          'demo-conv-2': [
+            {
+              id: 'demo-msg-4',
+              senderId: 'demo-creator-2',
+              type: 'text',
+              content: 'Riverfront sunset photos are ready whenever you want to review.',
+              createdAt: nowMs - 18 * 60_000,
+              status: 'seen',
+            },
+          ],
+        };
+        if (store.cachedReels.length === 0) {
+          store.setCachedReels(demoReels);
+        }
+        if (store.cachedFeed.length === 0) {
+          store.setCachedFeed(demoPosts);
+        }
+        if (store.cachedDiscovery.length === 0) {
+          store.setCachedDiscovery([...demoPosts, ...demoReels]);
+        }
+        const needsDemoChats =
+          store.cachedConversations.length === 0 ||
+          store.cachedConversations.some((c: any) => String(c.id).startsWith('demo-conv-') && !c.participantNames);
+        if (needsDemoChats) {
+          store.setCachedConversations(demoConversations);
+          store.setCachedChatMessages(() => demoChatMessages);
+        }
+        setCurrentUser(demoUser);
+        return;
+      }
+
       setCurrentUser(user);
       if (user) {
         const privacy = localStorage.getItem('privacyMode');
@@ -872,7 +947,7 @@ export default function App() {
     (currentPage === 'messages' && activeChat !== null && window.innerWidth < 768) ||
     ((currentPage === 'search' || currentPage === 'notifications') && window.innerWidth < 768);
 
-  const isSidebarHidden = isBottomNavHidden ||
+  const isSidebarHidden =
     currentPage === 'edit-profile' ||
     currentPage === 'admin' ||
     !!viewingStory || 
@@ -1009,84 +1084,9 @@ export default function App() {
         />
       )}
 
-      {/* Full-Screen Maintenance Mode Screen (PROMPT-1 Task 10) */}
+      {/* Full-Screen Maintenance Mode Screen */}
       {appConfig?.maintenance?.enabled && !currentUser?.isAdmin && (
         <MaintenanceScreen message={appConfig.maintenance.message} />
-      )}
-
-      {/* Force or Required Update Screen (PROMPT-1 Task 10) */}
-      {appConfig && (bridge.getAppInfo().versionCode < appConfig.minVersionCode || (appConfig.forceUpdate && bridge.getAppInfo().versionCode < appConfig.latestVersionCode)) && (
-        <AppUpdateModal config={appConfig} forced={true} />
-      )}
-
-      {/* Optional New Version Available Modal (PROMPT-1 Task 10) */}
-      {showOptionalUpdate && appConfig && (
-        <AppUpdateModal
-          config={appConfig}
-          forced={false}
-          onDismiss={() => {
-            sessionStorage.setItem(`ennvo_update_dismissed_${appConfig.latestVersionCode}`, 'true');
-            setShowOptionalUpdate(false);
-          }}
-        />
-      )}
-
-      {/* Share to Ennvo Sheet from Native Intent (PROMPT-1 Task 9) */}
-      {pendingShare && (
-        <ShareReceivedSheet
-          share={pendingShare}
-          onClose={() => setPendingShare(null)}
-        />
-      )}
-
-      {/* Exit Toast Notification */}
-      {showExitToast && (
-        <div className="fixed bottom-16 left-1/2 -translate-x-1/2 bg-gray-900/95 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-2xl z-[200] border border-white/20 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-200">
-          আর একবার ব্যাক চাপুন অ্যাপ থেকে বের হতে
-        </div>
-      )}
-
-      {/* Battery Optimization / Background Alerts Dialog */}
-      {showBatteryPrompt && (
-        <div className="fixed inset-0 z-[400] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200 font-sans">
-          <div className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-4">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-purple-100 dark:bg-purple-950/60 flex items-center justify-center text-purple-600 dark:text-purple-400">
-              <Zap className="w-7 h-7" />
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-lg font-bold text-gray-900 dark:text-white">
-                Background Notifications
-              </h3>
-              <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">
-                Allow Ennvo to run in the background so you instantly receive incoming calls and direct messages even when the app is closed.
-              </p>
-            </div>
-            <div className="flex flex-col space-y-2 pt-2">
-              <button
-                onClick={() => {
-                  localStorage.setItem('ennvo_battery_prompt_done', 'true');
-                  setShowBatteryPrompt(false);
-                  if (!native.hasNotificationPermission()) {
-                    deviceNotification.requestPermission().catch(() => {});
-                  }
-                  bridge.requestBatteryExemption();
-                }}
-                className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-2xl font-semibold text-sm shadow-lg transition-all"
-              >
-                Enable Background Calls & Alerts
-              </button>
-              <button
-                onClick={() => {
-                  localStorage.setItem('ennvo_battery_prompt_done', 'true');
-                  setShowBatteryPrompt(false);
-                }}
-                className="w-full py-2.5 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
-              >
-                Maybe Later
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {/* Global Media Viewer */}
@@ -1122,54 +1122,36 @@ export default function App() {
       {/* Global Reel Viewer (Modal) */}
       {viewingReel && (
         <Suspense fallback={<div className="fixed inset-0 z-[100] bg-black" />}>
-        <div className="fixed inset-0 z-[100] bg-black flex items-center justify-center animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100] bg-black md:bg-[#f7faff] dark:md:bg-[#080a0f] flex items-center justify-center animate-in fade-in duration-200">
+          <div
+            className="hidden md:block pointer-events-none fixed top-0 left-0 right-0 h-[260px] bg-gradient-to-b from-sky-400/[0.12] via-blue-500/[0.04] to-transparent dark:from-blue-600/[0.18] dark:via-blue-900/[0.05] dark:to-transparent z-0"
+            aria-hidden="true"
+          />
           {/* Always visible prominent close button for PC & Mobile in top-left */}
           <button 
             type="button"
-            onClick={() => { setViewingReel(null); setViewingReelList(null); }}
-            className="fixed top-[max(calc(var(--app-safe-top)+12px),16px)] left-4 sm:top-6 sm:left-6 z-[160] p-2.5 rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-md border border-white/20 shadow-2xl transition-transform cursor-pointer flex items-center justify-center group"
+            onClick={() => {
+              useAppStore.getState().setIsDesktopReelCommentsOpen(false);
+              setViewingReel(null);
+              setViewingReelList(null);
+            }}
+            className="fixed top-[max(calc(var(--app-safe-top)+12px),16px)] left-4 sm:top-6 sm:left-6 z-[160] p-2.5 rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-md border border-white/20 transition-transform cursor-pointer flex items-center justify-center group"
             title="Close Reel"
             aria-label="Close Reel"
           >
             <X className="w-5.5 h-5.5 text-white stroke-[2.5]" />
           </button>
-          <div id="global-reels-container" className="h-[100dvh] w-full overflow-y-auto reels-scroll-viewport no-scrollbar overscroll-none overflow-x-hidden">
-            {/* If we have a single reel or specific list */}
-            {viewingReel.single ? (
-              <div className="reel-snap-item w-full h-full">
-                <ReelItem key={viewingReel.id} reel={viewingReel as any} isModal onClose={() => { setViewingReel(null); setViewingReelList(null); }} />
-              </div>
-            ) : (
-              (() => {
-                let reelsList: any[] = [];
-                if (viewingReelList && viewingReelList.length > 0) {
-                  reelsList = viewingReelList;
-                } else if (viewingReelContext && viewingReelContext !== 'all') {
-                  reelsList = (cachedReels || []).filter(r => r.authorId === viewingReelContext);
-                } else {
-                  reelsList = cachedReels || [];
-                }
-
-                const activeIndex = viewingReel ? reelsList.findIndex(r => r.id === viewingReel.id) : 0;
-                const sortedReels = activeIndex > -1 ? [...reelsList.slice(activeIndex), ...reelsList.slice(0, activeIndex)] : reelsList;
-
-                if (sortedReels.length === 0) {
-                  return (
-                    <div className="h-full w-full flex flex-col items-center justify-center text-white bg-black">
-                      <p className="mb-4">No reels found</p>
-                      <button onClick={() => { setViewingReel(null); setViewingReelList(null); }} className="px-6 py-2 bg-white/10 rounded-full hover:bg-white/20 transition-colors">Close</button>
-                    </div>
-                  );
-                }
-
-                return sortedReels.map((reel) => (
-                  <div key={reel.id} className="reel-snap-item w-full h-full">
-                    <ReelItem reel={reel} isModal onClose={() => { setViewingReel(null); setViewingReelList(null); }} />
-                  </div>
-                ));
-              })()
-            )}
-          </div>
+          <GlobalReelModalContent
+            viewingReel={viewingReel}
+            viewingReelList={viewingReelList}
+            viewingReelContext={viewingReelContext}
+            cachedReels={cachedReels}
+            onClose={() => {
+              useAppStore.getState().setIsDesktopReelCommentsOpen(false);
+              setViewingReel(null);
+              setViewingReelList(null);
+            }}
+          />
         </div>
         </Suspense>
       )}
@@ -1262,16 +1244,38 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
   const [progress, setProgress] = useState(0);
   const { currentUser, pushPage, setActiveChat } = useAppStore(useShallow((s: any) => ({ currentUser: s.currentUser, pushPage: s.pushPage, setActiveChat: s.setActiveChat })));
   const videoRef = React.useRef<HTMLVideoElement>(null);
+  const audioRef = React.useRef<HTMLAudioElement>(null);
   const [duration, setDuration] = useState(15000); // Default 15s
   const [replyText, setReplyText] = useState('');
-  const [showHeartAnim, setShowHeartAnim] = useState(false);
+  const [floatingEmojis, setFloatingEmojis] = useState<FloatingEmojiSpec[]>([]);
   const [isLiked, setIsLiked] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [isSongSaved, setIsSongSaved] = useState(false);
   const [songToast, setSongToast] = useState<string | null>(null);
   const touchStartX = useRef<number | null>(null);
+  const emojiSeedRef = useRef(0);
+
+  const spawnFloatingEmojiBurst = useCallback((emoji: string, count = 3) => {
+    const newSpecs: FloatingEmojiSpec[] = [];
+    for (let i = 0; i < count; i++) {
+      emojiSeedRef.current += 1;
+      newSpecs.push(createFloatingEmojiSpec(emoji, emojiSeedRef.current));
+    }
+    setFloatingEmojis((prev) => [...prev.slice(-15), ...newSpecs]);
+    const maxDuration = Math.max(...newSpecs.map((s) => s.durationMs));
+    setTimeout(() => {
+      const ids = new Set(newSpecs.map((s) => s.id));
+      setFloatingEmojis((prev) => prev.filter((item) => !ids.has(item.id)));
+    }, maxDuration + 120);
+  }, []);
 
   useEffect(() => {
+    const uid = String(currentUser?.uid || '');
+    if (uid.startsWith('demo-') || uid.startsWith('demo_') || String(story?.id || '').startsWith('demo-')) {
+      return;
+    }
     let unsub: (() => void) | null = null;
     import('./services/storyService').then((s) => {
       unsub = s.subscribeStories((fetchedStories) => {
@@ -1294,7 +1298,7 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
     return () => {
       if (unsub) unsub();
     };
-  }, [story.id, story.authorId]);
+  }, [story.id, story.authorId, currentUser?.uid]);
 
   const currentStory = storiesList[currentIndex] || story;
 
@@ -1351,9 +1355,10 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
   };
 
   const handleSendReply = async () => {
-    if (!replyText.trim() || !currentUser || currentUser.uid === currentStory.authorId) return;
+    const trimmed = replyText.trim();
+    if (!trimmed || !currentUser || currentUser.uid === currentStory.authorId) return;
     try {
-      const { createConversation, sendMessage } = await import('./services/chatService');
+      const { createConversation, sendMessage, createClientMessageId } = await import('./services/chatService');
       const convId = await createConversation(
         [currentUser.uid, currentStory.authorId],
         {
@@ -1361,9 +1366,17 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
           [currentStory.authorId]: { name: currentStory.authorName || currentStory.name, avatar: currentStory.authorAvatar || currentStory.avatar }
         }
       );
-      await sendMessage(convId, currentUser.uid, 'text', replyText, undefined, undefined, {
-         id: currentStory.id, content: currentStory.text || 'Replied to story', type: currentStory.type || 'story', mediaUrl: currentStory.mediaUrl || currentStory.bg
-      });
+      const storyReplyAttachment = buildStoryReplyPayload(currentStory);
+      await sendMessage(
+        convId,
+        currentUser.uid,
+        'text',
+        trimmed,
+        undefined,
+        undefined,
+        storyReplyAttachment,
+        { clientMessageId: createClientMessageId(currentUser.uid) }
+      );
       setReplyText('');
       setActiveChat(convId);
       pushPage('messages');
@@ -1376,10 +1389,9 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
   const handleReact = async () => {
     if (!currentUser || currentUser.uid === currentStory.authorId) return;
     setIsLiked(prev => !prev);
-    setShowHeartAnim(true);
-    setTimeout(() => setShowHeartAnim(false), 1000);
+    spawnFloatingEmojiBurst('❤️', 4);
     try {
-      const { createConversation, sendMessage } = await import('./services/chatService');
+      const { createConversation, sendMessage, createClientMessageId } = await import('./services/chatService');
       const convId = await createConversation(
         [currentUser.uid, currentStory.authorId],
         {
@@ -1387,13 +1399,18 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
           [currentStory.authorId]: { name: currentStory.authorName || currentStory.name, avatar: currentStory.authorAvatar || currentStory.avatar }
         }
       );
-      await sendMessage(convId, currentUser.uid, 'text', '❤️ Reacted to your story', undefined, undefined, {
-         id: currentStory.id, content: currentStory.text || 'Story context', type: currentStory.type || 'story', mediaUrl: currentStory.mediaUrl || currentStory.bg
-      });
-      setActiveChat(convId);
-      pushPage('messages');
-      onClose();
-    } catch (e) {}
+      const storyReplyAttachment = buildStoryReplyPayload(currentStory);
+      await sendMessage(
+        convId,
+        currentUser.uid,
+        'text',
+        '❤️',
+        undefined,
+        undefined,
+        storyReplyAttachment,
+        { clientMessageId: createClientMessageId(currentUser.uid) }
+      );
+    } catch (_) {}
   };
 
   const handleShare = async () => {
@@ -1407,8 +1424,17 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTypingTarget = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
       if (e.key === 'Escape') {
         onClose();
+      } else if (e.key === 'ArrowRight' && !isTypingTarget) {
+        handleNext();
+      } else if (e.key === 'ArrowLeft' && !isTypingTarget) {
+        handlePrev();
+      } else if (e.key === ' ' && !isTypingTarget) {
+        e.preventDefault();
+        setIsPaused((prev) => !prev);
       }
     };
     const handleBack = (e: Event) => {
@@ -1421,11 +1447,32 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('appBackPress', handleBack);
     };
-  }, [onClose]);
+  }, [onClose, handleNext, handlePrev]);
 
   useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = isMuted;
+      if (isPaused) {
+        videoRef.current.pause();
+      } else {
+        videoRef.current.play().catch(() => {});
+      }
+    }
+    if (audioRef.current) {
+      audioRef.current.muted = isMuted;
+      if (isPaused) {
+        audioRef.current.pause();
+      } else {
+        audioRef.current.play().catch(() => {});
+      }
+    }
+  }, [isPaused, isMuted, currentIndex]);
+
+  useEffect(() => {
+    if (isPaused) return;
     let interval: any;
-    const startTime = Date.now();
+    const startOffset = (progress / 100) * duration;
+    const startTime = Date.now() - startOffset;
     
     interval = setInterval(() => {
       const elapsed = Date.now() - startTime;
@@ -1439,7 +1486,7 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
     }, 50);
 
     return () => clearInterval(interval);
-  }, [handleNext, duration, currentIndex]);
+  }, [handleNext, duration, currentIndex, isPaused]);
 
   const onVideoLoaded = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     setDuration(e.currentTarget.duration * 1000);
@@ -1466,11 +1513,10 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
   const quickEmojis = ['❤️', '🔥', '😂', '👏', '😍', '😮'];
 
   const handleQuickEmoji = async (emoji: string) => {
+    spawnFloatingEmojiBurst(emoji, 3);
     if (!currentUser || currentUser.uid === currentStory.authorId) return;
-    setShowHeartAnim(true);
-    setTimeout(() => setShowHeartAnim(false), 900);
     try {
-      const { createConversation, sendMessage } = await import('./services/chatService');
+      const { createConversation, sendMessage, createClientMessageId } = await import('./services/chatService');
       const convId = await createConversation(
         [currentUser.uid, currentStory.authorId],
         {
@@ -1478,17 +1524,28 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
           [currentStory.authorId]: { name: currentStory.authorName || currentStory.name, avatar: currentStory.authorAvatar || currentStory.avatar }
         }
       );
-      await sendMessage(convId, currentUser.uid, 'text', `${emoji} Reacted to your story`, undefined, undefined, {
-        id: currentStory.id, content: currentStory.text || 'Story context', type: currentStory.type || 'story', mediaUrl: currentStory.mediaUrl || currentStory.bg
-      });
+      const storyReplyAttachment = buildStoryReplyPayload(currentStory);
+      await sendMessage(
+        convId,
+        currentUser.uid,
+        'text',
+        emoji,
+        undefined,
+        undefined,
+        storyReplyAttachment,
+        { clientMessageId: createClientMessageId(currentUser.uid) }
+      );
     } catch (_) {}
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black sm:bg-black/90 sm:backdrop-blur-xl p-0 sm:p-4 select-none">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black sm:bg-neutral-950/90 sm:backdrop-blur-2xl p-0 sm:p-6 select-none"
+    >
       {/* Toast for Song Saved */}
       {songToast && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[150] bg-neutral-900/95 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-2xl border border-white/20 backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[150] bg-neutral-900/95 text-white text-xs font-normal px-4 py-2 rounded-full shadow-xl border border-white/15 backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-200">
           {songToast}
         </div>
       )}
@@ -1496,192 +1553,277 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
       {/* PC Floating Close Button */}
       <button 
         type="button"
-        onClick={onClose} 
-        className="hidden sm:flex fixed top-5 right-5 sm:top-6 sm:right-6 z-[160] p-3 rounded-full bg-white/10 hover:bg-white/25 text-white border border-white/20 shadow-2xl backdrop-blur-md transition-all cursor-pointer"
+        onClick={(e) => { e.stopPropagation(); onClose(); }} 
+        className="hidden sm:flex fixed top-6 right-6 z-[160] w-10 h-10 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 shadow-lg backdrop-blur-xl transition-colors cursor-pointer"
         title="Close Story (Esc)"
         aria-label="Close Story"
       >
-        <X className="w-5 h-5 stroke-[2.5]" />
+        <X className="w-5 h-5 stroke-[2]" />
       </button>
 
-      {/* Main Full-Bleed Story Canvas (Mobile edge-to-edge, PC sleek phone mockup) */}
-      <div 
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
-        className="w-full h-full sm:w-[390px] md:w-[410px] sm:h-[min(calc(100vh-32px),820px)] sm:max-h-[94vh] bg-black sm:rounded-[32px] overflow-hidden relative shadow-2xl sm:border sm:border-white/10 flex flex-col justify-between my-auto mx-auto"
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full h-full sm:w-auto flex items-center justify-center sm:gap-5 relative"
       >
-        {/* Top Segmented Progress Bar */}
-        <div className="absolute top-[max(calc(var(--app-safe-top)+8px),12px)] left-3 right-3 flex space-x-1.5 z-40">
-          {storiesList.map((st, idx) => (
-            <div key={st.id || idx} className="h-1 bg-white/30 rounded-full flex-1 overflow-hidden backdrop-blur-xs">
-              <div 
-                className="h-full bg-white rounded-full transition-all duration-50" 
-                style={{ 
-                  width: idx < currentIndex ? '100%' : idx === currentIndex ? `${progress}%` : '0%' 
-                }}
-              />
-            </div>
-          ))}
-        </div>
-
-        {/* Top Header: Creator Info & Controls */}
-        <div className="absolute top-[max(calc(var(--app-safe-top)+22px),26px)] left-3 right-3 flex items-center justify-between z-40">
-          {/* Creator Pill */}
-          <div className="flex items-center space-x-2 bg-black/40 backdrop-blur-md border border-white/15 pl-1.5 pr-3 py-1.5 rounded-full shadow-lg max-w-[80%] min-w-0">
-            <div className="p-[1.5px] rounded-full bg-gradient-to-tr from-amber-400 via-rose-500 to-fuchsia-600 shrink-0">
-              <img 
-                src={currentStory.authorAvatar || currentStory.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(currentStory.authorName || currentStory.name)}&background=random`} 
-                className="w-7 h-7 rounded-full border border-black/50 object-cover" 
-                alt="Avatar" 
-                referrerPolicy="no-referrer"
-              />
-            </div>
-            <div className="flex flex-col min-w-0 pr-1">
-              <span className="text-white font-semibold text-[13px] drop-shadow-md truncate">{currentStory.authorName || currentStory.name}</span>
-              <span className="text-white/70 text-[10px] font-normal drop-shadow-xs">{currentStory.createdAt ? formatTime(currentStory.createdAt) : 'Just now'}</span>
-            </div>
-
-            {/* Song Pill */}
-            {hasSong && (
-              <button
-                type="button"
-                onClick={handleSaveSong}
-                className="flex items-center space-x-1 bg-white/20 hover:bg-white/30 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/25 text-white transition-transform shrink-0 cursor-pointer shadow-xs max-w-[120px]"
-                title="Click to save song"
-              >
-                <Music className="w-2.5 h-2.5 text-purple-300 animate-spin [animation-duration:5s] shrink-0" />
-                <span className="text-[10px] font-medium truncate drop-shadow-xs max-w-[70px]">
-                  {currentStory.songTitle || currentStory.songInfo?.title || 'Audio'}
-                </span>
-                <Bookmark className={`w-2.5 h-2.5 shrink-0 ${isSongSaved ? 'text-amber-300 fill-amber-300' : 'text-white/80'}`} />
-              </button>
-            )}
-          </div>
-
-          {/* Right Header Controls */}
-          <div className="flex items-center space-x-1.5 shrink-0">
-            {currentUser?.uid === currentStory.authorId && (
-              <button 
-                onClick={handleDelete} 
-                title="Delete Story" 
-                className="w-8 h-8 bg-black/40 hover:bg-red-500/80 rounded-full flex items-center justify-center transition-all text-white backdrop-blur-md border border-white/15 shadow-md cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            )}
-            <button 
-              onClick={onClose} 
-              title="Close" 
-              className="w-8 h-8 bg-black/40 hover:bg-white/25 rounded-full flex items-center justify-center transition-all text-white backdrop-blur-md border border-white/15 shadow-md cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Audio Element if Story has music */}
-        {currentStory.songUrl && currentStory.type !== 'video' && (
-          <audio src={currentStory.songUrl} autoPlay loop playsInline className="hidden" />
+        {/* PC Left Previous Chevron */}
+        {currentIndex > 0 && (
+          <button
+            type="button"
+            onClick={handlePrev}
+            className="hidden sm:flex w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 backdrop-blur-xl items-center justify-center transition-colors cursor-pointer shrink-0"
+            title="Previous Story"
+            aria-label="Previous Story"
+          >
+            <ChevronLeft className="w-5 h-5 stroke-[2]" />
+          </button>
         )}
 
-        {/* Story Media */}
-        {currentStory.type === 'video' || (currentStory.mediaUrl && (currentStory.mediaUrl.match(/\.(mp4|webm|mov|m4v|ogg|3gp)($|#|\?)/i) || currentStory.mediaUrl.includes('/stories/') || currentStory.mediaUrl.includes('video'))) ? (
-          <video 
-            ref={videoRef}
-            src={currentStory.mediaUrl || currentStory.bg} 
-            autoPlay 
-            playsInline 
-            // @ts-ignore
-            webkit-playsinline="true"
-            // @ts-ignore
-            x5-playsinline="true"
-            poster={currentStory.thumbnailUrl || undefined}
-            preload="auto"
-            onLoadedMetadata={onVideoLoaded}
-            onCanPlay={() => {
-              videoRef.current?.play().catch(() => {});
-            }}
-            className="w-full h-full object-cover" 
-          />
-        ) : (
-          <img 
-            src={currentStory.mediaUrl || currentStory.bg || `https://picsum.photos/seed/${currentStory.id}/800/1600`} 
-            className="w-full h-full object-cover" 
-            alt="Story content" 
-            referrerPolicy="no-referrer"
-          />
-        )}
-
-        {/* Left / Right Tap Zones for Navigation */}
-        <div className="absolute inset-0 flex z-20 pointer-events-auto">
-          <div onClick={handlePrev} className="w-[35%] h-[75%] my-auto cursor-pointer" title="Previous Story" />
-          <div className="w-[30%] h-[75%] my-auto" />
-          <div onClick={handleNext} className="w-[35%] h-[75%] my-auto cursor-pointer" title="Next Story" />
-        </div>
-
-        {/* Floating Heart Reaction Pop Animation */}
-        {showHeartAnim && (
-          <div className="absolute inset-0 flex items-center justify-center p-6 z-[60] pointer-events-none">
-            <Heart className="w-32 h-32 text-rose-500 fill-rose-500 animate-ping opacity-0" />
-          </div>
-        )}
-
-        {/* Bottom Floating Area: Quick Emojis + Modern Reply Input Bar */}
-        <div className="absolute bottom-0 left-0 right-0 z-30 pb-[max(calc(var(--app-safe-bottom)+10px),14px)] px-3 sm:px-4 space-y-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent pt-8">
-          {/* Quick Reaction Emojis */}
-          <div className="flex items-center justify-around px-2">
-            {quickEmojis.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                onClick={() => handleQuickEmoji(emoji)}
-                className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md border border-white/10 flex items-center justify-center text-lg transition-transform cursor-pointer shadow-sm"
-              >
-                {emoji}
-              </button>
+        {/* Main Full-Bleed Story Canvas (Mobile edge-to-edge, PC crisp rounded glass frame) */}
+        <div 
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+          className="w-full h-full sm:w-[400px] md:w-[420px] sm:h-[min(calc(100vh-48px),820px)] sm:max-h-[92vh] bg-black sm:rounded-[32px] overflow-hidden relative shadow-[0_24px_64px_rgba(0,0,0,0.45)] sm:border sm:border-white/15 flex flex-col justify-between my-auto mx-auto"
+        >
+          {/* Top Segmented Progress Bar */}
+          <div className="absolute top-[max(calc(var(--app-safe-top)+8px),12px)] left-3 right-3 flex space-x-1.5 z-40">
+            {storiesList.map((st, idx) => (
+              <div key={st.id || idx} className="h-[3px] bg-white/25 rounded-full flex-1 overflow-hidden backdrop-blur-xs">
+                <div 
+                  className="h-full bg-white rounded-full transition-all duration-50" 
+                  style={{ 
+                    width: idx < currentIndex ? '100%' : idx === currentIndex ? `${progress}%` : '0%' 
+                  }}
+                />
+              </div>
             ))}
           </div>
 
-          {/* Reply Form */}
-          <div className="flex items-center space-x-2">
-            <div className="flex-1 bg-white/20 hover:bg-white/25 focus-within:bg-white/30 backdrop-blur-xl border border-white/20 rounded-full px-4 py-2 flex items-center shadow-lg transition-all">
-              <input 
-                type="text" 
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleSendReply();
-                }}
-                placeholder={`Reply to ${currentStory.authorName || currentStory.name}...`} 
-                className="flex-1 bg-transparent text-white placeholder-white/70 text-[13.5px] focus:outline-none font-normal" 
-              />
-              {replyText.trim() && (
-                <button onClick={handleSendReply} className="p-1 text-white hover:text-purple-300 transition-colors shrink-0 cursor-pointer">
-                  <Send className="w-4 h-4 fill-white" />
+          {/* Top Header: Creator Info & Controls */}
+          <div className="absolute top-[max(calc(var(--app-safe-top)+20px),24px)] left-3 right-3 flex items-center justify-between z-40">
+            {/* Creator Pill */}
+            <div className="flex items-center space-x-2 bg-black/40 backdrop-blur-md border border-white/15 pl-1.5 pr-3 py-1.5 rounded-full shadow-sm max-w-[80%] min-w-0">
+              <div className="p-[1.5px] rounded-full bg-gradient-to-tr from-sky-400 via-[#0a84ff] to-indigo-500 shrink-0">
+                <img 
+                  src={currentStory.authorAvatar || currentStory.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(currentStory.authorName || currentStory.name)}&background=random`} 
+                  className="w-7 h-7 rounded-full border border-black/40 object-cover" 
+                  alt="Avatar" 
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <div className="flex flex-col min-w-0 pr-1">
+                <span className="text-white font-medium text-[13px] truncate">{currentStory.authorName || currentStory.name}</span>
+                <span className="text-white/70 text-[10px] font-normal">{currentStory.createdAt ? formatTime(currentStory.createdAt) : 'Just now'}</span>
+              </div>
+
+              {/* Song Pill */}
+              {hasSong && (
+                <button
+                  type="button"
+                  onClick={handleSaveSong}
+                  className="flex items-center space-x-1 bg-white/20 hover:bg-white/30 backdrop-blur-md px-2 py-0.5 rounded-full border border-white/25 text-white transition-transform shrink-0 cursor-pointer shadow-xs max-w-[120px]"
+                  title="Click to save song"
+                >
+                  <Music className="w-2.5 h-2.5 text-sky-300 animate-spin [animation-duration:5s] shrink-0" />
+                  <span className="text-[10px] font-normal truncate max-w-[70px]">
+                    {currentStory.songTitle || currentStory.songInfo?.title || 'Audio'}
+                  </span>
+                  <Bookmark className={`w-2.5 h-2.5 shrink-0 ${isSongSaved ? 'text-amber-300 fill-amber-300' : 'text-white/80'}`} />
                 </button>
               )}
             </div>
 
-            <button 
-              onClick={handleReact} 
-              className="w-10 h-10 bg-black/45 backdrop-blur-xl border border-white/15 rounded-full flex items-center justify-center text-white hover:bg-black/60 transition-all shrink-0 shadow-lg cursor-pointer"
-            >
-              <Heart className={`w-5 h-5 ${isLiked ? 'fill-rose-500 text-rose-500' : 'text-white'}`} />
-            </button>
-
-            <button 
-              onClick={handleShare} 
-              className="w-10 h-10 bg-black/45 backdrop-blur-xl border border-white/15 rounded-full flex items-center justify-center text-white hover:bg-black/60 transition-all shrink-0 shadow-lg cursor-pointer"
-            >
-              <Share2 className="w-5 h-5 text-white" />
-            </button>
+            {/* Right Header Controls */}
+            <div className="flex items-center space-x-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsPaused((prev) => !prev);
+                }}
+                title={isPaused ? 'Play Story (Space)' : 'Pause Story (Space)'}
+                aria-label={isPaused ? 'Play Story' : 'Pause Story'}
+                className="w-8 h-8 bg-black/40 hover:bg-white/25 rounded-full flex items-center justify-center transition-all text-white backdrop-blur-md border border-white/15 shadow-sm cursor-pointer"
+              >
+                {isPaused ? <Play className="w-3.5 h-3.5 fill-white" /> : <Pause className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsMuted((prev) => !prev);
+                }}
+                title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
+                aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
+                className="w-8 h-8 bg-black/40 hover:bg-white/25 rounded-full flex items-center justify-center transition-all text-white backdrop-blur-md border border-white/15 shadow-sm cursor-pointer"
+              >
+                {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              </button>
+              {currentUser?.uid === currentStory.authorId && (
+                <button 
+                  type="button"
+                  onClick={handleDelete} 
+                  title="Delete Story" 
+                  aria-label="Delete Story"
+                  className="w-8 h-8 bg-black/40 hover:bg-red-500/80 rounded-full flex items-center justify-center transition-all text-white backdrop-blur-md border border-white/15 shadow-sm cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button 
+                type="button"
+                onClick={onClose} 
+                title="Close" 
+                aria-label="Close Story"
+                className="w-8 h-8 bg-black/40 hover:bg-white/25 rounded-full flex items-center justify-center transition-all text-white backdrop-blur-md border border-white/15 shadow-sm cursor-pointer sm:hidden"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
+
+          {/* Audio Element if Story has music */}
+          {currentStory.songUrl && currentStory.type !== 'video' && (
+            <audio ref={audioRef} src={currentStory.songUrl} autoPlay loop playsInline muted={isMuted} className="hidden" />
+          )}
+
+          {/* Story Media */}
+          {currentStory.type === 'video' || (currentStory.mediaUrl && (currentStory.mediaUrl.match(/\.(mp4|webm|mov|m4v|ogg|3gp)($|#|\?)/i) || currentStory.mediaUrl.includes('/stories/') || currentStory.mediaUrl.includes('video'))) ? (
+            <video 
+              ref={videoRef}
+              src={currentStory.mediaUrl || currentStory.bg} 
+              autoPlay 
+              playsInline 
+              muted={isMuted}
+              // @ts-ignore
+              webkit-playsinline="true"
+              // @ts-ignore
+              x5-playsinline="true"
+              poster={currentStory.thumbnailUrl || undefined}
+              preload="auto"
+              onLoadedMetadata={onVideoLoaded}
+              onCanPlay={() => {
+                if (!isPaused) videoRef.current?.play().catch(() => {});
+              }}
+              className="w-full h-full object-cover" 
+            />
+          ) : !currentStory.mediaUrl && !currentStory.bg && currentStory.text ? (
+            <div className="w-full h-full flex flex-col items-center justify-center px-8 py-20 text-center bg-gradient-to-br from-[#0a84ff] via-blue-600 to-indigo-700 relative overflow-hidden">
+              <div className="absolute -top-24 -right-24 w-64 h-64 rounded-full bg-white/15 blur-3xl pointer-events-none" />
+              <div className="absolute -bottom-24 -left-24 w-64 h-64 rounded-full bg-sky-300/20 blur-3xl pointer-events-none" />
+              <div className="relative z-10 max-w-[320px] rounded-[28px] bg-white/12 backdrop-blur-xl border border-white/20 px-6 py-7 shadow-[0_20px_50px_rgba(0,0,0,0.22)]">
+                <p className="text-white text-[22px] sm:text-[24px] leading-relaxed font-medium tracking-[-0.01em] break-words">
+                  {currentStory.text}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <img 
+              src={currentStory.mediaUrl || currentStory.bg || `https://picsum.photos/seed/${currentStory.id}/800/1600`} 
+              className="w-full h-full object-cover" 
+              alt="Story content" 
+              referrerPolicy="no-referrer"
+            />
+          )}
+
+          {/* Left / Right Tap Zones for Navigation */}
+          <div className="absolute inset-0 flex z-20 pointer-events-auto">
+            <div onClick={handlePrev} className="w-[35%] h-[75%] my-auto cursor-pointer" title="Previous Story" />
+            <div className="w-[30%] h-[75%] my-auto" />
+            <div onClick={handleNext} className="w-[35%] h-[75%] my-auto cursor-pointer" title="Next Story" />
+          </div>
+
+          {/* Smooth 60fps Compositor-Only Floating Reaction Emojis */}
+          {floatingEmojis.length > 0 && (
+            <div className="absolute inset-0 z-[60] pointer-events-none overflow-hidden">
+              {floatingEmojis.map((item) => (
+                <span
+                  key={item.id}
+                  className="story-emoji-float absolute bottom-28 text-4xl sm:text-[42px] select-none"
+                  style={{
+                    left: `${item.xPercent}%`,
+                    ['--drift-x' as any]: `${item.driftX}px`,
+                    ['--float-duration' as any]: `${item.durationMs}ms`,
+                    ['--emoji-scale' as any]: item.scale,
+                  }}
+                >
+                  {item.emoji}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Bottom Floating Area: Quick Emojis + Modern Reply Input Bar */}
+          <div className="absolute bottom-0 left-0 right-0 z-30 pb-[max(calc(var(--app-safe-bottom)+10px),14px)] px-3 sm:px-4 space-y-2.5 bg-gradient-to-t from-black/80 via-black/40 to-transparent pt-10">
+            {/* Quick Reaction Emojis */}
+            <div className="flex items-center justify-around px-2">
+              {quickEmojis.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => handleQuickEmoji(emoji)}
+                  className="w-9 h-9 rounded-full bg-black/45 hover:bg-black/65 hover:scale-110 active:scale-95 backdrop-blur-md border border-white/15 flex items-center justify-center text-lg transition-transform duration-150 cursor-pointer shadow-xs"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+
+            {/* Reply Form */}
+            <div className="flex items-center space-x-2">
+              <div className="flex-1 bg-white/15 hover:bg-white/20 focus-within:bg-white/25 backdrop-blur-xl border border-white/20 rounded-full px-4 py-2 flex items-center shadow-lg transition-all">
+                <input 
+                  type="text" 
+                  value={replyText}
+                  onFocus={() => setIsPaused(true)}
+                  onBlur={() => setIsPaused(false)}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSendReply();
+                  }}
+                  placeholder={`Reply to ${currentStory.authorName || currentStory.name}...`} 
+                  className="flex-1 bg-transparent text-white placeholder-white/70 text-[13.5px] focus:outline-none font-normal" 
+                />
+                {replyText.trim() && (
+                  <button onClick={handleSendReply} className="p-1 text-[#0a84ff] hover:text-sky-300 transition-colors shrink-0 cursor-pointer">
+                    <Send className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <button 
+                onClick={handleReact} 
+                className="w-10 h-10 bg-black/45 backdrop-blur-xl border border-white/15 rounded-full flex items-center justify-center text-white hover:bg-black/60 transition-all shrink-0 shadow-lg cursor-pointer"
+              >
+                <Heart className={`w-5 h-5 ${isLiked ? 'fill-[#0a84ff] text-[#0a84ff]' : 'text-white'}`} />
+              </button>
+
+              <button 
+                onClick={handleShare} 
+                className="w-10 h-10 bg-black/45 backdrop-blur-xl border border-white/15 rounded-full flex items-center justify-center text-white hover:bg-black/60 transition-all shrink-0 shadow-lg cursor-pointer"
+              >
+                <Share2 className="w-5 h-5 text-white" />
+              </button>
+            </div>
+          </div>
+
+          {showShareModal && (
+            <Suspense fallback={null}>
+              <SharePortal reel={currentStory} onClose={() => setShowShareModal(false)} />
+            </Suspense>
+          )}
         </div>
 
-        {showShareModal && (
-          <Suspense fallback={null}>
-            <SharePortal reel={currentStory} onClose={() => setShowShareModal(false)} />
-          </Suspense>
+        {/* PC Right Next Chevron */}
+        {currentIndex < storiesList.length - 1 && (
+          <button
+            type="button"
+            onClick={handleNext}
+            className="hidden sm:flex w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 backdrop-blur-xl items-center justify-center transition-colors cursor-pointer shrink-0"
+            title="Next Story"
+            aria-label="Next Story"
+          >
+            <ChevronRight className="w-5 h-5 stroke-[2]" />
+          </button>
         )}
       </div>
     </div>
@@ -1790,7 +1932,7 @@ const GlobalReelItem = memo(({ reel }: { reel: any }) => {
     if (e.detail === 1) {
       setPlaying(!playing);
     } else {
-      const colors = ['#ff0000', '#ff69b4', '#ff1493', '#ff4500', '#ff8c00', '#00ff00', '#00ffff', '#ffff00'];
+      const colors = ['#0a84ff', '#38bdf8', '#2563eb', '#60a5fa', '#0284c7'];
       const newHeart = {
         id: Date.now() + Math.random(),
         x,
@@ -1918,7 +2060,7 @@ const GlobalReelItem = memo(({ reel }: { reel: any }) => {
 
           <div className="absolute right-4 bottom-20 flex flex-col items-center space-y-7 z-20">
             <button onClick={(e) => { e.stopPropagation(); handleLike(); }} className="flex flex-col items-center group">
-              <Heart className={`w-[28px] h-[28px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] transition-transform  ${liked ? 'fill-red-500 text-red-500' : 'text-white'}`} strokeWidth={2.5} />
+              <Heart className={`w-[28px] h-[28px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] transition-transform  ${liked ? 'fill-[#0a84ff] text-[#0a84ff]' : 'text-white'}`} strokeWidth={2.5} />
               <span className="text-xs font-normal mt-1 text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">{likesCount}</span>
             </button>
             <button onClick={(e) => { e.stopPropagation(); setShowComments(true); }} className="flex flex-col items-center group">
@@ -1957,6 +2099,216 @@ const GlobalReelItem = memo(({ reel }: { reel: any }) => {
       </div>
   );
 });
+
+const GlobalReelModalContent = ({
+  viewingReel,
+  viewingReelList,
+  viewingReelContext,
+  cachedReels,
+  onClose,
+}: {
+  viewingReel: any;
+  viewingReelList: any[] | null;
+  viewingReelContext: string | null;
+  cachedReels: any[] | null;
+  onClose: () => void;
+}) => {
+  const { isDesktopReelCommentsOpen, setIsDesktopReelCommentsOpen } = useAppStore(
+    useShallow((s: any) => ({
+      isDesktopReelCommentsOpen: s.isDesktopReelCommentsOpen,
+      setIsDesktopReelCommentsOpen: s.setIsDesktopReelCommentsOpen,
+    }))
+  );
+  const [modalActiveIndex, setModalActiveIndex] = useState(0);
+  const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : false
+  );
+  const modalContainerRef = useRef<HTMLDivElement>(null);
+  const scrollTickingRef = useRef(false);
+  const programmaticTargetRef = useRef<{ index: number; until: number } | null>(null);
+  const REEL_WINDOW = 1;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const update = () => setIsDesktopViewport(mq.matches);
+    update();
+    mq.addEventListener?.('change', update);
+    return () => mq.removeEventListener?.('change', update);
+  }, []);
+
+  const sortedReels = React.useMemo(() => {
+    if (viewingReel?.single) return [viewingReel];
+    let reelsList: any[] = [];
+    if (viewingReelList && viewingReelList.length > 0) {
+      reelsList = viewingReelList;
+    } else if (viewingReelContext && viewingReelContext !== 'all') {
+      reelsList = (cachedReels || []).filter((r: any) => r.authorId === viewingReelContext);
+    } else {
+      reelsList = cachedReels || [];
+    }
+    const activeIndex = viewingReel ? reelsList.findIndex((r: any) => r.id === viewingReel.id) : 0;
+    return activeIndex > -1
+      ? [...reelsList.slice(activeIndex), ...reelsList.slice(0, activeIndex)]
+      : reelsList;
+  }, [viewingReel, viewingReelList, viewingReelContext, cachedReels]);
+
+  useEffect(() => {
+    setModalActiveIndex(0);
+    if (modalContainerRef.current) {
+      modalContainerRef.current.scrollTop = 0;
+    }
+  }, [viewingReel?.id]);
+
+  const scrollToModalIndex = useCallback((targetIdx: number) => {
+    const c = modalContainerRef.current;
+    if (!c) return;
+    const h = c.clientHeight || window.innerHeight;
+    const clamped = Math.max(0, Math.min(sortedReels.length - 1, targetIdx));
+    programmaticTargetRef.current = { index: clamped, until: Date.now() + 450 };
+    setModalActiveIndex(clamped);
+    c.scrollTo({ top: clamped * h, behavior: 'smooth' });
+  }, [sortedReels.length]);
+
+  const handlePrevModalReel = useCallback(() => {
+    scrollToModalIndex(Math.max(0, modalActiveIndex - 1));
+  }, [modalActiveIndex, scrollToModalIndex]);
+
+  const handleNextModalReel = useCallback(() => {
+    scrollToModalIndex(Math.min(sortedReels.length - 1, modalActiveIndex + 1));
+  }, [modalActiveIndex, sortedReels.length, scrollToModalIndex]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        handlePrevModalReel();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        handleNextModalReel();
+      } else if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handlePrevModalReel, handleNextModalReel, onClose]);
+
+  const activeModalReel = sortedReels[modalActiveIndex] || sortedReels[0];
+  const showDesktopDrawer = isDesktopViewport && isDesktopReelCommentsOpen && !!activeModalReel;
+
+  if (sortedReels.length === 0) {
+    return (
+      <div className="h-full w-full flex flex-col items-center justify-center text-white md:text-slate-900 dark:md:text-white bg-black md:bg-transparent">
+        <p className="mb-4">No reels found</p>
+        <button type="button" onClick={onClose} className="px-6 py-2 bg-[#0a84ff] text-white rounded-full hover:bg-[#0077ed] transition-colors cursor-pointer">
+          Close
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-[100dvh] w-full flex overflow-hidden relative z-10">
+      {sortedReels.length > 1 && (
+        <div className="hidden md:flex flex-col items-center fixed right-4 lg:right-7 top-1/2 -translate-y-1/2 z-[150] reels-pc-glass-nav p-1 rounded-full select-none shadow-none pointer-events-auto">
+          <button
+            type="button"
+            onClick={handlePrevModalReel}
+            disabled={modalActiveIndex <= 0}
+            title="Previous Reel (Arrow Up)"
+            aria-label="Previous Reel"
+            className="w-9.5 h-9.5 rounded-full flex items-center justify-center text-slate-800 dark:text-white hover:bg-sky-50 dark:hover:bg-white/10 disabled:opacity-35 transition-colors cursor-pointer"
+          >
+            <ChevronUp className="w-5 h-5 stroke-[2.1]" />
+          </button>
+          <div className="w-4 h-[1px] bg-sky-200/70 dark:bg-white/10 my-0.5" />
+          <button
+            type="button"
+            onClick={handleNextModalReel}
+            disabled={modalActiveIndex >= sortedReels.length - 1}
+            title="Next Reel (Arrow Down)"
+            aria-label="Next Reel"
+            className="w-9.5 h-9.5 rounded-full flex items-center justify-center text-slate-800 dark:text-white hover:bg-sky-50 dark:hover:bg-white/10 disabled:opacity-35 transition-colors cursor-pointer"
+          >
+            <ChevronDown className="w-5 h-5 stroke-[2.1]" />
+          </button>
+        </div>
+      )}
+
+      <div className="flex-1 min-w-0 h-full">
+        <div
+          id="global-modal-reels-container"
+          ref={modalContainerRef}
+          onScroll={(e) => {
+            const c = e.currentTarget;
+            if (!scrollTickingRef.current) {
+              scrollTickingRef.current = true;
+              requestAnimationFrame(() => {
+                scrollTickingRef.current = false;
+                const h = c.clientHeight || window.innerHeight;
+                if (h > 0) {
+                  const idx = Math.round(c.scrollTop / h);
+                  const pending = programmaticTargetRef.current;
+                  if (pending && Date.now() < pending.until && idx !== pending.index) {
+                    return;
+                  }
+                  if (pending && idx === pending.index) {
+                    programmaticTargetRef.current = null;
+                  }
+                  setModalActiveIndex((prev) => (prev === idx ? prev : idx));
+                }
+              });
+            }
+          }}
+          className="h-full w-full overflow-y-auto reels-scroll-viewport no-scrollbar overscroll-y-contain overflow-x-hidden"
+          style={{ scrollSnapType: 'y mandatory', WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
+        >
+          {sortedReels.map((reel: any, index: number) => {
+            const inWindow = Math.abs(index - modalActiveIndex) <= REEL_WINDOW;
+            return (
+              <div key={reel.id} className="reel-snap-item w-full h-full shrink-0 reel-cv" style={{ scrollSnapAlign: 'start', scrollSnapStop: 'always' }}>
+                {inWindow ? (
+                  <ReelItem reel={reel} isNext={index === modalActiveIndex + 1} isModal onClose={onClose} />
+                ) : (
+                  <div className="w-full h-full bg-black md:bg-transparent" />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <AnimatePresence initial={false}>
+        {showDesktopDrawer && activeModalReel && (
+          <motion.aside
+            key="modal-desktop-reel-comments"
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 478, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            style={{ willChange: 'width, opacity' }}
+            className="hidden md:flex shrink-0 h-full items-center justify-end overflow-hidden pr-[96px] lg:pr-[118px] z-30"
+          >
+            <motion.div
+              initial={{ x: 18 }}
+              animate={{ x: 0 }}
+              exit={{ x: 18 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              style={{ willChange: 'transform' }}
+              className="w-[336px] lg:w-[360px] h-full shrink-0 py-4"
+            >
+              <DesktopReelCommentsDrawer
+                reel={activeModalReel}
+                onClose={() => setIsDesktopReelCommentsOpen(false)}
+              />
+            </motion.div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
 
 const CommentsFeed = ({ postId }: { postId: string }) => {
   const [comments, setComments] = useState<any[]>([]);

@@ -16,6 +16,7 @@ import { doc, getDoc, setDoc, updateDoc, serverTimestamp, collection, query, whe
 import { auth, db, googleProvider, facebookProvider } from '../firebase';
 import { User } from '../types';
 import { getDefaultAvatar } from '../utils/defaultAvatars';
+import { resolveLocationMeta, GeoCoords } from '../utils/pcUiUtils';
 
 export const isUsernameUnique = async (username: string): Promise<boolean> => {
   const q = query(collection(db, 'users'), where('username', '==', username.toLowerCase()));
@@ -32,7 +33,12 @@ export const signUp = async (
   avatar?: string,
   gender?: 'male' | 'female' | 'other',
   location?: string,
-  dob?: string
+  dob?: string,
+  locationMeta?: {
+    locationCoords?: GeoCoords | null;
+    locationCity?: string;
+    locationCountry?: string;
+  }
 ) => {
   try {
     const cleanUsername = username.trim().toLowerCase();
@@ -47,6 +53,15 @@ export const signUp = async (
     const userCredential = await createUserWithEmailAndPassword(auth, email, password);
     const firebaseUser = userCredential.user;
 
+    const resolvedLocation = resolveLocationMeta(
+      location || 'Dhaka, Bangladesh',
+      locationMeta?.locationCoords ?? null
+    );
+    const finalLocation = resolvedLocation.location || 'Dhaka, Bangladesh';
+    const finalCity = locationMeta?.locationCity || resolvedLocation.locationCity || 'Dhaka';
+    const finalCountry = locationMeta?.locationCountry || resolvedLocation.locationCountry || 'Bangladesh';
+    const finalCoords = locationMeta?.locationCoords ?? resolvedLocation.locationCoords ?? null;
+
     const userData: User = {
       uid: firebaseUser.uid,
       name: name || username,
@@ -57,7 +72,11 @@ export const signUp = async (
       avatar: avatar || getDefaultAvatar(gender),
       bio: '',
       gender: gender || 'male',
-      location: location || 'Dhaka, Bangladesh',
+      location: finalLocation,
+      locationCity: finalCity,
+      locationCountry: finalCountry,
+      locationCoords: finalCoords,
+      locationUpdatedAt: serverTimestamp(),
       followersCount: 0,
       followingCount: 0,
       postsCount: 0,
@@ -67,6 +86,15 @@ export const signUp = async (
     };
 
     await setDoc(doc(db, 'users', firebaseUser.uid), userData);
+    try {
+      localStorage.setItem('ennvo_last_active_user_v1', JSON.stringify(userData));
+      if (finalCoords) {
+        localStorage.setItem(
+          'user_geo_loc',
+          JSON.stringify({ lat: finalCoords.lat, lng: finalCoords.lng, locationName: finalLocation })
+        );
+      }
+    } catch (e) {}
     return userData;
   } catch (error: any) {
     throw new Error(error.message);
@@ -436,6 +464,9 @@ export const completeGoogleSignUp = async (params: {
   avatar?: string;
   password?: string;
   location?: string;
+  locationCity?: string;
+  locationCountry?: string;
+  locationCoords?: GeoCoords | null;
 }): Promise<User> => {
   const cleanUsername = params.username.trim().toLowerCase();
   const unique = await isUsernameUnique(cleanUsername);
@@ -453,6 +484,14 @@ export const completeGoogleSignUp = async (params: {
   }
 
   const finalAvatar = params.avatar || getDefaultAvatar(params.gender);
+  const resolvedLocation = resolveLocationMeta(
+    params.location || 'Dhaka, Bangladesh',
+    params.locationCoords ?? null
+  );
+  const finalLocation = resolvedLocation.location || 'Dhaka, Bangladesh';
+  const finalCity = params.locationCity || resolvedLocation.locationCity || 'Dhaka';
+  const finalCountry = params.locationCountry || resolvedLocation.locationCountry || 'Bangladesh';
+  const finalCoords = params.locationCoords ?? resolvedLocation.locationCoords ?? null;
 
   const userData: User = {
     uid: params.uid,
@@ -463,7 +502,11 @@ export const completeGoogleSignUp = async (params: {
     avatar: finalAvatar,
     bio: '',
     gender: params.gender || 'male',
-    location: params.location || 'Dhaka, Bangladesh',
+    location: finalLocation,
+    locationCity: finalCity,
+    locationCountry: finalCountry,
+    locationCoords: finalCoords,
+    locationUpdatedAt: serverTimestamp(),
     followersCount: 0,
     followingCount: 0,
     postsCount: 0,
@@ -477,6 +520,12 @@ export const completeGoogleSignUp = async (params: {
 
   try {
     localStorage.setItem('ennvo_last_active_user_v1', JSON.stringify(userData));
+    if (finalCoords) {
+      localStorage.setItem(
+        'user_geo_loc',
+        JSON.stringify({ lat: finalCoords.lat, lng: finalCoords.lng, locationName: finalLocation })
+      );
+    }
   } catch (e) {}
 
   return userData;
@@ -688,10 +737,21 @@ export const logout = async () => {
 export const updateUserProfile = async (userId: string, data: Partial<User>) => {
   try {
     const userRef = doc(db, 'users', userId);
-    await setDoc(userRef, {
+    const payload: Partial<User> & { updatedAt: any } = {
       ...data,
       updatedAt: serverTimestamp()
-    }, { merge: true });
+    };
+    if (data.location !== undefined || data.locationCoords !== undefined) {
+      const resolved = resolveLocationMeta(data.location || '', data.locationCoords ?? null);
+      if (resolved.location) payload.location = resolved.location;
+      if (resolved.locationCity) payload.locationCity = data.locationCity || resolved.locationCity;
+      if (resolved.locationCountry) payload.locationCountry = data.locationCountry || resolved.locationCountry;
+      if (data.locationCoords !== undefined || resolved.locationCoords) {
+        payload.locationCoords = data.locationCoords ?? resolved.locationCoords;
+      }
+      payload.locationUpdatedAt = serverTimestamp();
+    }
+    await setDoc(userRef, payload, { merge: true });
 
     // Batch update posts authored by this user asynchronously in background so profile save is instant
     if (data.name || data.avatar || data.username) {

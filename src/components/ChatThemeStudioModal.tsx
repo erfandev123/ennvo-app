@@ -169,6 +169,18 @@ export const ChatThemeStudioModal: React.FC<ChatThemeStudioModalProps> = ({
     }
   }, [isOpen, currentTheme, initialBlur, initialBrightness]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleCustomUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -273,6 +285,7 @@ export const ChatThemeStudioModal: React.FC<ChatThemeStudioModalProps> = ({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
+        onClick={onClose}
         className="fixed inset-0 z-[500] bg-black/60 backdrop-blur-xs flex items-center justify-center select-none overflow-hidden"
       >
         {/* Hidden File Picker for "Album" */}
@@ -287,7 +300,10 @@ export const ChatThemeStudioModal: React.FC<ChatThemeStudioModalProps> = ({
         {/* ========================================================
             PC / DESKTOP SPECIALIZED FLOATING DIALOG (md:flex)
             ======================================================== */}
-        <div className="hidden md:flex flex-row w-[920px] max-w-[95vw] h-[620px] max-h-[90vh] bg-white dark:bg-neutral-900 rounded-[28px] shadow-2xl overflow-hidden border border-neutral-200 dark:border-neutral-800 animate-in fade-in zoom-in-95 duration-200">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="hidden md:flex flex-row w-[920px] max-w-[95vw] h-[620px] max-h-[90vh] bg-white dark:bg-neutral-900 rounded-[28px] shadow-2xl overflow-hidden border border-neutral-200 dark:border-neutral-800 animate-in fade-in zoom-in-95 duration-200"
+        >
           
           {/* Left Pane: Phone-framed Live Chat Preview */}
           <div className="w-[360px] h-full relative flex flex-col justify-between p-4 bg-neutral-100 dark:bg-neutral-950 border-r border-neutral-200 dark:border-neutral-800 shrink-0">

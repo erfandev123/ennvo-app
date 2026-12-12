@@ -34,7 +34,8 @@ import { sendNotification } from '../services/notificationService';
 import { findUserByUsername } from '../services/userService';
 import { sendMessage, subscribeConversations } from '../services/chatService';
 import { formatTime, formatCount } from '../utils';
-import { SharePortal, CommentsPortal } from './ReelItem';
+import { applyOptimisticToggle } from '../utils/pcUiUtils';
+import { SharePortal, CommentsPortal, IonChatIcon } from './ReelItem';
 import { VerifiedBadge } from './VerifiedBadge';
 import { useShallow } from 'zustand/react/shallow';
 import { formatMediaUrl } from '../utils';
@@ -64,7 +65,7 @@ const MentionText = ({ text, onClosePortal, isWhiteText = false }: { text: strin
               }
             });
           }}
-          className={`${isWhiteText ? 'text-blue-200' : 'text-blue-600'} font-bold hover:underline cursor-pointer`}
+          className={`${isWhiteText ? 'text-blue-200' : 'text-blue-600'} font-medium hover:underline cursor-pointer`}
         >
           {token}
         </span>
@@ -78,7 +79,7 @@ const MentionText = ({ text, onClosePortal, isWhiteText = false }: { text: strin
       );
     }
     if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
-      return <strong key={key} className="font-bold">{token.slice(2, -2)}</strong>;
+      return <strong key={key} className="font-semibold">{token.slice(2, -2)}</strong>;
     }
     if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
       return <em key={key} className="italic">{token.slice(1, -1)}</em>;
@@ -150,6 +151,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
 
   const [liked, setLiked] = useState(false);
   const [likesCount, setLikesCount] = useState(post.likesCount || 0);
+  const [commentsCount, setCommentsCount] = useState(post.commentsCount || 0);
   const [reposted, setReposted] = useState(false);
   const [repostsCount, setRepostsCount] = useState<number>((post as any).repostsCount || 0);
   const [showOptions, setShowOptions] = useState(false);
@@ -162,6 +164,29 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
   const [isSaved, setIsSaved] = useState(false);
   const [isNearScreen, setIsNearScreen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  const pendingLikeUntilRef = useRef<number>(0);
+  const pendingFavUntilRef = useRef<number>(0);
+  const pendingRepostUntilRef = useRef<number>(0);
+  const pendingCommentUntilRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (Date.now() >= pendingLikeUntilRef.current) {
+      setLikesCount(post.likesCount || 0);
+    }
+  }, [post.likesCount]);
+
+  useEffect(() => {
+    if (Date.now() >= pendingCommentUntilRef.current) {
+      setCommentsCount(post.commentsCount || 0);
+    }
+  }, [post.commentsCount]);
+
+  useEffect(() => {
+    if (Date.now() >= pendingRepostUntilRef.current) {
+      setRepostsCount((post as any).repostsCount || 0);
+    }
+  }, [(post as any).repostsCount]);
   
   // Double tap heart animation
   const [showHeartOverlay, setShowHeartOverlay] = useState(false);
@@ -207,6 +232,8 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
     if (!currentUser || !inlineCommentText.trim() || isSubmittingInline) return;
     const textToSend = inlineCommentText.trim();
     setInlineCommentText('');
+    pendingCommentUntilRef.current = Date.now() + 3000;
+    setCommentsCount((prev) => prev + 1);
     setIsSubmittingInline(true);
     try {
       await addComment(post.id, currentUser.uid, currentUser, textToSend);
@@ -216,6 +243,8 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
       }
     } catch (err) {
       console.error('Failed to post inline comment', err);
+      pendingCommentUntilRef.current = 0;
+      setCommentsCount((prev) => Math.max(0, prev - 1));
     } finally {
       setIsSubmittingInline(false);
     }
@@ -321,11 +350,17 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
   useEffect(() => {
     if (currentUser && post.id && isNearScreen) {
        const likeRef = doc(db, 'posts', post.id, 'likes', currentUser.uid);
-       const unsubLike = onSnapshot(likeRef, (d) => setLiked(d.exists()), () => {});
+       const unsubLike = onSnapshot(likeRef, (d) => {
+         if (Date.now() >= pendingLikeUntilRef.current) setLiked(d.exists());
+       }, () => {});
        const favRef = doc(db, 'users', currentUser.uid, 'favorites', post.id);
-       const unsubFav = onSnapshot(favRef, (d) => setIsSaved(d.exists()), () => {});
+       const unsubFav = onSnapshot(favRef, (d) => {
+         if (Date.now() >= pendingFavUntilRef.current) setIsSaved(d.exists());
+       }, () => {});
        const repostRef = doc(db, 'posts', post.id, 'reposts', currentUser.uid);
-       const unsubRepost = onSnapshot(repostRef, (d) => setReposted(d.exists()), () => {});
+       const unsubRepost = onSnapshot(repostRef, (d) => {
+         if (Date.now() >= pendingRepostUntilRef.current) setReposted(d.exists());
+       }, () => {});
        return () => { unsubLike(); unsubFav(); unsubRepost(); };
     }
   }, [currentUser, post.id, isNearScreen]);
@@ -333,59 +368,69 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
   const handleRepost = useCallback(async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!currentUser) return;
-    const newReposted = !reposted;
-    setReposted(newReposted);
-    setRepostsCount(prev => newReposted ? prev + 1 : Math.max(0, prev - 1));
+    const prevReposted = reposted;
+    const prevCount = repostsCount;
+    const next = applyOptimisticToggle(prevReposted, prevCount);
+    pendingRepostUntilRef.current = Date.now() + 2500;
+    setReposted(next.active);
+    setRepostsCount(next.count);
 
     try {
       await toggleRepost(post.id, currentUser.uid, { name: currentUser.name, avatar: currentUser.avatar });
       const targetAuthorId = post.authorId || (post as any).userId || (post as any).authorUID;
-      if (newReposted && targetAuthorId && currentUser.uid !== targetAuthorId) {
+      if (next.active && targetAuthorId && currentUser.uid !== targetAuthorId) {
         await sendNotification(targetAuthorId, 'repost', currentUser, post.id, post.id, post.media?.[0], null, post.authorName, post.authorAvatar);
       }
     } catch (error) {
       console.error('Repost error:', error);
-      setReposted(!newReposted);
-      setRepostsCount(prev => !newReposted ? prev + 1 : Math.max(0, prev - 1));
+      pendingRepostUntilRef.current = 0;
+      setReposted(prevReposted);
+      setRepostsCount(prevCount);
     }
-  }, [reposted, post, currentUser]);
+  }, [reposted, repostsCount, post, currentUser]);
 
   const handleToggleFavorite = async () => {
     if (!currentUser) return;
-    const newSaved = !isSaved;
-    setIsSaved(newSaved);
+    const prevSaved = isSaved;
+    pendingFavUntilRef.current = Date.now() + 2500;
+    setIsSaved(!prevSaved);
     try {
       await toggleFavorite(post.id, currentUser.uid);
-      if (newSaved) {
+      if (!prevSaved) {
         const targetAuthorId = post.authorId || (post as any).userId || (post as any).authorUID;
         if (targetAuthorId && currentUser.uid !== targetAuthorId) {
           await sendNotification(targetAuthorId, 'favorite', currentUser, post.id, post.id, post.media?.[0], null, post.authorName, post.authorAvatar);
         }
       }
     } catch (error) {
-      setIsSaved(!newSaved);
+      pendingFavUntilRef.current = 0;
+      setIsSaved(prevSaved);
     }
   };
 
   const handleLike = useCallback(async () => {
     if (!currentUser) return;
-    const newLiked = !liked;
-    setLiked(newLiked);
-    setLikesCount(prev => newLiked ? prev + 1 : prev - 1);
+    const prevLiked = liked;
+    const prevCount = likesCount;
+    const next = applyOptimisticToggle(prevLiked, prevCount);
+    pendingLikeUntilRef.current = Date.now() + 2500;
+    setLiked(next.active);
+    setLikesCount(next.count);
     
     try {
       await toggleLike(post.id, currentUser.uid);
-      if (newLiked) {
+      if (next.active) {
         const targetAuthorId = post.authorId || (post as any).userId || (post as any).authorUID;
         if (targetAuthorId && currentUser.uid !== targetAuthorId) {
           await sendNotification(targetAuthorId, 'like', currentUser, post.id, post.id, post.media?.[0], null, post.authorName, post.authorAvatar);
         }
       }
     } catch (error) {
-      setLiked(!newLiked);
-      setLikesCount(prev => !newLiked ? prev + 1 : prev - 1);
+      pendingLikeUntilRef.current = 0;
+      setLiked(prevLiked);
+      setLikesCount(prevCount);
     }
-  }, [liked, post, currentUser]);
+  }, [liked, likesCount, post, currentUser]);
 
   const handleDoubleTap = (e: React.MouseEvent | React.TouchEvent) => {
     const now = Date.now();
@@ -483,7 +528,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
           />
           <div className="flex flex-col min-w-0">
             <div className="flex items-center space-x-1.5">
-              <h4 className="font-bold text-[15px] leading-tight text-neutral-900 dark:text-white truncate group-hover:text-neutral-600 dark:group-hover:text-neutral-300 transition-colors">
+              <h4 className="font-medium text-[15px] leading-tight text-neutral-900 dark:text-white truncate group-hover:text-neutral-600 dark:group-hover:text-neutral-300 transition-colors">
                 {authorName}
               </h4>
               {(post as any).authorIsVerified && <VerifiedBadge className="w-3.5 h-3.5 shrink-0" />}
@@ -592,7 +637,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
 
             {/* Song title and artist in one compact line */}
             <div className="flex items-center space-x-1.5 min-w-0 text-xs">
-              <span className="font-bold text-[12.5px] text-neutral-900 dark:text-white truncate">
+              <span className="font-medium text-[12.5px] text-neutral-900 dark:text-white truncate">
                 {(post as any).songTitle || 'Track'}
               </span>
               {(post as any).songArtist && (
@@ -659,7 +704,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
               style={isCustomBg ? { background: bgVal } : undefined}
               className={`w-full min-h-[220px] sm:min-h-[260px] flex items-center justify-center p-7 sm:p-9 text-white rounded-[34px] sm:rounded-[40px] text-center select-text ring-1 ring-black/5 dark:ring-white/10 ${!isCustomBg ? bgVal : ''}`}
             >
-              <div className="text-[20px] sm:text-[23px] font-bold leading-relaxed max-w-[90%] mx-auto">
+              <div className="text-[20px] sm:text-[23px] font-medium leading-relaxed max-w-[90%] mx-auto">
                 <MentionText text={post.text} isWhiteText={true} />
               </div>
             </div>
@@ -684,7 +729,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
                 className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none"
               >
                 <div className="p-4 bg-white/20 backdrop-blur-md rounded-full shadow-2xl">
-                  <Heart className="w-20 h-20 text-red-500 fill-red-500 drop-shadow-[0_10px_20px_rgba(239,68,68,0.5)]" />
+                  <Heart className="w-20 h-20 text-[#0a84ff] fill-[#0a84ff] drop-shadow-[0_10px_20px_rgba(10,132,255,0.45)]" />
                 </div>
               </motion.div>
             )}
@@ -900,7 +945,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
                     className="w-full h-full object-cover transition-transform duration-300"
                   />
                   {post.media.length > 3 && (
-                    <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center text-white font-extrabold text-xl group-hover:bg-black/50 transition-colors">
+                    <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center text-white font-medium text-xl group-hover:bg-black/50 transition-colors">
                       +{post.media.length - 2}
                     </div>
                   )}
@@ -913,7 +958,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
 
       {/* Action Row matching Screen 3: ❤️ 43   🔁 1   💬 5            ↗ */}
       <div className="flex items-center justify-between pt-2.5 pb-1 px-3 select-none">
-        <div className="flex items-center space-x-6 text-[13.5px] font-semibold text-neutral-700 dark:text-neutral-300">
+        <div className="flex items-center space-x-6 text-[13.5px] font-normal text-neutral-700 dark:text-neutral-300">
           {/* Like */}
           <button 
             onClick={handleLike} 
@@ -928,10 +973,10 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
               transition={{ type: 'spring', stiffness: 450, damping: 18 }}
             >
               <Heart 
-                className={`w-5 h-5 transition-colors ${liked ? 'fill-rose-500 text-rose-500' : 'text-neutral-700 dark:text-neutral-300 stroke-[2] group-hover:text-rose-500'}`} 
+                className={`w-5 h-5 transition-colors ${liked ? 'fill-[#0a84ff] text-[#0a84ff]' : 'text-neutral-700 dark:text-neutral-300 stroke-[1.9] group-hover:text-[#0a84ff]'}`} 
               />
             </motion.div>
-            <span className={`text-[13px] font-semibold ${liked ? 'text-rose-500' : 'text-neutral-800 dark:text-neutral-200'}`}>
+            <span className={`text-[13px] font-normal ${liked ? 'text-[#0a84ff]' : 'text-neutral-800 dark:text-neutral-200'}`}>
               {likesCount}
             </span>
           </button>
@@ -954,14 +999,14 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
               <Repeat2 
                 className={`w-5 h-5 transition-colors ${
                   reposted 
-                    ? 'text-blue-500 dark:text-blue-400 stroke-[2.4]' 
-                    : 'text-neutral-700 dark:text-neutral-300 stroke-[2.2] group-hover:text-blue-500'
+                    ? 'text-blue-500 dark:text-blue-400 stroke-[2.2]' 
+                    : 'text-neutral-700 dark:text-neutral-300 stroke-[1.9] group-hover:text-blue-500'
                 }`} 
               />
             </motion.div>
-            <span className={`text-[13px] font-semibold transition-colors ${
+            <span className={`text-[13px] font-normal transition-colors ${
               reposted 
-                ? 'text-blue-500 dark:text-blue-400 font-bold' 
+                ? 'text-blue-500 dark:text-blue-400 font-medium' 
                 : 'text-neutral-800 dark:text-neutral-200'
             }`}>
               {repostsCount}
@@ -971,13 +1016,13 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
           {/* Comment */}
           <button 
             onClick={() => setShowCommentsModal(true)} 
-            className="flex items-center space-x-1.5 transition-transform cursor-pointer group hover:text-blue-500"
+            className="flex items-center space-x-1.5 transition-transform cursor-pointer group hover:text-[#0a84ff]"
             title="Comments"
             aria-label="Comments"
           >
-            <MessageCircle className="w-5 h-5 text-neutral-700 dark:text-neutral-300 stroke-[2] group-hover:text-blue-500 transition-colors" />
-            <span className="text-[13px] font-semibold text-neutral-800 dark:text-neutral-200">
-              {post.commentsCount || 0}
+            <IonChatIcon className="w-5 h-5 text-neutral-700 dark:text-neutral-300 group-hover:text-[#0a84ff] transition-colors" />
+            <span className="text-[13px] font-normal text-neutral-800 dark:text-neutral-200">
+              {commentsCount}
             </span>
           </button>
         </div>
@@ -1002,6 +1047,14 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
           authorName={post.authorName}
           authorAvatar={post.authorAvatar}
           media={post.media?.[0]}
+          onCommentAdded={() => {
+            pendingCommentUntilRef.current = Date.now() + 3000;
+            setCommentsCount((prev) => prev + 1);
+          }}
+          onCommentReverted={() => {
+            pendingCommentUntilRef.current = 0;
+            setCommentsCount((prev) => Math.max(0, prev - 1));
+          }}
         />
       )}
 

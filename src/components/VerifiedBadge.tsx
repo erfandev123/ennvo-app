@@ -24,10 +24,11 @@ export const VerifiedBadge: React.FC<VerifiedBadgeProps> = ({
   title = "Verified Account" 
 }) => {
   const sizeClass = size ? SIZE_MAP[size] : (className || 'w-4 h-4');
+  const gradId = React.useId();
 
   return (
     <span 
-      className={`inline-flex items-center justify-center shrink-0 align-middle ${className && !size ? className : sizeClass}`}
+      className={`inline-flex items-center justify-center shrink-0 align-middle select-none ${className && !size ? className : sizeClass}`}
       title={title}
       aria-label={title}
     >
@@ -37,14 +38,19 @@ export const VerifiedBadge: React.FC<VerifiedBadgeProps> = ({
         fill="none" 
         xmlns="http://www.w3.org/2000/svg"
       >
-        {/* Authentic 12-scallop rosette badge without blur, shadow or stroke */}
+        <defs>
+          <linearGradient id={gradId} x1="3" y1="3" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#38BDF8" />
+            <stop offset="55%" stopColor="#0A84FF" />
+            <stop offset="100%" stopColor="#1D6BFF" />
+          </linearGradient>
+        </defs>
         <path 
           d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.67-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.34 2.19c-1.39-.46-2.9-.2-3.91.81s-1.27 2.52-.81 3.91c-1.31.67-2.19 1.91-2.19 3.34s.88 2.67 2.19 3.34c-.46 1.39-.2 2.9.81 3.91s2.52 1.27 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.67-.88 3.34-2.19c1.39.46 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34z" 
-          fill="#1D9BF0" 
+          fill={`url(#${gradId})`}
         />
-        {/* Crisp, perfectly centered white checkmark */}
         <path 
-          d="M10.2 16.2 6.5 12.5l1.4-1.4 2.3 2.3 6.9-6.9 1.4 1.4-8 8.1z" 
+          d="M10.15 15.95 6.8 12.6a.75.75 0 0 1 1.06-1.06l2.29 2.29 5.99-5.99a.75.75 0 1 1 1.06 1.06l-6.52 6.52a.75.75 0 0 1-1.06 0l-.47-.47z" 
           fill="#FFFFFF" 
         />
       </svg>

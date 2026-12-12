@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Phone, PhoneOff, Video, VideoOff, Mic, MicOff, Volume2, VolumeX, Minimize2, Maximize2, Shield, RefreshCw, SwitchCamera, X } from 'lucide-react';
+import { Phone, PhoneOff, Video, VideoOff, Mic, MicOff, Volume2, VolumeX, Minimize2, Maximize2, Shield, RefreshCw, SwitchCamera, X, FlipHorizontal } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAppStore } from '../store';
 import { 
@@ -18,7 +18,7 @@ import {
   setSpeaker
 } from '../services/callService';
 import { logCallMessageInChat } from '../services/chatService';
-import { native } from '../native';
+import { deviceNotification } from '../services/deviceNotification';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 
@@ -26,6 +26,7 @@ export const CallOverlay = () => {
   const currentUser = useAppStore(state => state.currentUser);
   const activeCallState = useAppStore(state => state.activeCallState);
   const setActiveCallState = useAppStore(state => state.setActiveCallState);
+  const autoMuteOnJoin = useAppStore(state => state.autoMuteOnJoin);
 
   const [incomingCall, setIncomingCall] = useState<CallData | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -63,7 +64,10 @@ export const CallOverlay = () => {
   useEffect(() => {
     if (!currentUser?.uid) return;
     const unsub = subscribeIncomingCalls(currentUser.uid, (call) => {
+      const { allowIncomingCalls, followingIds } = useAppStore.getState();
       if (call) {
+        if (allowIncomingCalls === 'no_one') return;
+        if (allowIncomingCalls === 'friends' && !followingIds.includes(call.callerId)) return;
         if (!activeCallState || activeCallState.callId !== call.id) {
           setIncomingCall(call);
           playRingtone('incoming');
@@ -74,15 +78,18 @@ export const CallOverlay = () => {
             }
           } catch (e) {}
 
-          // Only the native notification is used in the APK. A second generic
-          // notification here made two notifications appear for one call.
-          native.showIncomingCall(call.callerName, call.callerAvatar || '', call.type === 'video' ? 'video' : 'voice', call.id);
+          deviceNotification.show({
+            title: `Incoming ${call.type === 'video' ? 'video' : 'voice'} call`,
+            body: `${call.callerName || 'Someone'} is calling you on Ennvo`,
+            icon: call.callerAvatar || '/icon-192.png?v=5',
+            tag: `call-${call.id}`,
+            data: { url: '/' },
+          });
         }
       } else {
         setIncomingCall(prev => {
           if (prev) {
             stopRingtone();
-            native.dismissIncomingCall();
           }
           return null;
         });
@@ -93,9 +100,7 @@ export const CallOverlay = () => {
     };
   }, [currentUser?.uid, activeCallState?.callId]);
 
-  // A call push can arrive before Firestore catches up. The native shell
-  // forwards it here so the full-screen incoming screen + ringtone start
-  // immediately, whatever screen the user is on.
+  // Optional push-to-in-app call bridge when a call push arrives early.
   useEffect(() => {
     const onNative = (event: Event) => {
       const d: any = (event as CustomEvent).detail || {};
@@ -121,75 +126,6 @@ export const CallOverlay = () => {
     window.addEventListener('nativeIncomingCall', onNative);
     return () => window.removeEventListener('nativeIncomingCall', onNative);
   }, [activeCallState?.callId, currentUser?.uid]);
-
-  // Handle native notification button actions (Accept / Decline while app was backgrounded or cold-started)
-  useEffect(() => {
-    const handleNativeCallAction = async () => {
-      const pending = native.getPendingCallAction();
-      if (!pending || !pending.callId) return;
-
-      const { action, callId, name, type } = pending;
-
-      if (action === 'decline') {
-        stopRingtone();
-        await rejectCall(callId);
-        setIncomingCall(null);
-        native.dismissIncomingCall();
-        return;
-      }
-
-      if (action === 'accept') {
-        stopRingtone();
-        try {
-          const snap = await getDoc(doc(db, 'calls', callId));
-          if (!snap.exists() || snap.data()?.status === 'ended' || snap.data()?.status === 'rejected') {
-            native.dismissIncomingCall();
-            alert('Call has already ended');
-            return;
-          }
-
-          const callData = { id: callId, ...snap.data() } as CallData;
-          setIncomingCall(null);
-          setActiveCallState({
-            callId: callData.id,
-            otherUid: callData.callerId,
-            otherName: callData.callerName,
-            otherAvatar: callData.callerAvatar,
-            type: callData.type,
-            status: 'accepted',
-            isCaller: false
-          });
-
-          await acceptIncomingCall(
-            callData,
-            (remStream) => setRemoteStream(remStream),
-            (status) => {
-              if (status === 'ended' || status === 'rejected') {
-                handleEndActiveCall();
-              } else if (status === 'calling') {
-                setCallPhase('Calling…');
-              } else if (status === 'accepted') {
-                setCallPhase('');
-              }
-            }
-          );
-        } catch (e) {
-          console.warn('[Call] Failed connecting from native call action:', e);
-          native.dismissIncomingCall();
-        }
-      }
-    };
-
-    const w = window as any;
-    w.onNativeCallAction = handleNativeCallAction;
-    w.onNativeHangup = () => {
-      handleEndActiveCall();
-    };
-
-    if (currentUser?.uid) {
-      handleNativeCallAction();
-    }
-  }, [currentUser?.uid]);
 
   // Flash PC browser document title when incoming call arrives
   useEffect(() => {
@@ -232,7 +168,14 @@ export const CallOverlay = () => {
     const speaker = activeCallState.type === 'video';
     setIsSpeakerOn(speaker);
     setSpeaker(speaker);
-  }, [activeCallState?.callId, activeCallState?.type]);
+    if (autoMuteOnJoin) {
+      setAudioMuted(true);
+      setIsMuted(true);
+    } else {
+      setAudioMuted(false);
+      setIsMuted(false);
+    }
+  }, [activeCallState?.callId, activeCallState?.type, autoMuteOnJoin]);
 
   // Attach local stream to local video tag
   useEffect(() => {
@@ -274,23 +217,8 @@ export const CallOverlay = () => {
   const handleAcceptIncoming = async () => {
     if (!incomingCall || !currentUser) return;
     stopRingtone();
-    native.dismissIncomingCall();
     const callData = incomingCall;
     setIncomingCall(null);
-
-    // The call runs in the light call screen, exactly like a call that is
-    // accepted from the notification.
-    try {
-      if (typeof native.openCall === 'function') {
-        native.openCall(
-          callData.id,
-          callData.callerName || '',
-          callData.callerAvatar || '',
-          callData.type || 'audio'
-        );
-        return;
-      }
-    } catch (e) {}
 
     setActiveCallState({
       callId: callData.id,
@@ -325,7 +253,6 @@ export const CallOverlay = () => {
   const handleRejectIncoming = async () => {
     if (!incomingCall || !currentUser) return;
     stopRingtone();
-    native.dismissIncomingCall();
     const callData = incomingCall;
     await rejectCall(callData.id);
     setIncomingCall(null);
@@ -341,7 +268,6 @@ export const CallOverlay = () => {
   };
 
   const handleEndActiveCall = async () => {
-    native.dismissIncomingCall();
     if (activeCallState && currentUser) {
       if (activeCallState.callId) {
         await endCall(activeCallState.callId);
@@ -373,7 +299,6 @@ export const CallOverlay = () => {
   const toggleSpeaker = () => {
     setIsSpeakerOn(prev => {
       const next = !prev;
-      // bridge.setSpeaker already updates the native audio route and proximity.
       setSpeaker(next);
       if (remoteVideoRef.current) {
         remoteVideoRef.current.volume = next ? 1.0 : 0.2;
@@ -405,6 +330,19 @@ export const CallOverlay = () => {
 
   const [isHiddenPill, setIsHiddenPill] = useState(false);
   const [miniSize, setMiniSize] = useState<'small' | 'tiny'>('small');
+
+  // Escape minimizes expanded active call cleanly on PC
+  useEffect(() => {
+    if (!activeCallState || isMinimized) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMinimized(true);
+        setIsHiddenPill(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeCallState, isMinimized]);
 
   if (isInPipMode && activeCallState) {
     return (
@@ -471,10 +409,10 @@ export const CallOverlay = () => {
                 </div>
               </div>
 
-              <h1 className="text-white text-[26px] sm:text-[30px] font-bold tracking-tight max-w-[90%] truncate">
+              <h1 className="text-white text-[26px] sm:text-[30px] font-semibold tracking-tight max-w-[90%] truncate">
                 {incomingCall.callerName}
               </h1>
-              <p className="mt-2 text-[14px] font-semibold text-sky-300 flex items-center gap-2">
+              <p className="mt-2 text-[14px] font-medium text-sky-300 flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
                 Incoming {incomingCall.type === 'video' ? 'video' : 'voice'} call…
               </p>
@@ -532,8 +470,8 @@ export const CallOverlay = () => {
                   <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-emerald-400 border-2 border-slate-900 rounded-full" />
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-xs font-bold max-w-[95px] truncate">{activeCallState.otherName}</span>
-                  <span className="text-[10.5px] text-sky-600 dark:text-sky-300 font-mono font-bold">
+                  <span className="text-xs font-medium max-w-[95px] truncate">{activeCallState.otherName}</span>
+                  <span className="text-[10.5px] text-[#0a84ff] dark:text-sky-300 font-mono font-medium">
                     {callPhase || formatDuration(callDuration)}
                   </span>
                 </div>
@@ -608,19 +546,24 @@ export const CallOverlay = () => {
                   {/* Audio Call Profile Picture & Status */}
                   {(activeCallState.type === 'audio' || isVideoOff || !remoteStream) && (
                     <div className="flex flex-col items-center justify-center space-y-4 p-6 text-center z-10 my-auto">
-                      <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden border-4 border-white dark:border-slate-800 shadow-2xl relative z-10 bg-slate-200 dark:bg-slate-900 ring-4 ring-sky-400/40">
-                        <img 
-                          src={activeCallState.otherAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(activeCallState.otherName || 'User')}&background=random`} 
-                          className="w-full h-full object-cover"
-                          alt={activeCallState.otherName}
-                        />
+                      <div className="relative flex items-center justify-center">
+                        {activeCallState.status === 'ringing' && (
+                          <span className="absolute -inset-4 rounded-full border border-[#0a84ff]/35 animate-ping" />
+                        )}
+                        <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden border-4 border-white dark:border-slate-800 shadow-2xl relative z-10 bg-slate-200 dark:bg-slate-900 ring-4 ring-[#0a84ff]/35">
+                          <img 
+                            src={activeCallState.otherAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(activeCallState.otherName || 'User')}&background=random`} 
+                            className="w-full h-full object-cover"
+                            alt={activeCallState.otherName}
+                          />
+                        </div>
                       </div>
 
                       <div className="space-y-1">
-                        <h3 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">{activeCallState.otherName}</h3>
-                        <p className="text-sm font-mono font-bold text-sky-600 dark:text-sky-300">
+                        <h3 className="text-2xl sm:text-3xl font-semibold text-slate-900 dark:text-white tracking-tight">{activeCallState.otherName}</h3>
+                        <p className="text-sm font-mono font-medium text-[#0a84ff] dark:text-sky-300">
                           {activeCallState.status === 'ringing' 
-                            ? (activeCallState.isCaller ? 'Calling...' : 'Ringing...') 
+                            ? (activeCallState.isCaller ? 'Calling…' : 'Ringing…') 
                             : formatDuration(callDuration)}
                         </p>
                       </div>
@@ -629,7 +572,7 @@ export const CallOverlay = () => {
 
                   {/* Local Video PiP */}
                   {activeCallState.type === 'video' && !isMinimized && (
-                    <div className="absolute bottom-24 right-4 w-28 h-40 sm:w-34 sm:h-48 rounded-2xl overflow-hidden border-2 border-white shadow-xl bg-slate-900 z-30 group ring-2 ring-sky-400/40">
+                    <div className="absolute bottom-24 right-4 sm:right-6 w-28 h-40 sm:w-36 sm:h-48 rounded-2xl overflow-hidden border-2 border-white/90 shadow-xl bg-slate-900 z-30 group ring-2 ring-[#0a84ff]/35">
                       <video 
                         ref={localVideoRef} 
                         autoPlay 
@@ -639,17 +582,29 @@ export const CallOverlay = () => {
                       />
 
                       <div className="absolute top-1.5 left-1.5 right-1.5 flex items-center justify-between z-10">
-                        <span className="bg-black/60 text-[9.5px] text-white font-bold px-1.5 py-0.5 rounded-full border border-white/20">
+                        <span className="bg-black/60 text-[9.5px] text-white font-medium px-1.5 py-0.5 rounded-full border border-white/20">
                           Me
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => switchCamera()}
-                          className="p-1 bg-black/60 hover:bg-black/80 text-white rounded-full border border-white/20 transition-all cursor-pointer"
-                          title="Switch Camera"
-                        >
-                          <SwitchCamera className="w-3 h-3" />
-                        </button>
+                        <div className="flex items-center space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => setIsMirrored((m) => !m)}
+                            className="p-1 bg-black/60 hover:bg-black/80 text-white rounded-full border border-white/20 transition-all cursor-pointer"
+                            title="Mirror Video"
+                            aria-label="Mirror Video"
+                          >
+                            <FlipHorizontal className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => switchCamera()}
+                            className="p-1 bg-black/60 hover:bg-black/80 text-white rounded-full border border-white/20 transition-all cursor-pointer"
+                            title="Switch Camera"
+                            aria-label="Switch Camera"
+                          >
+                            <SwitchCamera className="w-3 h-3" />
+                          </button>
+                        </div>
                       </div>
 
                       {isVideoOff && (
@@ -662,52 +617,59 @@ export const CallOverlay = () => {
                   )}
                 </div>
 
-                {/* Bottom Control Dock: Clean Mute, Speaker, End Call */}
+                {/* Bottom Control Dock: Liquid Glass Dock on PC, Clean 2D Controls */}
                 {!isMinimized && (
-                  <div className="pb-10 pt-4 px-6 flex items-center justify-center space-x-6 z-20">
+                  <div className="pb-10 pt-3 px-6 flex items-center justify-center z-20">
+                    <div className="flex items-center justify-center space-x-5 sm:space-x-6 sm:bg-white/70 sm:dark:bg-slate-900/65 sm:backdrop-blur-xl sm:border sm:border-white/60 sm:dark:border-white/10 sm:px-7 sm:py-3.5 sm:rounded-[30px] sm:shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
                     {/* Mute Button */}
                     <div className="flex flex-col items-center space-y-1">
                       <button 
+                        type="button"
                         onClick={toggleMute}
-                        className={`w-14 h-14 rounded-full flex items-center justify-center transition-all  cursor-pointer shadow-md ${
+                        aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+                        className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md ${
                           isMuted 
                             ? 'bg-rose-500 text-white shadow-rose-500/30 border border-rose-400' 
                             : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-sky-200 dark:border-slate-700'
                         }`}
                         title={isMuted ? 'Unmute' : 'Mute'}
                       >
-                        {isMuted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+                        {isMuted ? <MicOff className="w-5.5 h-5.5" /> : <Mic className="w-5.5 h-5.5" />}
                       </button>
-                      <span className="text-[11px] text-slate-700 dark:text-slate-300 font-semibold">{isMuted ? 'Muted' : 'Mute'}</span>
+                      <span className="text-[11px] text-slate-700 dark:text-slate-300 font-medium">{isMuted ? 'Muted' : 'Mute'}</span>
                     </div>
 
                     {/* Speaker Button */}
                     <div className="flex flex-col items-center space-y-1">
                       <button 
+                        type="button"
                         onClick={toggleSpeaker}
-                        className={`w-14 h-14 rounded-full flex items-center justify-center transition-all  cursor-pointer shadow-md ${
+                        aria-label={isSpeakerOn ? 'Switch to earpiece' : 'Turn on speaker'}
+                        className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md ${
                           !isSpeakerOn 
                             ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-300 dark:border-slate-700' 
-                            : 'bg-sky-500 text-white shadow-sky-500/30 border border-sky-400'
+                            : 'bg-[#0a84ff] text-white shadow-[#0a84ff]/30 border border-sky-400'
                         }`}
                         title={isSpeakerOn ? 'Speaker' : 'Earpiece'}
                       >
-                        {!isSpeakerOn ? <VolumeX className="w-6 h-6" /> : <Volume2 className="w-6 h-6" />}
+                        {!isSpeakerOn ? <VolumeX className="w-5.5 h-5.5" /> : <Volume2 className="w-5.5 h-5.5" />}
                       </button>
-                      <span className="text-[11px] text-slate-700 dark:text-slate-300 font-semibold">{isSpeakerOn ? 'Speaker' : 'Earpiece'}</span>
+                      <span className="text-[11px] text-slate-700 dark:text-slate-300 font-medium">{isSpeakerOn ? 'Speaker' : 'Earpiece'}</span>
                     </div>
 
                     {/* Camera Switch (for Video Call) */}
                     {activeCallState.type === 'video' && (
                       <div className="flex flex-col items-center space-y-1">
                         <button 
+                          type="button"
                           onClick={() => switchCamera()}
-                          className="w-14 h-14 rounded-full bg-white dark:bg-slate-800 text-slate-800 dark:text-white flex items-center justify-center transition-all cursor-pointer border border-sky-200 dark:border-slate-700 shadow-md"
+                          aria-label="Switch camera"
+                          className="w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-white dark:bg-slate-800 text-slate-800 dark:text-white flex items-center justify-center transition-all cursor-pointer border border-sky-200 dark:border-slate-700 shadow-md"
                           title="Switch Camera"
                         >
-                          <SwitchCamera className="w-6 h-6" />
+                          <SwitchCamera className="w-5.5 h-5.5" />
                         </button>
-                        <span className="text-[11px] text-slate-700 dark:text-slate-300 font-semibold">Flip</span>
+                        <span className="text-[11px] text-slate-700 dark:text-slate-300 font-medium">Flip</span>
                       </div>
                     )}
 
@@ -715,30 +677,35 @@ export const CallOverlay = () => {
                     {activeCallState.type === 'video' && (
                       <div className="flex flex-col items-center space-y-1">
                         <button 
+                          type="button"
                           onClick={toggleVideo}
-                          className={`w-14 h-14 rounded-full flex items-center justify-center transition-all  cursor-pointer shadow-md ${
+                          aria-label={isVideoOff ? 'Turn camera on' : 'Turn camera off'}
+                          className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-md ${
                             isVideoOff 
                               ? 'bg-rose-500 text-white shadow-rose-500/30 border border-rose-400' 
                               : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-white border border-sky-200 dark:border-slate-700'
                           }`}
                           title={isVideoOff ? 'Cam On' : 'Cam Off'}
                         >
-                          {isVideoOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
+                          {isVideoOff ? <VideoOff className="w-5.5 h-5.5" /> : <Video className="w-5.5 h-5.5" />}
                         </button>
-                        <span className="text-[11px] text-slate-700 dark:text-slate-300 font-semibold">{isVideoOff ? 'Cam Off' : 'Camera'}</span>
+                        <span className="text-[11px] text-slate-700 dark:text-slate-300 font-medium">{isVideoOff ? 'Cam Off' : 'Camera'}</span>
                       </div>
                     )}
 
                     {/* End Call Button */}
                     <div className="flex flex-col items-center space-y-1">
                       <button 
+                        type="button"
                         onClick={handleEndActiveCall}
-                        className="w-14 h-14 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center transition-all cursor-pointer shadow-lg shadow-rose-600/30 border border-rose-400"
+                        aria-label="End Call"
+                        className="w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center transition-all cursor-pointer shadow-lg shadow-rose-600/30 border border-rose-400"
                         title="End Call"
                       >
-                        <PhoneOff className="w-6 h-6" />
+                        <PhoneOff className="w-5.5 h-5.5" />
                       </button>
-                      <span className="text-[11px] text-slate-700 dark:text-slate-300 font-bold">End</span>
+                      <span className="text-[11px] text-slate-700 dark:text-slate-300 font-medium">End</span>
+                    </div>
                     </div>
                   </div>
                 )}

@@ -1,9 +1,8 @@
 /**
- * Ennvo Resilient Error Boundary with Native Crashlytics Bridge
+ * Ennvo Resilient Error Boundary
  */
 
 import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { bridge } from '../native/bridge';
 import { RotateCw, AlertTriangle } from 'lucide-react';
 
 interface Props {
@@ -29,7 +28,7 @@ export const reportGlobalError = (message: string, stack?: string) => {
   }
   recentErrors.set(key, now);
 
-  bridge.reportError(message, stack || '');
+  console.warn('[Ennvo Error]', message, stack || '');
 };
 
 // Global window error listener setup

@@ -3,6 +3,7 @@ import React from 'react';
 interface IconProps extends React.SVGProps<SVGSVGElement> {
   size?: number | string;
   filled?: boolean;
+  outlineOnly?: boolean;
   className?: string;
 }
 
@@ -14,10 +15,11 @@ interface IconProps extends React.SVGProps<SVGSVGElement> {
 export const NavHomeIcon: React.FC<IconProps> = ({ 
   size = 24, 
   filled = false, 
+  outlineOnly = false,
   className = '', 
   ...props 
 }) => {
-  if (filled) {
+  if (filled && !outlineOnly) {
     return (
       <svg 
         width={size} 
@@ -43,7 +45,7 @@ export const NavHomeIcon: React.FC<IconProps> = ({
       viewBox="0 0 24 24" 
       fill="none" 
       stroke="currentColor" 
-      strokeWidth="2.2" 
+      strokeWidth={filled ? "2.45" : "2.2"} 
       strokeLinecap="round" 
       strokeLinejoin="round" 
       className={className}
@@ -62,6 +64,7 @@ export const NavHomeIcon: React.FC<IconProps> = ({
 export const NavFeedIcon: React.FC<IconProps> = ({ 
   size = 24, 
   filled = false, 
+  outlineOnly = false,
   className = '', 
   ...props 
 }) => {
@@ -72,7 +75,7 @@ export const NavFeedIcon: React.FC<IconProps> = ({
       viewBox="0 0 24 24" 
       fill="none" 
       stroke="currentColor" 
-      strokeWidth={filled ? "2.5" : "2.2"} 
+      strokeWidth={filled ? "2.4" : "2.2"} 
       strokeLinecap="round" 
       strokeLinejoin="round" 
       className={className}
@@ -81,7 +84,7 @@ export const NavFeedIcon: React.FC<IconProps> = ({
       {/* Outer rounded card with smooth pill radius */}
       <rect x="3.5" y="2.5" width="17" height="19" rx="5.2" />
       {/* Top horizontal rounded pill */}
-      <line x1="7.5" y1="6.8" x2="13" y2="6.8" strokeWidth={filled ? "2.6" : "2.3"} />
+      <line x1="7.5" y1="6.8" x2="13" y2="6.8" strokeWidth={filled ? "2.5" : "2.3"} />
       {/* Inner rounded square window */}
       <rect 
         x="6.5" 
@@ -89,9 +92,9 @@ export const NavFeedIcon: React.FC<IconProps> = ({
         width="11" 
         height="8" 
         rx="2.8" 
-        fill={filled ? "currentColor" : "none"} 
+        fill={filled ? (outlineOnly ? "rgba(10, 132, 255, 0.2)" : "currentColor") : "none"} 
         stroke="currentColor" 
-        strokeWidth={filled ? "1.5" : "2"}
+        strokeWidth={outlineOnly ? (filled ? "1.85" : "2") : (filled ? "1.5" : "2")}
       />
     </svg>
   );
@@ -105,6 +108,7 @@ export const NavFeedIcon: React.FC<IconProps> = ({
 export const NavMessageIcon: React.FC<IconProps> = ({ 
   size = 24, 
   filled = false, 
+  outlineOnly: _outlineOnly = false,
   className = '', 
   ...props 
 }) => {
@@ -133,6 +137,7 @@ export const NavMessageIcon: React.FC<IconProps> = ({
 export const NavCreateIcon: React.FC<IconProps> = ({ 
   size = 24, 
   filled = false,
+  outlineOnly: _outlineOnly = false,
   className = '', 
   ...props 
 }) => {
@@ -162,6 +167,7 @@ export const NavCreateIcon: React.FC<IconProps> = ({
 export const NavSearchIcon: React.FC<IconProps> = ({ 
   size = 24, 
   filled = false, 
+  outlineOnly = false,
   className = '', 
   ...props 
 }) => {
@@ -172,14 +178,14 @@ export const NavSearchIcon: React.FC<IconProps> = ({
       viewBox="0 0 24 24" 
       fill="none" 
       stroke="currentColor" 
-      strokeWidth={filled ? "2.6" : "2.2"} 
+      strokeWidth={filled ? "2.45" : "2.2"} 
       strokeLinecap="round" 
       strokeLinejoin="round" 
       className={className}
       {...props}
     >
-      <circle cx="11" cy="11" r="7.5" fill={filled ? "currentColor" : "none"} />
-      <path d="M20.5 20.5L16.3 16.3" strokeWidth={filled ? "2.8" : "2.4"} />
+      <circle cx="11" cy="11" r="7.5" fill={filled && !outlineOnly ? "currentColor" : "none"} />
+      <path d="M20.5 20.5L16.3 16.3" strokeWidth={filled ? "2.65" : "2.4"} />
     </svg>
   );
 };
@@ -190,10 +196,11 @@ export const NavSearchIcon: React.FC<IconProps> = ({
 export const NavNotificationIcon: React.FC<IconProps> = ({ 
   size = 24, 
   filled = false, 
+  outlineOnly = false,
   className = '', 
   ...props 
 }) => {
-  if (filled) {
+  if (filled && !outlineOnly) {
     return (
       <svg 
         width={size} 
@@ -215,7 +222,7 @@ export const NavNotificationIcon: React.FC<IconProps> = ({
       viewBox="0 0 24 24" 
       fill="none" 
       stroke="currentColor" 
-      strokeWidth="2.2" 
+      strokeWidth={filled ? "2.45" : "2.2"} 
       strokeLinecap="round" 
       strokeLinejoin="round" 
       className={className}
@@ -233,10 +240,11 @@ export const NavNotificationIcon: React.FC<IconProps> = ({
 export const NavProfileIcon: React.FC<IconProps> = ({ 
   size = 24, 
   filled = false, 
+  outlineOnly = false,
   className = '', 
   ...props 
 }) => {
-  if (filled) {
+  if (filled && !outlineOnly) {
     return (
       <svg 
         width={size} 
@@ -258,7 +266,7 @@ export const NavProfileIcon: React.FC<IconProps> = ({
       viewBox="0 0 24 24" 
       fill="none" 
       stroke="currentColor" 
-      strokeWidth="2.2" 
+      strokeWidth={filled ? "2.45" : "2.2"} 
       strokeLinecap="round" 
       strokeLinejoin="round" 
       className={className}
@@ -276,6 +284,7 @@ export const NavProfileIcon: React.FC<IconProps> = ({
 export const NavSettingsIcon: React.FC<IconProps> = ({ 
   size = 24, 
   filled = false,
+  outlineOnly: _outlineOnly = false,
   className = '', 
   ...props 
 }) => {
@@ -286,7 +295,7 @@ export const NavSettingsIcon: React.FC<IconProps> = ({
       viewBox="0 0 24 24" 
       fill="none" 
       stroke="currentColor" 
-      strokeWidth="2.2" 
+      strokeWidth={filled ? "2.45" : "2.2"} 
       strokeLinecap="round" 
       strokeLinejoin="round" 
       className={className}

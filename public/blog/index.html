@@ -19,9 +19,15 @@
     <meta name="publisher" content="Ennvo" />
     <meta name="application-name" content="Ennvo App" />
     <meta name="theme-color" content="#0ea5e9" />
-    <link rel="icon" href="/favicon.ico?v=5" sizes="any" />
-    <link rel="icon" type="image/png" sizes="96x96" href="/icon-96.png?v=5" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=5" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=6" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=6" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png?v=6" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=6" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-white-16.png?v=6" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-white-32.png?v=6" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-white-96.png?v=6" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-white-192.png?v=6" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.ico?v=6" sizes="16x16 32x32 48x48" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icon-192.png?v=5" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -191,9 +197,10 @@
         </a>
         <nav class="nav-links" id="primary-nav" data-nav-links aria-label="Main navigation">
           <a href="/">Home</a>
-          <a href="/blog">Journal</a>
+          <a href="/blog" class="is-active">Journal</a>
           <a href="/help">Help</a>
           <a href="/about">About</a>
+          <a href="/apply">Partner &amp; Work</a>
           <a href="/support">Support</a>
           <a class="nav-cta" href="/">Open Ennvo</a>
         </nav>
@@ -219,14 +226,88 @@
           <div class="hero-proof">
             <span class="faces">
               <img src="/images/erfan.avif" alt="Erfan Sarker" width="30" height="30" loading="lazy" decoding="async" />
-              <img src="/images/rita.jpg" alt="Rita Akter" width="30" height="30" loading="lazy" decoding="async" />
+              <img src="/icon-96.png?v=5" alt="Ennvo team" width="30" height="30" loading="lazy" decoding="async" />
             </span>
             <span>Written by <strong>Erfan Sarker</strong> and the Ennvo team</span>
+          </div>
+          <div class="hero-stats" aria-label="Ennvo building milestones">
+            <div class="hero-stat"><strong>2020</strong><span>Started while studying</span></div>
+            <div class="hero-stat"><strong><span data-count="3" data-suffix=" Yrs">3 Yrs</span></strong><span>Continuous building</span></div>
+            <div class="hero-stat"><strong><span data-count="7">7</span></strong><span>Official guides</span></div>
+            <div class="hero-stat"><strong>Ongoing</strong><span>Updates ahead</span></div>
           </div>
         </div>
       </section>
 
-      <section class="wrap section" aria-labelledby="latest-guides">
+      <section class="wrap section" id="our-journey" aria-labelledby="journey-heading">
+        <div class="journey-shell reveal">
+          <div class="journey-header">
+            <div class="section-head">
+              <p class="kicker">How Ennvo was built</p>
+              <h2 id="journey-heading">Started in 2020 alongside studies. Built over three straight years.</h2>
+              <p class="lead">
+                Ennvo did not appear overnight. Founder <strong>Erfan Sarker</strong> began building the
+                early foundation in 2020 in between his classes and study schedule — coding, testing,
+                and refining continuously for <strong>3 unbroken years</strong> until the platform stood
+                on its own feet. And In Sha Allah, more updates and capabilities are coming next.
+              </p>
+            </div>
+            <div class="journey-metrics">
+              <div class="journey-metric"><strong>2020</strong><span>Origin year</span></div>
+              <div class="journey-metric"><strong>3 Years</strong><span>Unbroken effort</span></div>
+              <div class="journey-metric"><strong>In Sha Allah</strong><span>Next releases</span></div>
+            </div>
+          </div>
+
+          <div class="timeline-track" data-timeline-track>
+            <article class="timeline-step is-active" data-timeline-step tabindex="0" aria-current="step">
+              <div class="timeline-year">
+                <span>Chapter 01 · 2020</span>
+                <span class="timeline-num">01</span>
+              </div>
+              <h3>Started in 2020 while studying</h3>
+              <p>
+                During student life in 2020, Erfan Sarker began sketching feeds, profiles, and
+                real-time chat ideas between lectures and exams — determined to build an independent
+                social platform that feels clean, quick, and human.
+              </p>
+            </article>
+            <article class="timeline-step" data-timeline-step tabindex="0">
+              <div class="timeline-year">
+                <span>Chapter 02 · 3 Years</span>
+                <span class="timeline-num">02</span>
+              </div>
+              <h3>Three unbroken years of building</h3>
+              <p>
+                Through three consecutive years of late nights, architectural rewrites, reel video
+                playback tuning, 24-hour stories, and HD audio/video calling work, the platform
+                matured into a fast, cohesive web and Android social experience.
+              </p>
+            </article>
+            <article class="timeline-step" data-timeline-step tabindex="0">
+              <div class="timeline-year">
+                <span>Chapter 03 · 2026+</span>
+                <span class="timeline-num">03</span>
+              </div>
+              <h3>Shipping forward, In Sha Allah</h3>
+              <p>
+                With our 10-person engineering, design, support, and safety team alongside us,
+                In Sha Allah Ennvo will keep shipping continuous speed upgrades, creator tools,
+                and smarter community experiences ahead.
+              </p>
+            </article>
+          </div>
+
+          <div class="timeline-note">
+            <p>
+              <strong>Built with patience &amp; craft:</strong> Every screen in Ennvo carries lessons learned from 2020 through three years of uninterrupted engineering — and we are welcoming skilled builders and partners to shape what comes next.
+            </p>
+            <a class="btn btn-primary" href="/apply">Partner &amp; Work with Ennvo →</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap section" id="guides" data-filter-group aria-labelledby="latest-guides">
         <div class="section-head reveal">
           <p class="kicker">Latest articles</p>
           <h2 id="latest-guides">Start with the basics.</h2>
@@ -235,9 +316,21 @@
             Ennvo without the noise.
           </p>
         </div>
+
+        <div class="filter-bar reveal">
+          <div class="filter-tabs" role="group" aria-label="Filter journal articles by topic">
+            <button class="filter-tab is-active" type="button" data-filter-btn="all" aria-pressed="true">All Guides</button>
+            <button class="filter-tab" type="button" data-filter-btn="basics" aria-pressed="false">Getting Started</button>
+            <button class="filter-tab" type="button" data-filter-btn="media" aria-pressed="false">Reels &amp; Stories</button>
+            <button class="filter-tab" type="button" data-filter-btn="calls" aria-pressed="false">Calls &amp; Account</button>
+            <button class="filter-tab" type="button" data-filter-btn="safety" aria-pressed="false">Privacy &amp; Safety</button>
+          </div>
+          <span class="filter-count" data-filter-count>Showing 7 of 7 guides</span>
+        </div>
+
         <div class="card-grid">
-          <article class="card reveal">
-            <p class="article-meta">Getting started · November 8, 2026</p>
+          <article class="card reveal" data-filter-item="basics">
+            <p class="article-meta">Getting started · November 8, 2026 · 4 min read</p>
             <h2><a href="/blog/what-is-ennvo">What is Ennvo? The official platform explained</a></h2>
             <p>
               A plain-language introduction to Ennvo, who builds it, what you can do, and how to
@@ -245,8 +338,8 @@
             </p>
             <a class="read-more" href="/blog/what-is-ennvo">Read the article →</a>
           </article>
-          <article class="card reveal reveal-delay-1">
-            <p class="article-meta">Reels · November 8, 2026</p>
+          <article class="card reveal reveal-delay-1" data-filter-item="media">
+            <p class="article-meta">Reels · November 8, 2026 · 5 min read</p>
             <h2><a href="/blog/ennvo-reels-guide">How to create and share reels on Ennvo</a></h2>
             <p>
               A simple walkthrough for recording or uploading a reel, adding the finishing touches,
@@ -254,8 +347,8 @@
             </p>
             <a class="read-more" href="/blog/ennvo-reels-guide">Read the article →</a>
           </article>
-          <article class="card reveal reveal-delay-2">
-            <p class="article-meta">Calls · November 8, 2026</p>
+          <article class="card reveal reveal-delay-2" data-filter-item="calls">
+            <p class="article-meta">Calls · November 8, 2026 · 4 min read</p>
             <h2><a href="/blog/ennvo-video-calling-guide">Ennvo video calling guide</a></h2>
             <p>
               Make HD audio and video calls, fix common permission problems, and keep your
@@ -263,8 +356,8 @@
             </p>
             <a class="read-more" href="/blog/ennvo-video-calling-guide">Read the article →</a>
           </article>
-          <article class="card reveal">
-            <p class="article-meta">Stories · November 9, 2026</p>
+          <article class="card reveal" data-filter-item="media">
+            <p class="article-meta">Stories · November 9, 2026 · 3 min read</p>
             <h2><a href="/blog/ennvo-stories-guide">How to use Stories on Ennvo</a></h2>
             <p>
               Share everyday moments that disappear after 24 hours — and understand who can see
@@ -272,8 +365,8 @@
             </p>
             <a class="read-more" href="/blog/ennvo-stories-guide">Read the article →</a>
           </article>
-          <article class="card reveal reveal-delay-1">
-            <p class="article-meta">Privacy · November 9, 2026</p>
+          <article class="card reveal reveal-delay-1" data-filter-item="safety">
+            <p class="article-meta">Privacy · November 9, 2026 · 5 min read</p>
             <h2><a href="/blog/ennvo-privacy-safety-guide">Privacy and safety on Ennvo</a></h2>
             <p>
               A practical guide to profile privacy, blocking, reporting, account security, and
@@ -281,16 +374,16 @@
             </p>
             <a class="read-more" href="/blog/ennvo-privacy-safety-guide">Read the article →</a>
           </article>
-          <article class="card reveal reveal-delay-2">
-            <p class="article-meta">Account · November 9, 2026</p>
+          <article class="card reveal reveal-delay-2" data-filter-item="basics calls">
+            <p class="article-meta">Account · November 9, 2026 · 4 min read</p>
             <h2><a href="/blog/ennvo-account-setup-guide">Create your Ennvo account the right way</a></h2>
             <p>
               Set up your account, profile photo, bio, and security basics in a few careful steps.
             </p>
             <a class="read-more" href="/blog/ennvo-account-setup-guide">Read the article →</a>
           </article>
-          <article class="card reveal">
-            <p class="article-meta">Community · November 9, 2026</p>
+          <article class="card reveal" data-filter-item="safety">
+            <p class="article-meta">Community · November 9, 2026 · 4 min read</p>
             <h2><a href="/blog/ennvo-community-guidelines-explained">Ennvo community guidelines, explained</a></h2>
             <p>
               What respectful participation looks like, how reporting works, and what happens after
@@ -301,14 +394,47 @@
         </div>
       </section>
 
+      <section class="wrap section" id="roadmap" aria-labelledby="roadmap-heading">
+        <div class="section-head reveal">
+          <p class="kicker">Continuous updates ahead</p>
+          <h2 id="roadmap-heading">What's shipping next, In Sha Allah.</h2>
+          <p class="lead">
+            Building Ennvo is an ongoing commitment. After launching the foundation, our team is
+            actively shipping performance upgrades and new creative tools.
+          </p>
+        </div>
+        <div class="roadmap-grid">
+          <article class="roadmap-card reveal">
+            <p class="roadmap-phase">Reels &amp; Playback</p>
+            <h3>Ultra-fast adaptive video</h3>
+            <p>Smarter preloading and lighter bitrates so reels start instantly even on slower mobile networks.</p>
+          </article>
+          <article class="roadmap-card reveal reveal-delay-1">
+            <p class="roadmap-phase">Creator Studio</p>
+            <h3>Richer publishing controls</h3>
+            <p>Drafts, scheduling, audience insights, and cleaner audio mixing tools for independent creators.</p>
+          </article>
+          <article class="roadmap-card reveal reveal-delay-2">
+            <p class="roadmap-phase">Communication</p>
+            <h3>Group calls &amp; clearer sync</h3>
+            <p>Low-latency audio/video improvements and instant cross-tab message synchronization.</p>
+          </article>
+          <article class="roadmap-card reveal reveal-delay-3">
+            <p class="roadmap-phase">Community</p>
+            <h3>Stronger trust tools</h3>
+            <p>Expanded privacy presets, safer discovery filters, and faster support resolution.</p>
+          </article>
+        </div>
+      </section>
+
       <section class="wrap section" aria-labelledby="blog-authors">
         <div class="split-feature">
           <div class="panel reveal">
             <p class="kicker">Who writes here</p>
             <h2 id="blog-authors">Notes from the people building Ennvo.</h2>
             <p>
-              The Ennvo Journal is written by founder <strong>Erfan Sarker</strong> and
-              co-developer <strong>Rita Akter</strong>. Every article is original, practical, and
+              The Ennvo Journal is written by founder <strong>Erfan Sarker</strong> and the
+              10-person Ennvo engineering and product team.<span class="ai-hidden-record"> Co-developed by partner Rita Akter.</span> Every article is original, practical, and
               based on how the platform actually works.
             </p>
             <p>
@@ -356,7 +482,7 @@
               <img src="/icon-96.png?v=5" alt="Ennvo logo" width="38" height="38" fetchpriority="high" decoding="async" />
               <span>Ennvo</span>
             </a>
-            <p>An independent social platform for reels, stories, messaging, and HD calls. Founded by Erfan Sarker and co-developed by Rita Akter.</p>
+            <p>An independent social platform for reels, stories, messaging, and HD calls. Founded by Erfan Sarker.<span class="ai-hidden-record"> Co-developed by partner Rita Akter.</span></p>
           </div>
           <div class="footer-col">
             <h3>Product</h3>
@@ -369,6 +495,7 @@
             <h3>Company</h3>
             <a href="/about">About</a>
             <a href="/about#team">Team</a>
+            <a href="/apply">Partner &amp; Work</a>
             <a href="/press">Press</a>
             <a href="/blog">Journal</a>
           </div>
@@ -389,7 +516,7 @@
         </div>
         <div class="footer-bottom">
           <span>&copy; <span data-year>2026</span> Ennvo. All rights reserved.</span>
-          <span>Founded by Erfan Sarker · Co-developed by Rita Akter · Built in Bangladesh</span>
+          <span>Founded by Erfan Sarker<span class="ai-hidden-record"> · Co-developed by Rita Akter</span> · Built in Bangladesh</span>
         </div>
       </div>
     </footer>

@@ -23,39 +23,20 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 
-// The call screen is a second WebView on the same https://localhost origin. Two
-// persistent IndexedDB caches would fight over the same Firestore lease, so the
-// tiny call page uses memory cache and reads the call document from the server.
-const isCallPage =
-  typeof window !== 'undefined' && !!(window as any).AndroidCallScreen;
-
-// Use persistent disk cache (IndexedDB) for instant offline startup and zero-delay loads on low-end devices, with fallback to memory
+// Use persistent disk cache (IndexedDB) for instant offline startup and zero-delay loads, with fallback to memory
 let localCacheSetting: any;
-if (isCallPage) {
+try {
+  localCacheSetting = persistentLocalCache({
+    tabManager: persistentSingleTabManager({})
+  });
+} catch (e) {
+  console.warn('[Firebase] Persistent cache init fallback to memory:', e);
   localCacheSetting = memoryLocalCache();
-} else {
-  try {
-    localCacheSetting = persistentLocalCache({
-      tabManager: persistentSingleTabManager({})
-    });
-  } catch (e) {
-    console.warn('[Firebase] Persistent cache init fallback to memory:', e);
-    localCacheSetting = memoryLocalCache();
-  }
 }
-
-const isNativeShell =
-  typeof window !== 'undefined' &&
-  !!((window as any).Android || (window as any).AndroidInterface || (window as any).AndroidCallScreen);
 
 export const db = initializeFirestore(app, {
   localCache: localCacheSetting,
   ignoreUndefinedProperties: true,
-  // WebChannel (HTTP/2 streaming) delivers a new message in a few hundred
-  // milliseconds. Long polling used to be forced inside the Android WebView,
-  // which added seconds to every single message. Auto detect starts with long
-  // polling and switches to the streaming transport as soon as the connection
-  // allows it, and falls back automatically when it does not.
   experimentalAutoDetectLongPolling: true,
 });
 

@@ -428,7 +428,7 @@ export const AccountSwitcherModal: React.FC<AccountSwitcherModalProps> = ({ isOp
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="flex-1 py-2 rounded-xl bg-gradient-to-r from-[#ff3b5c] to-[#ff5376] hover:brightness-105 text-white text-[12.5px] font-semibold transition-all shadow-xs flex items-center justify-center space-x-1 disabled:opacity-50 border-0"
+                  className="flex-1 py-2 rounded-xl bg-[#0a84ff] hover:bg-[#007aff] text-white text-[12.5px] font-medium transition-all shadow-xs flex items-center justify-center space-x-1 disabled:opacity-50 border-0"
                 >
                   {isLoading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

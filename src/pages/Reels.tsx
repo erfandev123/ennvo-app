@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Play, UserPlus, Search, ChevronUp, ChevronDown, Sparkles } from 'lucide-react';
+import { Play, UserPlus, ChevronUp, ChevronDown, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAppStore } from '../store';
 import { subscribeReels } from '../services/postService';
 import { Post } from '../types';
-import { ReelItem } from '../components/ReelItem';
+import { ReelItem, DesktopReelCommentsDrawer } from '../components/ReelItem';
 import { FacebookReelSkeleton } from '../components/Skeletons';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -44,7 +44,42 @@ const markReelAsSeen = (reelId: string) => {
 };
 
 export default function Reels() {
-  const { pushPage, currentUser, cachedReels, setCachedReels, isReelsCleanZoom, newUserWelcomeName, setNewUserWelcomeName, followingIds } = useAppStore(useShallow((s: any) => ({ pushPage: s.pushPage, currentUser: s.currentUser, cachedReels: s.cachedReels, setCachedReels: s.setCachedReels, isReelsCleanZoom: s.isReelsCleanZoom, newUserWelcomeName: s.newUserWelcomeName, setNewUserWelcomeName: s.setNewUserWelcomeName, followingIds: s.followingIds })));
+  const {
+    pushPage,
+    currentUser,
+    cachedReels,
+    setCachedReels,
+    isReelsCleanZoom,
+    newUserWelcomeName,
+    setNewUserWelcomeName,
+    followingIds,
+    isDesktopReelCommentsOpen,
+    setIsDesktopReelCommentsOpen,
+  } = useAppStore(
+    useShallow((s: any) => ({
+      pushPage: s.pushPage,
+      currentUser: s.currentUser,
+      cachedReels: s.cachedReels,
+      setCachedReels: s.setCachedReels,
+      isReelsCleanZoom: s.isReelsCleanZoom,
+      newUserWelcomeName: s.newUserWelcomeName,
+      setNewUserWelcomeName: s.setNewUserWelcomeName,
+      followingIds: s.followingIds,
+      isDesktopReelCommentsOpen: s.isDesktopReelCommentsOpen,
+      setIsDesktopReelCommentsOpen: s.setIsDesktopReelCommentsOpen,
+    }))
+  );
+  const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const update = () => setIsDesktopViewport(mq.matches);
+    update();
+    mq.addEventListener?.('change', update);
+    return () => mq.removeEventListener?.('change', update);
+  }, []);
   const [reels, setReels] = useState<Post[]>(() => {
     if (cachedReels && cachedReels.length > 0) return cachedReels;
     try {
@@ -64,12 +99,13 @@ export default function Reels() {
   // Only the reels around the active one are mounted (each one owns a <video>).
   // The rest of the list is a plain black spacer with the same height, so the
   // scrollbar and snap points stay intact without hundreds of players alive.
-  const REEL_WINDOW = 4;
+  const REEL_WINDOW = 1;
   const [seenIds, setSeenIds] = useState<Set<string>>(getSeenReelIds);
   const reelsContainerRef = useRef<HTMLDivElement>(null);
   const initialLoadDone = useRef(false);
   const activeReelTimerRef = useRef<any>(null);
   const scrollTickingRef = useRef(false);
+  const programmaticTargetRef = useRef<{ index: number; until: number } | null>(null);
 
   // New user welcome overlay state
   const [welcomeName, setWelcomeName] = useState<string | null>(() => {
@@ -102,19 +138,32 @@ export default function Reels() {
     }
   }, [showWelcomeGreeting, handleDismissWelcome]);
 
+  const scrollToIndex = useCallback((targetIdx: number) => {
+    const c = reelsContainerRef.current;
+    if (!c) return;
+    const h = c.clientHeight || window.innerHeight;
+    const clamped = Math.max(0, targetIdx);
+    programmaticTargetRef.current = { index: clamped, until: Date.now() + 450 };
+    setActiveIndex(clamped);
+    c.scrollTo({ top: clamped * h, behavior: 'smooth' });
+  }, []);
+
   const handlePrevReel = useCallback(() => {
     const c = reelsContainerRef.current;
     if (!c) return;
     const h = c.clientHeight || window.innerHeight;
-    c.scrollBy({ top: -h });
-  }, []);
+    const currentIdx = h > 0 ? Math.round(c.scrollTop / h) : activeIndex;
+    scrollToIndex(Math.max(0, currentIdx - 1));
+  }, [activeIndex, scrollToIndex]);
 
   const handleNextReel = useCallback(() => {
     const c = reelsContainerRef.current;
     if (!c) return;
     const h = c.clientHeight || window.innerHeight;
-    c.scrollBy({ top: h });
-  }, []);
+    const currentIdx = h > 0 ? Math.round(c.scrollTop / h) : activeIndex;
+    const maxIdx = Math.max(0, Math.floor((c.scrollHeight - h) / Math.max(1, h)));
+    scrollToIndex(Math.min(maxIdx, currentIdx + 1));
+  }, [activeIndex, scrollToIndex]);
 
   useEffect(() => {
     // Keyboard listener for desktop arrow keys
@@ -181,9 +230,16 @@ export default function Reels() {
           setVisibleCount(prev => prev + 5);
         }
 
-        // Determine current index to mark reel as seen after 2.5 seconds of viewing
+        // Determine current index to update drawer & mark reel as seen after 2.5 seconds
         if (clientHeight > 0) {
           const activeIdx = Math.round(scrollTop / clientHeight);
+          const pending = programmaticTargetRef.current;
+          if (pending && Date.now() < pending.until && activeIdx !== pending.index) {
+            return;
+          }
+          if (pending && activeIdx === pending.index) {
+            programmaticTargetRef.current = null;
+          }
           setActiveIndex(prev => (prev === activeIdx ? prev : activeIdx));
           if (activeReelTimerRef.current) clearTimeout(activeReelTimerRef.current);
           activeReelTimerRef.current = setTimeout(() => {
@@ -294,15 +350,23 @@ export default function Reels() {
   }, [reels, activeTab, followingSet, selectedCategory, seenIds]);
 
 
+  const activeReel = useMemo(() => {
+    if (filteredReels.length === 0) return null;
+    const clampedIdx = Math.min(filteredReels.length - 1, Math.max(0, activeIndex));
+    return filteredReels[clampedIdx] || filteredReels[0];
+  }, [filteredReels, activeIndex]);
+
+  const showDesktopDrawer = isDesktopViewport && isDesktopReelCommentsOpen && !!activeReel;
+
   if (reels.length === 0 && !loading) {
     return (
-      <div className="h-full w-full bg-white flex flex-col items-center justify-center text-gray-900 p-4">
-        <Play className="w-16 h-16 mb-4 text-gray-300" />
+      <div className="h-full w-full bg-white dark:bg-[#08080a] flex flex-col items-center justify-center text-gray-900 dark:text-white p-4">
+        <Play className="w-16 h-16 mb-4 text-sky-400/70" />
         <h2 className="text-xl font-normal mb-2">No reels yet</h2>
-        <p className="text-gray-500 text-center mb-6">Be the first to share a reel!</p>
+        <p className="text-slate-500 dark:text-slate-400 text-center mb-6">Be the first to share a reel!</p>
         <button 
           onClick={() => pushPage('create')}
-          className="bg-blue-500 hover:bg-blue-600 text-white font-normal px-8 py-3 rounded-full transition-all shadow-lg shadow-blue-100"
+          className="bg-[#0a84ff] hover:bg-[#0077ed] text-white font-normal px-8 py-3 rounded-full transition-all"
         >
           Create Reel
         </button>
@@ -311,7 +375,12 @@ export default function Reels() {
   }
 
   return (
-    <div className="h-full w-full bg-black md:bg-white dark:md:bg-[#08080a] overflow-hidden relative antialiased">
+    <div className="h-full w-full bg-black md:bg-white dark:md:bg-[#08080a] overflow-hidden relative antialiased flex">
+      {/* Subtle Feed-Matching Top Sky Wash on Desktop */}
+      <div
+        className="hidden md:block pointer-events-none fixed top-0 left-0 right-0 h-[260px] bg-gradient-to-b from-sky-400/[0.12] via-blue-500/[0.04] to-transparent dark:from-blue-600/[0.18] dark:via-blue-900/[0.05] dark:to-transparent z-0"
+        aria-hidden="true"
+      />
       {/* New User Welcome Message on Reels (Sleek, Non-Bold, Smooth, No Lag) */}
       <AnimatePresence>
         {showWelcomeGreeting && welcomeName && (
@@ -442,77 +511,98 @@ export default function Reels() {
         </div>
       </div>
 
-      {/* Top Right Search Button */}
-      <div className={`absolute top-[max(calc(var(--app-safe-top)+10px),16px)] right-4 md:right-8 z-40 transition-opacity duration-300 ${isReelsCleanZoom ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'}`}>
-        <button 
-          onClick={() => pushPage('search')}
-          className="p-2 text-white md:text-gray-800 dark:md:text-white hover:opacity-80 transition-all drop-shadow-sm flex items-center justify-center cursor-pointer"
-          title="Search"
-        >
-          <Search className="w-5 h-5 text-white md:text-gray-800 dark:md:text-white stroke-[2.2]" />
-        </button>
-      </div>
-
-      {/* PC Only Clean 2D Up/Down Navigation Floating Controller (Lag-Free, No Black Glow) */}
-      <div className={`hidden md:flex flex-col items-center fixed right-4 lg:right-7 top-1/2 -translate-y-1/2 z-50 reels-pc-glass-nav p-1 rounded-full select-none shadow-sm pointer-events-auto transition-opacity duration-200 ${isReelsCleanZoom ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
+      {/* PC Only Clean 2D Up/Down Navigation Floating Controller (Lag-Free, Zero Black Glow) */}
+      <div className={`hidden md:flex flex-col items-center fixed right-4 lg:right-7 top-1/2 -translate-y-1/2 z-50 reels-pc-glass-nav p-1 rounded-full select-none shadow-none pointer-events-auto transition-opacity duration-200 ${isReelsCleanZoom ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
         <button 
           type="button"
           onClick={handlePrevReel}
           title="Previous Reel (Arrow Up)"
           aria-label="Previous Reel"
-          className="w-9.5 h-9.5 rounded-full flex items-center justify-center text-gray-800 dark:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-all cursor-pointer"
+          className="w-9.5 h-9.5 rounded-full flex items-center justify-center text-gray-800 dark:text-white hover:bg-sky-50 dark:hover:bg-white/10 transition-colors cursor-pointer"
         >
-          <ChevronUp className="w-5 h-5 stroke-[2.2]" />
+          <ChevronUp className="w-5 h-5 stroke-[2.1]" />
         </button>
-        <div className="w-4 h-[1px] bg-black/10 dark:bg-white/10 my-0.5" />
+        <div className="w-4 h-[1px] bg-sky-200/70 dark:bg-white/10 my-0.5" />
         <button 
           type="button"
           onClick={handleNextReel}
           title="Next Reel (Arrow Down)"
           aria-label="Next Reel"
-          className="w-9.5 h-9.5 rounded-full flex items-center justify-center text-gray-800 dark:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-all cursor-pointer"
+          className="w-9.5 h-9.5 rounded-full flex items-center justify-center text-gray-800 dark:text-white hover:bg-sky-50 dark:hover:bg-white/10 transition-colors cursor-pointer"
         >
-          <ChevronDown className="w-5 h-5 stroke-[2.2]" />
+          <ChevronDown className="w-5 h-5 stroke-[2.1]" />
         </button>
       </div>
 
-      <div 
-        id="global-reels-container"
-        ref={reelsContainerRef}
-        onScroll={handleScroll}
-        className="h-full w-full overflow-y-auto reels-scroll-viewport no-scrollbar bg-black md:bg-white dark:md:bg-[#08080a] overscroll-y-contain select-none"
-        style={{ 
-          scrollSnapType: 'y mandatory', 
-          WebkitOverflowScrolling: 'touch',
-          touchAction: 'pan-y'
-        }}
-      >
-        {filteredReels.length === 0 && activeTab === 'following' ? (
-          <div className="h-full w-full flex flex-col items-center justify-center bg-black text-white p-6 text-center">
-            <UserPlus className="w-16 h-16 mb-4 opacity-50" />
-            <h2 className="text-xl font-normal mb-2">No following reels</h2>
-            <p className="opacity-60 mb-6">Follow some creators to see their content here!</p>
-            <button onClick={() => setActiveTab('forYou')} className="bg-white text-black px-8 py-2.5 rounded-full font-normal">Discover Creators</button>
-          </div>
-        ) : (
-          filteredReels.slice(0, visibleCount).map((reel, index) => {
-            const inWindow = Math.abs(index - activeIndex) <= REEL_WINDOW;
-            return (
-              <div
-                key={reel.id}
-                className="reel-snap-item w-full h-full shrink-0 reel-cv"
-                style={{ scrollSnapAlign: 'start', scrollSnapStop: 'always' }}
-              >
-                {inWindow ? (
-                  <ReelItem reel={reel} isNext={index === activeIndex + 1} />
-                ) : (
-                  <div className="w-full h-full bg-black" />
-                )}
-              </div>
-            );
-          })
-        )}
+      {/* Left Stage: Video Viewport (Search removed on Home Reels page) */}
+      <div className="flex-1 min-w-0 h-full relative z-10">
+        <div 
+          id="global-reels-container"
+          ref={reelsContainerRef}
+          onScroll={handleScroll}
+          className="h-full w-full overflow-y-auto reels-scroll-viewport no-scrollbar bg-black md:bg-transparent overscroll-y-contain select-none"
+          style={{ 
+            scrollSnapType: 'y mandatory', 
+            WebkitOverflowScrolling: 'touch',
+            touchAction: 'pan-y'
+          }}
+        >
+          {filteredReels.length === 0 && activeTab === 'following' ? (
+            <div className="h-full w-full flex flex-col items-center justify-center bg-black md:bg-transparent text-white md:text-slate-800 dark:md:text-white p-6 text-center">
+              <UserPlus className="w-16 h-16 mb-4 opacity-50" />
+              <h2 className="text-xl font-normal mb-2">No following reels</h2>
+              <p className="opacity-65 mb-6">Follow some creators to see their content here!</p>
+              <button type="button" onClick={() => setActiveTab('forYou')} className="bg-[#0a84ff] text-white px-8 py-2.5 rounded-full font-normal cursor-pointer">Discover Creators</button>
+            </div>
+          ) : (
+            filteredReels.slice(0, visibleCount).map((reel, index) => {
+              const inWindow = Math.abs(index - activeIndex) <= REEL_WINDOW;
+              return (
+                <div
+                  key={reel.id}
+                  className="reel-snap-item w-full h-full shrink-0 reel-cv"
+                  style={{ scrollSnapAlign: 'start', scrollSnapStop: 'always' }}
+                >
+                  {inWindow ? (
+                    <ReelItem reel={reel} isNext={index === activeIndex + 1} />
+                  ) : (
+                    <div className="w-full h-full bg-black md:bg-transparent" />
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
       </div>
+
+      {/* Persistent Desktop Frameless Open-Canvas Right Comments Column */}
+      <AnimatePresence initial={false}>
+        {showDesktopDrawer && activeReel && (
+          <motion.aside
+            key="persistent-desktop-reel-comments"
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 478, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            style={{ willChange: 'width, opacity' }}
+            className="hidden md:flex shrink-0 h-full items-center justify-end overflow-hidden pr-[96px] lg:pr-[118px] z-20"
+          >
+            <motion.div
+              initial={{ x: 18 }}
+              animate={{ x: 0 }}
+              exit={{ x: 18 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              style={{ willChange: 'transform' }}
+              className="w-[336px] lg:w-[360px] h-full shrink-0 py-4"
+            >
+              <DesktopReelCommentsDrawer
+                reel={activeReel}
+                onClose={() => setIsDesktopReelCommentsOpen(false)}
+              />
+            </motion.div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

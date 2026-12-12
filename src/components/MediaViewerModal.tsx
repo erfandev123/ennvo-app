@@ -11,7 +11,6 @@ import {
   Maximize2 
 } from 'lucide-react';
 import { Media } from '../store';
-import { bridge } from '../native/bridge';
 import { formatMediaUrl } from '../utils';
 
 interface MediaViewerModalProps {
@@ -60,16 +59,6 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({ media, onClo
     setScale(1);
     setPosition({ x: 0, y: 0 });
   }, [currentIndex]);
-
-  // Picture-in-Picture integration for full-screen video
-  useEffect(() => {
-    if (isVideo) {
-      bridge.setPip(true, 9, 16);
-    }
-    return () => {
-      bridge.setPip(false, 0, 0);
-    };
-  }, [isVideo]);
 
   // Smooth Zoom In
   const handleZoomIn = () => {

@@ -1,3 +1,8 @@
+export interface LocationCoords {
+  lat: number;
+  lng: number;
+}
+
 export interface User {
   uid: string;
   name: string;
@@ -11,6 +16,10 @@ export interface User {
   gender?: 'male' | 'female' | 'other';
   dob?: string;
   location?: string;
+  locationCity?: string;
+  locationCountry?: string;
+  locationCoords?: LocationCoords | null;
+  locationUpdatedAt?: any;
   link?: string;
   isVerified?: boolean;
   isPrivate?: boolean;

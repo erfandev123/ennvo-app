@@ -175,22 +175,6 @@ export const downloadMediaFile = async (url: string, filename?: string) => {
   const isVideo = isMediaVideo(url);
   const defaultExt = isVideo ? 'mp4' : 'jpg';
   const finalFilename = filename || `ennvo_media_${Date.now()}.${defaultExt}`;
-  const mimeType = isVideo ? 'video/mp4' : 'image/jpeg';
-
-  // 1. If running inside Android WebView with native Java download bridge
-  try {
-    const win = window as any;
-    if (typeof win.Android?.downloadMedia === 'function') {
-      win.Android.downloadMedia(url, finalFilename, mimeType);
-      return;
-    }
-    if (typeof win.AndroidInterface?.downloadMedia === 'function') {
-      win.AndroidInterface.downloadMedia(url, finalFilename, mimeType);
-      return;
-    }
-  } catch (e) {
-    console.warn('Android download bridge error:', e);
-  }
 
   // Also cache media offline in background for instant offline access
   import('./services/offlineMediaService').then(m => {
@@ -202,7 +186,6 @@ export const downloadMediaFile = async (url: string, filename?: string) => {
   });
 
   try {
-    // If it's a data URL or blob URL, trigger instant direct download
     if (url.startsWith('data:') || url.startsWith('blob:')) {
       const a = document.createElement('a');
       a.href = url;
@@ -213,7 +196,6 @@ export const downloadMediaFile = async (url: string, filename?: string) => {
       return;
     }
 
-    // Try fetching as a blob to force browser download attribute
     const res = await fetch(url, { mode: 'cors' });
     if (res.ok) {
       const blob = await res.blob();
@@ -229,7 +211,6 @@ export const downloadMediaFile = async (url: string, filename?: string) => {
       throw new Error('Fetch not ok');
     }
   } catch (e) {
-    // Direct link fallback (handles CORS restricted domains)
     const a = document.createElement('a');
     a.href = url;
     a.download = finalFilename;
@@ -241,64 +222,26 @@ export const downloadMediaFile = async (url: string, filename?: string) => {
   }
 };
 
-/**
- * The public origin that serves the API (push, R2 presign) and the static
- * media pages. Inside the APK the page runs on https://localhost, so a
- * relative URL would never reach the deployment; there every request goes to
- * the production origin. The old AI Studio Cloud Run URL that used to be here
- * is gone, which is why uploads and presigning failed in the installed app.
- */
-export const PRODUCTION_ORIGIN = 'https://ennvo.vercel.app';
-
 export const getBackendHost = (): string => {
   if (typeof window !== 'undefined') {
-    // 1. A custom backend saved in the settings always wins.
     const saved = localStorage.getItem('ennvo_backend_url');
     if (saved && saved.startsWith('http')) {
       return saved.replace(/\/$/, '');
     }
-    // 2. In a normal browser (web app or the local dev server) the app is
-    //    served from the same origin as its API.
     const origin = window.location.origin;
-    let host = '';
-    let port = '';
-    try {
-      const parsed = new URL(origin);
-      host = parsed.hostname;
-      port = parsed.port;
-    } catch (e) {}
-    const isNativeShell =
-      !!(window as any).Android ||
-      !!(window as any).AndroidInterface ||
-      !origin ||
-      origin === 'null' ||
-      origin.includes('capacitor://') ||
-      origin.includes('file://') ||
-      // The APK serves the page from https://localhost with no port. The dev
-      // server uses localhost:3000 and must keep talking to itself.
-      ((host === 'localhost' || host === '127.0.0.1') && !port);
-    if (!isNativeShell && origin.startsWith('http')) {
+    if (origin && origin.startsWith('http')) {
       return origin.replace(/\/$/, '');
     }
   }
-  // 3. Android APK / WebView: the real deployment.
-  return PRODUCTION_ORIGIN;
+  return '';
 };
 
 export const getApiEndpoint = (path: string): string => {
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   if (typeof window !== 'undefined') {
-    const origin = window.location.origin;
-    const isNativeApp =
-      window.location.protocol.includes('capacitor') ||
-      window.location.protocol.includes('file') ||
-      !!(window as any).Android ||
-      !!(window as any).AndroidInterface ||
-      !origin ||
-      origin === 'null' ||
-      (origin.includes('localhost') && !origin.includes('3000'));
-    if (isNativeApp) {
-      return `${getBackendHost()}${cleanPath}`;
+    const saved = localStorage.getItem('ennvo_backend_url');
+    if (saved && saved.startsWith('http')) {
+      return `${saved.replace(/\/$/, '')}${cleanPath}`;
     }
   }
   return cleanPath;

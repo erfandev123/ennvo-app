@@ -1,8 +1,6 @@
 /**
- * Device & Browser Notification Service
- * Supports Web Notification API + Android WebView Bridges
+ * Web Browser & Service Worker Notification Service
  */
-
 import { playNotificationSound, playIncomingRingtone } from './soundService';
 import { formatMediaUrl } from '../utils';
 import { useAppStore } from '../store';
@@ -21,7 +19,6 @@ class DeviceNotificationService {
   private hasPrompted = false;
 
   constructor() {
-    // Auto-request permission on first user gesture anywhere in the browser
     if (typeof window !== 'undefined') {
       const handleFirstInteraction = () => {
         if ('Notification' in window && (Notification.permission as string) === 'default') {
@@ -38,16 +35,7 @@ class DeviceNotificationService {
   }
 
   public async requestPermission(): Promise<boolean> {
-    if (typeof window === 'undefined') return false;
-
-    // Check if Android Native bridge handles notifications
-    if (typeof (window as any).Android?.requestNotificationPermission === 'function') {
-      try {
-        (window as any).Android.requestNotificationPermission();
-      } catch (e) {}
-    }
-
-    if (!('Notification' in window)) return false;
+    if (typeof window === 'undefined' || !('Notification' in window)) return false;
 
     if ((Notification.permission as string) === 'granted') return true;
 
@@ -70,91 +58,29 @@ class DeviceNotificationService {
     const title = options.title || 'Ennvo';
     const body = options.body || '';
     const hasAvatar = !!options.icon && options.icon !== '/icon-192.png?v=5';
-    // The photo has to be an absolute url: a stored "/uploads/..." path can not
-    // be loaded by the native notification, so the notification would fall back
-    // to the app icon.
     const icon = hasAvatar ? formatMediaUrl(options.icon) : (options.icon || '/icon-192.png?v=5');
     const tag = options.tag || `ennvo-${Date.now()}`;
     const type = options.type || 'activity';
-
     const isCall = tag.startsWith('call-') || type === ('call' as any);
 
-    // Play sound on notification / call
     try {
       if (isCall) {
         playIncomingRingtone();
       } else {
         playNotificationSound();
       }
-    } catch (e) {}
-
-    // 1. Native Android bridge. Use the dedicated methods so the notification
-    //    carries the actor's real photo, the chat id or the exact in-app URL.
-    try {
-      const win = window as any;
-      const A = win.Android || win.AndroidInterface;
-      if (A) {
-        if (type === 'activity' || type === 'like' || type === 'comment' || type === 'follow') {
-          if (typeof A.showActivityNotification === 'function') {
-            A.showActivityNotification(title, body, hasAvatar ? icon : '', options.data?.url || '');
-            return;
-          }
-        } else if (type === 'message') {
-          if (typeof A.showMessageNotification === 'function') {
-            A.showMessageNotification(title, body, hasAvatar ? icon : '', options.data?.convId || '');
-            return;
-          }
-        }
-      }
-
-      if (typeof win.AndroidInterface?.showNotification === 'function') {
-        win.AndroidInterface.showNotification(title, body, icon, type);
-        return;
-      }
-      if (typeof win.AndroidInterface?.sendNotification === 'function') {
-        win.AndroidInterface.sendNotification(title, body);
-        return;
-      }
-      if (typeof win.Android?.showNotification === 'function') {
-        win.Android.showNotification(title, body, type);
-        return;
-      }
-      if (typeof win.AndroidNotification?.push === 'function') {
-        win.AndroidNotification.push(title, body);
-        return;
-      }
-      if (typeof win.NativeApp?.showNotification === 'function') {
-        win.NativeApp.showNotification(title, body);
-        return;
-      }
-      if (typeof win.JSBridge?.postMessage === 'function') {
-        win.JSBridge.postMessage(JSON.stringify({ type: 'notification', title, body, notificationType: type }));
-        return;
-      }
-      if (typeof win.AndroidBridge?.postMessage === 'function') {
-        win.AndroidBridge.postMessage(
-          JSON.stringify({ type: 'notification', title, body, notificationType: type })
-        );
-        return;
-      }
-      if (typeof win.webkit?.messageHandlers?.notification?.postMessage === 'function') {
-        win.webkit.messageHandlers.notification.postMessage({ title, body, type });
-        return;
-      }
-    } catch (e) {
-      console.warn('Android bridge notification dispatch warning:', e);
+    } catch {
+      // ignore audio autoplay restrictions
     }
 
-    // Trigger device vibration if available
     try {
-      if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-        if (type === 'activity' || type === 'message') {
-          navigator.vibrate([120, 80, 120]);
-        }
+      if ('vibrate' in navigator && (type === 'activity' || type === 'message')) {
+        navigator.vibrate([120, 80, 120]);
       }
-    } catch (e) {}
+    } catch {
+      // ignore
+    }
 
-    // 2. Standard Web Notification API
     if ('Notification' in window && (Notification.permission as string) === 'granted') {
       try {
         const notifOptions: any = {
@@ -174,8 +100,6 @@ class DeviceNotificationService {
           try {
             window.focus();
             notif.close();
-            // Open inside the app (no page reload): a chat notification goes
-            // straight to the chat, an activity notification to its target.
             const store = useAppStore.getState();
             if (options.data?.convId) {
               store.pushPage('messages');
@@ -187,13 +111,13 @@ class DeviceNotificationService {
               if (typeof open === 'function') open(options.data.url);
               else window.location.href = options.data.url;
             }
-          } catch (e) {}
+          } catch {
+            // ignore
+          }
         };
-      } catch (e) {
-        // Fallback for Service Worker push if standalone new Notification() throws
+      } catch {
         if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
           navigator.serviceWorker.ready.then((reg) => {
-            const isCall = tag.startsWith('call-') || type === ('call' as any);
             const swOptions: any = {
               body,
               icon,
@@ -208,7 +132,6 @@ class DeviceNotificationService {
         }
       }
     } else if ('Notification' in window && (Notification.permission as string) === 'default') {
-      // Prompt user politely for future notifications
       this.requestPermission();
     }
   }

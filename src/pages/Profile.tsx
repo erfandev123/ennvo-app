@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { doc, onSnapshot, query, collection, where, orderBy, getDocs, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Settings, Grid, Bookmark, UserSquare, Link as LinkIcon, Heart, MessageCircle, PlaySquare, Play, ArrowLeft, Globe, MoreHorizontal, Send, CheckCircle2, UserPlus, UserCheck, UserMinus, X, Lock, Eye, Loader2, Music, Image as ImageIcon, Sparkles, Camera, ChevronDown, Plus, Pencil } from 'lucide-react';
+import { Settings, Grid, Bookmark, UserSquare, Link as LinkIcon, Heart, MessageCircle, PlaySquare, Play, ArrowLeft, Globe, MoreHorizontal, Send, CheckCircle2, UserPlus, UserCheck, UserMinus, X, Lock, Eye, Loader2, Music, Image as ImageIcon, Sparkles, Camera, ChevronDown, ChevronLeft, ChevronRight, Plus, Pencil } from 'lucide-react';
 import { useAppStore } from '../store';
 import { PostItem } from '../components/PostItem';
 import { VerifiedBadge } from '../components/VerifiedBadge';
@@ -20,6 +20,7 @@ import { MediaCropModal } from '../components/MediaCropModal';
 import { shareContent } from '../services/shareService';
 import { useShallow } from 'zustand/react/shallow';
 import { formatMediaUrl } from '../utils';
+import { buildStoryReplyPayload, createFloatingEmojiSpec, FloatingEmojiSpec, stepHighlightIndex } from '../utils/pcUiUtils';
 
 const isVideoMedia = (url?: string | null): boolean => {
   if (!url) return false;
@@ -92,14 +93,14 @@ const UserRowWithFollow = React.memo(({ user, currentUser, onSelectUser }: { use
           <button 
             onClick={handleFollowToggle}
             disabled={loading}
-            className={`font-semibold text-[12px] px-3.5 py-1.5 rounded-full transition-all  border-0 ${
+            className={`font-medium text-[12px] px-3.5 py-1.5 rounded-full transition-all border-0 whitespace-nowrap shrink-0 ${
               isFriend 
                 ? 'bg-neutral-100 text-neutral-800 hover:bg-neutral-200 shadow-none' 
                 : isFollowing 
                 ? 'bg-neutral-100 text-neutral-800 hover:bg-neutral-200 shadow-none' 
                 : isFollowedBy
-                ? 'bg-gradient-to-r from-[#ff3b5c] to-[#ff5376] hover:brightness-105 text-white shadow-sm'
-                : 'bg-gradient-to-r from-[#ff3b5c] to-[#ff5376] hover:brightness-105 text-white shadow-sm'
+                ? 'bg-[#0a84ff] hover:bg-[#007aff] text-white shadow-sm'
+                : 'bg-[#0a84ff] hover:bg-[#007aff] text-white shadow-sm'
             }`}
           >
             {isFriend ? 'Friends' : isFollowing ? 'Following' : isFollowedBy ? 'Follow Back' : 'Follow'}
@@ -406,15 +407,61 @@ export default function Profile() {
   const [viewingHighlightUrl, setViewingHighlightUrl] = useState<string | null>(null);
   const [highlightReplyText, setHighlightReplyText] = useState('');
   const [sendingHighlightReply, setSendingHighlightReply] = useState(false);
+  const [highlightFloatingEmojis, setHighlightFloatingEmojis] = useState<FloatingEmojiSpec[]>([]);
+  const highlightEmojiSeedRef = useRef(0);
+
+  const profileHighlightsList = useMemo(() => {
+    const raw = (userData?.highlights || user?.highlights || []) as string[];
+    return Array.isArray(raw) ? raw : [];
+  }, [userData?.highlights, user?.highlights]);
+
+  const activeHighlightIndex = viewingHighlightUrl
+    ? Math.max(0, profileHighlightsList.indexOf(viewingHighlightUrl))
+    : 0;
+
+  const stepViewingHighlight = (delta: number) => {
+    if (!profileHighlightsList.length || !viewingHighlightUrl) return;
+    const nextIdx = stepHighlightIndex(activeHighlightIndex, delta, profileHighlightsList.length);
+    setViewingHighlightUrl(profileHighlightsList[nextIdx]);
+  };
+
+  const spawnHighlightEmoji = (emoji: string) => {
+    const newSpecs: FloatingEmojiSpec[] = [];
+    for (let i = 0; i < 3; i++) {
+      highlightEmojiSeedRef.current += 1;
+      newSpecs.push(createFloatingEmojiSpec(emoji, highlightEmojiSeedRef.current));
+    }
+    setHighlightFloatingEmojis((prev) => [...prev.slice(-15), ...newSpecs]);
+    const maxDur = Math.max(...newSpecs.map((s) => s.durationMs));
+    setTimeout(() => {
+      const ids = new Set(newSpecs.map((s) => s.id));
+      setHighlightFloatingEmojis((prev) => prev.filter((item) => !ids.has(item.id)));
+    }, maxDur + 120);
+  };
 
   useEffect(() => {
     if (viewingHighlightUrl) {
       setIsBottomNavHidden(true);
-      return () => setIsBottomNavHidden(false);
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          setViewingHighlightUrl(null);
+        } else if (e.key === 'ArrowRight' && profileHighlightsList.length > 1) {
+          const idx = Math.max(0, profileHighlightsList.indexOf(viewingHighlightUrl));
+          setViewingHighlightUrl(profileHighlightsList[stepHighlightIndex(idx, 1, profileHighlightsList.length)]);
+        } else if (e.key === 'ArrowLeft' && profileHighlightsList.length > 1) {
+          const idx = Math.max(0, profileHighlightsList.indexOf(viewingHighlightUrl));
+          setViewingHighlightUrl(profileHighlightsList[stepHighlightIndex(idx, -1, profileHighlightsList.length)]);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => {
+        setIsBottomNavHidden(false);
+        window.removeEventListener('keydown', onKeyDown);
+      };
     } else {
       setIsBottomNavHidden(false);
     }
-  }, [viewingHighlightUrl, setIsBottomNavHidden]);
+  }, [viewingHighlightUrl, profileHighlightsList, setIsBottomNavHidden]);
 
   const handleSendHighlightReply = async () => {
     if (!currentUser || !viewingHighlightUrl || !user?.uid || sendingHighlightReply || !highlightReplyText.trim()) return;
@@ -427,7 +474,23 @@ export default function Profile() {
           [user.uid]: { name: user.name || 'User', avatar: user.avatar || '' }
         }
       );
-      await sendMessage(convId, currentUser.uid, 'image', highlightReplyText.trim(), viewingHighlightUrl);
+      const highlightAttachment = buildStoryReplyPayload({
+        id: `highlight_${Date.now()}`,
+        mediaUrl: viewingHighlightUrl,
+        authorId: user.uid,
+        authorName: profileName,
+        authorAvatar: profileAvatar,
+        text: 'Highlight',
+      });
+      await sendMessage(
+        convId,
+        currentUser.uid,
+        'text',
+        highlightReplyText.trim(),
+        undefined,
+        undefined,
+        highlightAttachment
+      );
       setActiveChat(convId);
       setViewingHighlightUrl(null);
       setHighlightReplyText('');
@@ -1097,11 +1160,11 @@ export default function Profile() {
 
                   {/* Right Side: Name, Username, and Stats Counters (Shifted to the right with elegant spacing) */}
                   <div className="flex-1 min-w-0 flex flex-col justify-center pl-2 sm:pl-2.5">
-                    <h1 className="text-[23px] sm:text-[26px] font-black text-neutral-950 tracking-tight flex items-center space-x-1.5 truncate leading-tight">
+                    <h1 className="text-[23px] sm:text-[26px] font-medium text-neutral-950 tracking-tight flex items-center space-x-1.5 truncate leading-tight">
                       <span className="truncate">{displayName}</span>
                       {user?.isVerified && <VerifiedBadge />}
                     </h1>
-                    <p className="text-neutral-500 font-medium text-[13px] sm:text-[13.5px] mt-0.5 truncate">
+                    <p className="text-neutral-500 font-normal text-[13px] sm:text-[13.5px] mt-0.5 truncate">
                       @{userData?.username || profileHandle.replace('@', '')}
                     </p>
 
@@ -1111,27 +1174,27 @@ export default function Profile() {
                         className="flex flex-col cursor-pointer transition-transform"
                         onClick={() => setShowFollowersList('following')}
                       >
-                        <span className="text-[17px] sm:text-[18px] font-black text-neutral-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-neutral-900 leading-none">
                           {formatCount(userData?.followingCount ?? user?.followingCount ?? 0)}
                         </span>
-                        <span className="text-neutral-500 text-[11px] font-medium mt-1">Following</span>
+                        <span className="text-neutral-500 text-[11px] font-normal mt-1">Following</span>
                       </div>
 
                       <div 
                         className="flex flex-col cursor-pointer transition-transform"
                         onClick={() => setShowFollowersList('followers')}
                       >
-                        <span className="text-[17px] sm:text-[18px] font-black text-neutral-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-neutral-900 leading-none">
                           {formatCount(userData?.followersCount ?? user?.followersCount ?? 0)}
                         </span>
-                        <span className="text-neutral-500 text-[11px] font-medium mt-1">Followers</span>
+                        <span className="text-neutral-500 text-[11px] font-normal mt-1">Followers</span>
                       </div>
 
                       <div className="flex flex-col">
-                        <span className="text-[17px] sm:text-[18px] font-black text-neutral-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-neutral-900 leading-none">
                           {formatCount(userData?.totalLikes ?? (totalLikes || profilePosts.reduce((sum, p) => sum + (p.likesCount || 0), 0)))}
                         </span>
-                        <span className="text-neutral-500 text-[11px] font-medium mt-1">Likes</span>
+                        <span className="text-neutral-500 text-[11px] font-normal mt-1">Likes</span>
                       </div>
                     </div>
                   </div>
@@ -1141,11 +1204,11 @@ export default function Profile() {
                 <div className="flex items-start justify-between">
                   {/* Left Side: Name, Username, Stats */}
                   <div className="flex-1 pr-3 pt-1 min-w-0">
-                    <h1 className="text-[22px] sm:text-[25px] font-extrabold text-neutral-900 tracking-tight flex items-center space-x-1.5 truncate leading-tight">
+                    <h1 className="text-[22px] sm:text-[25px] font-medium text-neutral-900 tracking-tight flex items-center space-x-1.5 truncate leading-tight">
                       <span className="truncate">{displayName}</span>
                       {user?.isVerified && <VerifiedBadge />}
                     </h1>
-                    <p className="text-neutral-500 font-medium text-[13.5px] sm:text-[14px] mt-0.5 truncate">
+                    <p className="text-neutral-500 font-normal text-[13.5px] sm:text-[14px] mt-0.5 truncate">
                       @{userData?.username || profileHandle.replace('@', '')}
                     </p>
 
@@ -1154,27 +1217,27 @@ export default function Profile() {
                         className="flex flex-col cursor-pointer transition-transform"
                         onClick={() => setShowFollowersList('following')}
                       >
-                        <span className="text-[17px] sm:text-[18px] font-black text-gray-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-gray-900 leading-none">
                           {formatCount(userData?.followingCount ?? user?.followingCount ?? 0)}
                         </span>
-                        <span className="text-gray-500 text-[11px] font-medium mt-1">Following</span>
+                        <span className="text-gray-500 text-[11px] font-normal mt-1">Following</span>
                       </div>
 
                       <div 
                         className="flex flex-col cursor-pointer transition-transform"
                         onClick={() => setShowFollowersList('followers')}
                       >
-                        <span className="text-[17px] sm:text-[18px] font-black text-gray-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-gray-900 leading-none">
                           {formatCount(userData?.followersCount ?? user?.followersCount ?? 0)}
                         </span>
-                        <span className="text-gray-500 text-[11px] font-medium mt-1">Followers</span>
+                        <span className="text-gray-500 text-[11px] font-normal mt-1">Followers</span>
                       </div>
 
                       <div className="flex flex-col">
-                        <span className="text-[17px] sm:text-[18px] font-black text-gray-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-gray-900 leading-none">
                           {formatCount(userData?.totalLikes ?? (totalLikes || profilePosts.reduce((sum, p) => sum + (p.likesCount || 0), 0)))}
                         </span>
-                        <span className="text-gray-500 text-[11px] font-medium mt-1">Likes</span>
+                        <span className="text-gray-500 text-[11px] font-normal mt-1">Likes</span>
                       </div>
                     </div>
                   </div>
@@ -1274,14 +1337,14 @@ export default function Profile() {
                       <>
                         <button 
                           onClick={handleMessage}
-                          className="flex-1 bg-gradient-to-r from-[#ff3b5c] to-[#ff5376] hover:brightness-105 text-white font-semibold text-[13.5px] py-2.5 px-4 rounded-full shadow-sm flex items-center justify-center space-x-1.5 transition-all"
+                          className="flex-1 bg-[#0a84ff] hover:bg-[#007aff] text-white font-medium text-[13.5px] py-2.5 px-4 rounded-full shadow-sm flex items-center justify-center space-x-1.5 transition-all whitespace-nowrap shrink-0"
                         >
                           <MessageCircle className="w-4 h-4 text-white" />
                           <span>Message</span>
                         </button>
                         <button 
                           onClick={() => setShowFriendOptionsModal(true)}
-                          className="flex-1 bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-semibold text-[13.5px] py-2.5 px-4 rounded-full transition-all border-0 shadow-none flex items-center justify-center space-x-1.5"
+                          className="flex-1 bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-medium text-[13.5px] py-2.5 px-4 rounded-full transition-all border-0 shadow-none flex items-center justify-center space-x-1.5 whitespace-nowrap shrink-0"
                         >
                           <span>Friends</span>
                           <ChevronDown className="w-3.5 h-3.5 text-neutral-500" />
@@ -1293,17 +1356,17 @@ export default function Profile() {
                         <button 
                           onClick={handleFollow}
                           disabled={loading}
-                          className={`flex-1 font-semibold text-[13.5px] px-4 py-2.5 rounded-full flex items-center justify-center disabled:opacity-50 transition-all  ${
+                          className={`flex-1 font-medium text-[13.5px] px-4 py-2.5 rounded-full flex items-center justify-center disabled:opacity-50 transition-all whitespace-nowrap shrink-0 ${
                             friendship.following 
                               ? 'bg-neutral-100 text-neutral-800 hover:bg-neutral-200 border-0 shadow-none' 
-                              : 'bg-gradient-to-r from-[#ff3b5c] to-[#ff5376] hover:brightness-105 text-white shadow-sm'
+                              : 'bg-[#0a84ff] hover:bg-[#007aff] text-white shadow-sm'
                           }`}
                         >
                           {friendship.following ? 'Following' : friendship.followedBy ? 'Follow Back' : 'Follow'}
                         </button>
                         <button 
                           onClick={handleMessage}
-                          className="flex-1 bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-semibold text-[13.5px] px-4 py-2.5 rounded-full transition-all border-0 shadow-none flex items-center justify-center"
+                          className="flex-1 bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-medium text-[13.5px] px-4 py-2.5 rounded-full transition-all border-0 shadow-none flex items-center justify-center whitespace-nowrap shrink-0"
                         >
                           <span>Message</span>
                         </button>
@@ -1522,11 +1585,11 @@ export default function Profile() {
 
                   {/* Name & Handle */}
                   <div className="pb-1 pl-2">
-                    <h1 className="text-3xl font-black text-neutral-950 tracking-tight flex items-center space-x-2">
+                    <h1 className="text-3xl font-medium text-neutral-950 tracking-tight flex items-center space-x-2">
                       <span>{displayName}</span>
                       {user?.isVerified && <VerifiedBadge />}
                     </h1>
-                    <p className="text-neutral-500 font-medium text-sm mt-0.5">
+                    <p className="text-neutral-500 font-normal text-sm mt-0.5">
                       @{userData?.username || profileHandle.replace('@', '')}
                     </p>
                   </div>
@@ -1538,14 +1601,14 @@ export default function Profile() {
                     <>
                       <button 
                         onClick={() => pushPage('edit-profile')}
-                        className="px-5 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-semibold text-sm transition-all border-0 shadow-none flex items-center space-x-1.5"
+                        className="px-5 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-medium text-sm transition-all border-0 shadow-none flex items-center space-x-1.5 whitespace-nowrap shrink-0"
                       >
                         <Pencil className="w-3.5 h-3.5 text-neutral-600" />
                         <span>Edit profile</span>
                       </button>
                       <button 
                         onClick={handleShare}
-                        className="px-5 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-semibold text-sm transition-all border-0 shadow-none flex items-center justify-center"
+                        className="px-5 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-medium text-sm transition-all border-0 shadow-none flex items-center justify-center whitespace-nowrap shrink-0"
                       >
                         <span>Share profile</span>
                       </button>
@@ -1563,14 +1626,14 @@ export default function Profile() {
                         <>
                           <button 
                             onClick={handleMessage}
-                            className="px-6 py-2.5 rounded-full bg-gradient-to-r from-[#ff3b5c] to-[#ff5376] hover:brightness-105 text-white font-semibold text-sm shadow-sm flex items-center space-x-1.5 transition-all"
+                            className="px-6 py-2.5 rounded-full bg-[#0a84ff] hover:bg-[#007aff] text-white font-medium text-sm shadow-sm flex items-center space-x-1.5 transition-all whitespace-nowrap shrink-0"
                           >
                             <MessageCircle className="w-4 h-4 text-white" />
                             <span>Message</span>
                           </button>
                           <button 
                             onClick={() => setShowFriendOptionsModal(true)}
-                            className="px-6 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-semibold text-sm transition-all border-0 shadow-none flex items-center space-x-1.5"
+                            className="px-6 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-medium text-sm transition-all border-0 shadow-none flex items-center space-x-1.5 whitespace-nowrap shrink-0"
                           >
                             <span>Friends</span>
                             <ChevronDown className="w-3.5 h-3.5 text-neutral-500" />
@@ -1581,17 +1644,17 @@ export default function Profile() {
                           <button 
                             onClick={handleFollow}
                             disabled={loading}
-                            className={`px-6 py-2.5 rounded-full font-semibold text-sm transition-all  ${
+                            className={`px-6 py-2.5 rounded-full font-medium text-sm transition-all whitespace-nowrap shrink-0 ${
                               friendship.following 
                                 ? 'bg-neutral-100 text-neutral-800 hover:bg-neutral-200 border-0 shadow-none' 
-                                : 'bg-gradient-to-r from-[#ff3b5c] to-[#ff5376] hover:brightness-105 text-white shadow-sm'
+                                : 'bg-[#0a84ff] hover:bg-[#007aff] text-white shadow-sm'
                             }`}
                           >
                             {friendship.following ? 'Following' : friendship.followedBy ? 'Follow Back' : 'Follow'}
                           </button>
                           <button 
                             onClick={handleMessage}
-                            className="px-6 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-semibold text-sm transition-all border-0 shadow-none"
+                            className="px-6 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-medium text-sm transition-all border-0 shadow-none whitespace-nowrap shrink-0"
                           >
                             Message
                           </button>
@@ -1608,27 +1671,27 @@ export default function Profile() {
                   className="flex items-center space-x-2 cursor-pointer transition-transform"
                   onClick={() => setShowFollowersList('following')}
                 >
-                  <span className="text-base font-bold text-gray-900">
+                  <span className="text-base font-medium text-gray-900">
                     {formatCount(userData?.followingCount ?? user?.followingCount ?? 0)}
                   </span>
-                  <span className="text-gray-500 text-xs font-medium">Following</span>
+                  <span className="text-gray-500 text-xs font-normal">Following</span>
                 </div>
                 <div className="w-px h-4 bg-purple-200/80" />
                 <div 
                   className="flex items-center space-x-2 cursor-pointer transition-transform"
                   onClick={() => setShowFollowersList('followers')}
                 >
-                  <span className="text-base font-bold text-gray-900">
+                  <span className="text-base font-medium text-gray-900">
                     {formatCount(userData?.followersCount ?? user?.followersCount ?? 0)}
                   </span>
-                  <span className="text-gray-500 text-xs font-medium">Followers</span>
+                  <span className="text-gray-500 text-xs font-normal">Followers</span>
                 </div>
                 <div className="w-px h-4 bg-purple-200/80" />
                 <div className="flex items-center space-x-2">
-                  <span className="text-base font-bold text-gray-900">
+                  <span className="text-base font-medium text-gray-900">
                     {formatCount(userData?.totalLikes ?? (totalLikes || profilePosts.reduce((sum, p) => sum + (p.likesCount || 0), 0)))}
                   </span>
-                  <span className="text-gray-500 text-xs font-medium">Likes</span>
+                  <span className="text-gray-500 text-xs font-normal">Likes</span>
                 </div>
               </div>
 
@@ -2108,9 +2171,9 @@ export default function Profile() {
                                   }
                                 }}
                                 title="Remove from favorites"
-                                className="p-2 text-rose-500 hover:bg-rose-50 rounded-xl transition-colors"
+                                className="p-2 text-[#0a84ff] hover:bg-sky-50 rounded-xl transition-colors"
                               >
-                                <Heart className="w-4 h-4 fill-rose-500" />
+                                <Heart className="w-4 h-4 fill-[#0a84ff] text-[#0a84ff]" />
                               </button>
                             )}
                           </div>
@@ -2329,60 +2392,173 @@ export default function Profile() {
         {/* Full-View Highlight Lightbox Modal */}
         {viewingHighlightUrl && (
           <div 
-            className="fixed inset-0 z-[300] bg-black/90 backdrop-blur-md flex flex-col justify-between items-center p-4 animate-in fade-in duration-200"
+            className="fixed inset-0 z-[300] bg-black/85 backdrop-blur-xl flex items-center justify-center p-0 sm:p-6 animate-in fade-in duration-200 select-none"
             onClick={() => setViewingHighlightUrl(null)}
           >
-            {/* Top Bar */}
-            <div className="w-full max-w-md flex items-center justify-between pt-12 sm:pt-4 px-2 z-10" onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-center space-x-3">
-                <img 
-                  src={user?.avatar || profileAvatar} 
-                  className="w-10 h-10 rounded-full object-cover border-2 border-white/80 shadow-md" 
-                  alt={profileName} 
-                  referrerPolicy="no-referrer"
-                />
-                <div className="text-white drop-shadow-md">
-                  <p className="font-semibold text-sm leading-tight">{profileName}</p>
-                  <p className="text-[11px] text-white/70 font-normal">Highlight Photo</p>
+            {/* PC Floating Close Button */}
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setViewingHighlightUrl(null); }}
+              className="hidden sm:flex fixed top-6 right-6 z-[310] w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 backdrop-blur-xl items-center justify-center transition-colors cursor-pointer"
+              aria-label="Close highlight"
+              title="Close (Esc)"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full h-full sm:w-auto flex items-center justify-center sm:gap-5 relative"
+            >
+              {/* PC Previous Highlight Chevron */}
+              {profileHighlightsList.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => stepViewingHighlight(-1)}
+                  className="hidden sm:flex w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 backdrop-blur-xl items-center justify-center transition-colors cursor-pointer shrink-0"
+                  aria-label="Previous highlight"
+                  title="Previous (←)"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+              )}
+
+              <div 
+                className="w-full h-full sm:w-[430px] sm:h-[min(calc(100vh-48px),780px)] sm:rounded-[32px] overflow-hidden relative flex flex-col justify-between bg-neutral-950 sm:border sm:border-white/15 sm:shadow-[0_24px_72px_rgba(0,0,0,0.6)]"
+              >
+                {/* Top Segmented Progress Indicator */}
+                {profileHighlightsList.length > 1 && (
+                  <div className="absolute top-3 left-3 right-3 flex space-x-1.5 z-20">
+                    {profileHighlightsList.map((hlUrl, idx) => (
+                      <button
+                        key={`${hlUrl}_${idx}`}
+                        type="button"
+                        onClick={() => setViewingHighlightUrl(hlUrl)}
+                        aria-label={`Highlight ${idx + 1}`}
+                        className="h-[3px] flex-1 rounded-full overflow-hidden bg-white/25 cursor-pointer"
+                      >
+                        <div className={`h-full rounded-full transition-all ${idx <= activeHighlightIndex ? 'bg-white w-full' : 'w-0'}`} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Top Bar */}
+                <div className="w-full flex items-center justify-between pt-12 sm:pt-7 px-4 pb-3 z-10 bg-gradient-to-b from-black/70 to-transparent">
+                  <div className="flex items-center space-x-3">
+                    <img 
+                      src={user?.avatar || profileAvatar} 
+                      className="w-9 h-9 rounded-full object-cover border border-white/70 shadow-md" 
+                      alt={profileName} 
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="text-white drop-shadow-md">
+                      <p className="font-medium text-sm leading-tight">{profileName}</p>
+                      <p className="text-[11px] text-white/75 font-normal">
+                        {customHighlightTitles[activeHighlightIndex] || 'Highlight'}
+                        {profileHighlightsList.length > 1 ? ` · ${activeHighlightIndex + 1}/${profileHighlightsList.length}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <button 
+                    type="button"
+                    onClick={() => setViewingHighlightUrl(null)}
+                    className="p-2 bg-white/15 hover:bg-white/25 text-white rounded-full backdrop-blur-md transition-colors cursor-pointer"
+                    aria-label="Close highlight"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Floating Emoji Bursts */}
+                {highlightFloatingEmojis.length > 0 && (
+                  <div className="absolute inset-0 z-30 pointer-events-none overflow-hidden">
+                    {highlightFloatingEmojis.map((item) => (
+                      <span
+                        key={item.id}
+                        className="story-emoji-float absolute bottom-28 text-4xl select-none"
+                        style={{
+                          left: `${item.xPercent}%`,
+                          ['--drift-x' as any]: `${item.driftX}px`,
+                          ['--float-duration' as any]: `${item.durationMs}ms`,
+                          ['--emoji-scale' as any]: item.scale,
+                        }}
+                      >
+                        {item.emoji}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Main Highlight Media */}
+                <div className="flex-1 flex items-center justify-center w-full px-3 py-2 relative overflow-hidden">
+                  {isVideoMedia(viewingHighlightUrl) ? (
+                    <video
+                      src={viewingHighlightUrl}
+                      autoPlay
+                      loop
+                      playsInline
+                      controls={false}
+                      className="max-h-full w-auto max-w-full rounded-2xl object-contain"
+                    />
+                  ) : (
+                    <img 
+                      src={viewingHighlightUrl} 
+                      alt="Highlight Full View" 
+                      className="max-h-full w-auto max-w-full rounded-2xl object-contain"
+                      referrerPolicy="no-referrer"
+                    />
+                  )}
+                </div>
+
+                {/* Bottom Quick Emojis & Reply Bar */}
+                <div className="w-full px-4 pb-6 pt-3 z-10 bg-gradient-to-t from-black/80 to-transparent space-y-2.5">
+                  <div className="flex items-center justify-around px-1">
+                    {['❤️', '🔥', '👏', '✨', '😍'].map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => spawnHighlightEmoji(emoji)}
+                        className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 hover:scale-110 active:scale-95 backdrop-blur-md border border-white/15 flex items-center justify-center text-lg transition-transform cursor-pointer"
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="bg-white/12 backdrop-blur-xl border border-white/20 rounded-full p-1.5 flex items-center space-x-2">
+                    <input 
+                      type="text" 
+                      placeholder={`Reply to ${profileName}...`}
+                      value={highlightReplyText}
+                      onChange={(e) => setHighlightReplyText(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleSendHighlightReply()}
+                      className="flex-1 bg-transparent px-4 py-2 text-sm font-normal text-white placeholder-white/55 focus:outline-none"
+                    />
+                    <button 
+                      type="button"
+                      onClick={handleSendHighlightReply}
+                      disabled={!highlightReplyText.trim() || sendingHighlightReply}
+                      className="bg-[#0a84ff] hover:bg-[#007aff] disabled:opacity-40 text-white p-2.5 rounded-full transition-colors shrink-0 flex items-center justify-center cursor-pointer"
+                      aria-label="Send highlight reply"
+                    >
+                      {sendingHighlightReply ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
               </div>
-              <button 
-                onClick={() => setViewingHighlightUrl(null)}
-                className="p-2 bg-white/10 hover:bg-white/20 text-white rounded-full backdrop-blur-md transition-all"
-              >
-                <X className="w-6 h-6" />
-              </button>
-            </div>
 
-            {/* Main Highlight Image */}
-            <div className="flex-1 flex items-center justify-center w-full max-w-md my-4 relative" onClick={(e) => e.stopPropagation()}>
-              <img 
-                src={viewingHighlightUrl} 
-                alt="Highlight Full View" 
-                className="max-h-[72vh] w-auto max-w-full rounded-2xl object-contain shadow-2xl border border-white/10"
-                referrerPolicy="no-referrer"
-              />
-            </div>
-
-            {/* Bottom Reply Bar */}
-            <div className="w-full max-w-md pb-4 px-2 z-10" onClick={(e) => e.stopPropagation()}>
-              <div className="bg-white/10 backdrop-blur-xl border border-white/20 rounded-full p-1.5 flex items-center space-x-2 shadow-2xl">
-                <input 
-                  type="text" 
-                  placeholder={`Send message to ${profileName}...`}
-                  value={highlightReplyText}
-                  onChange={(e) => setHighlightReplyText(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleSendHighlightReply()}
-                  className="flex-1 bg-transparent px-4 py-2 text-sm text-white placeholder-white/50 focus:outline-none"
-                />
-                <button 
-                  onClick={handleSendHighlightReply}
-                  disabled={!highlightReplyText.trim() || sendingHighlightReply}
-                  className="bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white p-2.5 rounded-full transition-all shrink-0 flex items-center justify-center"
+              {/* PC Next Highlight Chevron */}
+              {profileHighlightsList.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => stepViewingHighlight(1)}
+                  className="hidden sm:flex w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 backdrop-blur-xl items-center justify-center transition-colors cursor-pointer shrink-0"
+                  aria-label="Next highlight"
+                  title="Next (→)"
                 >
-                  {sendingHighlightReply ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  <ChevronRight className="w-5 h-5" />
                 </button>
-              </div>
+              )}
             </div>
           </div>
         )}
@@ -2540,8 +2716,8 @@ export default function Profile() {
           <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/40 animate-in fade-in duration-150">
             <div className="bg-white rounded-3xl p-5 max-w-xs w-full shadow-lg border border-neutral-100 space-y-4 animate-in zoom-in-95 duration-150">
               <div className="text-center">
-                <h3 className="text-base font-bold text-neutral-900 tracking-tight">Edit Highlight Name</h3>
-                <p className="text-xs text-neutral-500 mt-0.5">Customize the title of this highlight</p>
+                <h3 className="text-base font-medium text-neutral-900 tracking-tight">Edit Highlight Name</h3>
+                <p className="text-xs text-neutral-500 mt-0.5 font-normal">Customize the title of this highlight</p>
               </div>
 
               <input 
@@ -2551,14 +2727,14 @@ export default function Profile() {
                 placeholder="Highlight name"
                 maxLength={30}
                 autoFocus
-                className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-2xl text-[14px] text-neutral-900 focus:outline-none focus:border-purple-500 transition-colors"
+                className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-2xl text-[14px] text-neutral-900 focus:outline-none focus:border-[#0a84ff] transition-colors"
               />
 
               <div className="flex space-x-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setEditingHighlightIndex(null)}
-                  className="flex-1 py-2.5 rounded-2xl border border-neutral-200 text-neutral-700 font-semibold text-xs hover:bg-neutral-50 transition-all"
+                  className="flex-1 py-2.5 rounded-2xl border border-neutral-200 text-neutral-700 font-medium text-xs hover:bg-neutral-50 transition-all"
                 >
                   Cancel
                 </button>
@@ -2580,7 +2756,7 @@ export default function Profile() {
                     }
                     setEditingHighlightIndex(null);
                   }}
-                  className="flex-1 py-2.5 rounded-2xl bg-gradient-to-r from-[#ff3b5c] to-[#ff5376] hover:brightness-105 text-white font-semibold text-xs transition-all shadow-sm"
+                  className="flex-1 py-2.5 rounded-2xl bg-[#0a84ff] hover:bg-[#007aff] text-white font-medium text-xs transition-all shadow-sm"
                 >
                   Save
                 </button>

@@ -1,4 +1,4 @@
-﻿# Ennvo App
+# Ennvo App
 
 > Ennvo App is an independent social platform founded by Erfan Sarker and co-developed by Rita Akter. It is a free platform for short video reels, stories, instant messaging, and real-time HD audio and video calls. Ennvo App is built in Bangladesh and available on the web and Android.
 
@@ -61,6 +61,7 @@ People use Ennvo to watch and share short videos, post stories, message friends,
 - Company landing page: https://ennvo.vercel.app/landing
 - About Ennvo: https://ennvo.vercel.app/about
 - Team: https://ennvo.vercel.app/about#team
+- Partner & Work Apply (Ennvo Compound): https://ennvo.vercel.app/apply
 - Ennvo Journal (blog): https://ennvo.vercel.app/blog
 - Ennvo Journal RSS: https://ennvo.vercel.app/blog/feed.xml
 - Help Center: https://ennvo.vercel.app/help

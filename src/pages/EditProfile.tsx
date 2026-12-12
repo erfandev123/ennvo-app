@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { ArrowLeft, Camera, Check, X, Loader2, Link as LinkIcon, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Camera, Check, X, Loader2, Link as LinkIcon, Plus, Trash2, MapPin, Crosshair } from 'lucide-react';
 import { useAppStore } from '../store';
 import { updateUserProfile } from '../services/authService';
 import { uploadMedia } from '../services/githubStorage';
@@ -7,6 +7,7 @@ import { compressAvatarImage } from '../services/mediaCompressor';
 import { doc, updateDoc, arrayUnion } from 'firebase/firestore';
 import { db } from '../firebase';
 import { MediaCropModal } from '../components/MediaCropModal';
+import { resolveLocationMeta, GeoCoords } from '../utils/pcUiUtils';
 import { useShallow } from 'zustand/react/shallow';
 
 const isVideoMedia = (url?: string | null): boolean => {
@@ -21,6 +22,9 @@ export default function EditProfile() {
   const [username, setUsername] = useState(currentUser?.username || '');
   const [bio, setBio] = useState(currentUser?.bio || '');
   const [link, setLink] = useState(currentUser?.link || '');
+  const [locationText, setLocationText] = useState(currentUser?.location || '');
+  const [locationCoords, setLocationCoords] = useState<GeoCoords | null>(currentUser?.locationCoords || null);
+  const [detectingLocation, setDetectingLocation] = useState(false);
   const [avatar, setAvatar] = useState(currentUser?.avatar || '');
   const [bannerUrl, setBannerUrl] = useState(currentUser?.bannerUrl || '');
   const [highlights, setHighlights] = useState<string[]>(currentUser?.highlights || []);
@@ -105,6 +109,7 @@ export default function EditProfile() {
     const snapshotUsername = username.toLowerCase().trim();
     const snapshotBio = bio.trim();
     const snapshotLink = link.trim();
+    const resolvedLocation = resolveLocationMeta(locationText.trim(), locationCoords);
 
     // 1. Immediately update UI state so user experiences zero delay
     const optimisticUser = {
@@ -113,6 +118,10 @@ export default function EditProfile() {
       username: snapshotUsername,
       bio: snapshotBio,
       link: snapshotLink,
+      location: resolvedLocation.location || currentUser?.location || '',
+      locationCity: resolvedLocation.locationCity || currentUser?.locationCity || '',
+      locationCountry: resolvedLocation.locationCountry || currentUser?.locationCountry || '',
+      locationCoords: resolvedLocation.locationCoords ?? currentUser?.locationCoords ?? null,
       avatar: snapshotAvatar,
       bannerUrl: snapshotBanner,
     };
@@ -150,6 +159,10 @@ export default function EditProfile() {
           username: snapshotUsername,
           bio: snapshotBio,
           link: snapshotLink,
+          location: resolvedLocation.location || currentUser?.location || '',
+          locationCity: resolvedLocation.locationCity,
+          locationCountry: resolvedLocation.locationCountry,
+          locationCoords: resolvedLocation.locationCoords,
           avatar: finalAvatar,
           bannerUrl: finalBanner
         });
@@ -301,6 +314,58 @@ export default function EditProfile() {
                 className="w-full pl-9.5 pr-4 py-2.5 rounded-[18px] bg-white/80 dark:bg-white/[0.06] text-neutral-900 dark:text-white border-0 text-[14px] focus:outline-none focus:ring-2 focus:ring-blue-500/50"
               />
               <LinkIcon className="w-4 h-4 text-neutral-400 absolute left-3.5 top-3" />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[11.5px] font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-wider px-1">
+              Location
+            </label>
+            <div className="relative mt-1 flex items-center">
+              <MapPin className="w-4 h-4 text-blue-500 absolute left-3.5 pointer-events-none" />
+              <input
+                type="text"
+                value={locationText}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setLocationText(val);
+                  setLocationCoords(resolveLocationMeta(val).locationCoords);
+                }}
+                placeholder="City, Country (e.g. Dhaka, Bangladesh)"
+                className="w-full pl-9.5 pr-24 py-2.5 rounded-[18px] bg-white/80 dark:bg-white/[0.06] text-neutral-900 dark:text-white border-0 text-[14px] focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (detectingLocation || !navigator.geolocation) return;
+                  setDetectingLocation(true);
+                  navigator.geolocation.getCurrentPosition(
+                    async (pos) => {
+                      const coords = { lat: Number(pos.coords.latitude.toFixed(4)), lng: Number(pos.coords.longitude.toFixed(4)) };
+                      let label = locationText || 'Dhaka, Bangladesh';
+                      try {
+                        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${coords.lat}&lon=${coords.lng}`);
+                        if (res.ok) {
+                          const data = await res.json();
+                          const addr = data?.address || {};
+                          const city = addr.city || addr.town || addr.village || addr.state_district;
+                          if (city && addr.country) label = `${city}, ${addr.country}`;
+                        }
+                      } catch (_) {}
+                      setLocationText(label);
+                      setLocationCoords(coords);
+                      setDetectingLocation(false);
+                    },
+                    () => setDetectingLocation(false),
+                    { timeout: 6000 }
+                  );
+                }}
+                disabled={detectingLocation}
+                className="absolute right-1.5 px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+              >
+                {detectingLocation ? <Loader2 className="w-3 h-3 animate-spin" /> : <Crosshair className="w-3 h-3" />}
+                <span>Detect</span>
+              </button>
             </div>
           </div>
         </div>

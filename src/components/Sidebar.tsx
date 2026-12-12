@@ -256,8 +256,8 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
                       decoding="async"
                       className={`w-[25px] h-[25px] rounded-full object-cover border-2 transition-all duration-200 ${
                         isActive 
-                          ? (isDarkDock ? 'border-white scale-110 ring-2 ring-white/30' : 'border-slate-900 scale-110 shadow-xs ring-2 ring-slate-900/10')
-                          : 'border-transparent '
+                          ? 'border-[#0a84ff] scale-110 ring-2 ring-[#0a84ff]/25'
+                          : 'border-transparent'
                       }`}
                     />
                   </div>
@@ -265,24 +265,25 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
                   <Icon
                     size={22}
                     filled={isActive || (item.id === 'create' && showCreateMenu)}
+                    outlineOnly
                     className={`ultra-glass-pc-icon ${
                       isActive || (item.id === 'create' && showCreateMenu)
-                        ? (isDarkDock ? 'text-white stroke-white scale-110' : 'text-slate-950 stroke-slate-950 scale-110')
-                        : (isDarkDock ? 'text-white/60 stroke-white/60 group-hover:text-neutral-200 ' : 'text-slate-500 stroke-slate-500 group-hover:text-slate-900 ')
+                        ? 'text-[#0a84ff] stroke-[#0a84ff] scale-110'
+                        : (isDarkDock ? 'text-white/65 stroke-white/65 group-hover:text-neutral-200' : 'text-slate-500 stroke-slate-500 group-hover:text-slate-900')
                     }`}
                   />
                 )}
 
                 {/* Notification / Message Badge */}
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="absolute top-1.5 right-1.5 bg-red-500 text-white text-[10px] font-bold min-w-[17px] h-[17px] rounded-full flex items-center justify-center border-2 border-white shadow-xs px-0.5 pointer-events-none">
+                  <span className="absolute top-1.5 right-1.5 bg-[#0a84ff] text-white text-[10px] font-medium min-w-[17px] h-[17px] rounded-full flex items-center justify-center border-2 border-white shadow-xs px-0.5 pointer-events-none">
                     {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 )}
 
                 {/* Liquid Glass Floating Tooltip */}
                 {!showCreateMenu && (
-                  <span className="absolute left-full ml-3 px-2.5 py-1 bg-slate-900/90 text-white text-[12px] font-medium rounded-xl pointer-events-none opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all duration-200 shadow-md backdrop-blur-md whitespace-nowrap z-50">
+                  <span className="absolute left-full ml-3 px-2.5 py-1 bg-slate-900/85 text-white text-[12px] font-normal rounded-xl pointer-events-none opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all duration-200 shadow-sm backdrop-blur-md whitespace-nowrap z-50">
                     {item.label}
                   </span>
                 )}
@@ -292,13 +293,10 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
               {item.id === 'create' && showCreateMenu && (
                 <div
                   ref={createMenuRef}
-                  className="absolute left-full ml-4 top-1/2 -translate-y-1/2 z-[100] w-48 rounded-[24px] p-2 bg-white/80 backdrop-blur-2xl border border-white/90 shadow-[0_16px_40px_rgba(0,0,0,0.12)] flex flex-col space-y-1 animate-in fade-in zoom-in-95 duration-150"
-                  style={{
-                    boxShadow: '0 20px 45px -10px rgba(0,0,0,0.15), 0 0 0 1px rgba(255,255,255,0.7) inset',
-                  }}
+                  className="absolute left-full ml-4 top-1/2 -translate-y-1/2 z-[100] w-48 rounded-[24px] p-2 bg-white/85 dark:bg-neutral-900/85 backdrop-blur-2xl border border-white/80 dark:border-white/15 shadow-[0_12px_32px_rgba(15,23,42,0.12)] flex flex-col space-y-1 animate-in fade-in zoom-in-95 duration-150"
                 >
-                  <div className="px-3 py-1.5 border-b border-gray-100/80 mb-0.5">
-                    <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Create New</p>
+                  <div className="px-3 py-1.5 border-b border-gray-100/80 dark:border-white/10 mb-0.5">
+                    <p className="text-[11px] font-medium text-gray-400 uppercase tracking-wider">Create New</p>
                   </div>
                   <button
                     type="button"
@@ -307,9 +305,9 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
                       setSelectedCreateMode('reel');
                       setShowReelCamera(true);
                     }}
-                    className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-purple-50 text-gray-700 hover:text-purple-600 transition-all text-xs font-semibold group/item cursor-pointer text-left"
+                    className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-sky-50 dark:hover:bg-white/10 text-gray-700 dark:text-neutral-200 hover:text-[#0a84ff] transition-all text-xs font-medium group/item cursor-pointer text-left"
                   >
-                    <div className="w-7 h-7 rounded-lg bg-purple-100/70 text-purple-600 flex items-center justify-center group-hover/item:scale-110 transition-transform">
+                    <div className="w-7 h-7 rounded-lg bg-purple-100/70 dark:bg-purple-500/20 text-purple-600 dark:text-purple-300 flex items-center justify-center group-hover/item:scale-110 transition-transform">
                       <Film className="w-3.5 h-3.5" />
                     </div>
                     <span>Reel</span>
@@ -322,9 +320,9 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
                       setSelectedCreateMode('post');
                       pushPage('create');
                     }}
-                    className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-blue-50 text-gray-700 hover:text-blue-600 transition-all text-xs font-semibold group/item cursor-pointer text-left"
+                    className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-sky-50 dark:hover:bg-white/10 text-gray-700 dark:text-neutral-200 hover:text-[#0a84ff] transition-all text-xs font-medium group/item cursor-pointer text-left"
                   >
-                    <div className="w-7 h-7 rounded-lg bg-blue-100/70 text-blue-600 flex items-center justify-center group-hover/item:scale-110 transition-transform">
+                    <div className="w-7 h-7 rounded-lg bg-blue-100/70 dark:bg-blue-500/20 text-blue-600 dark:text-blue-300 flex items-center justify-center group-hover/item:scale-110 transition-transform">
                       <ImageIcon className="w-3.5 h-3.5" />
                     </div>
                     <span>Post</span>
@@ -337,9 +335,9 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
                       setSelectedCreateMode('story');
                       setShowReelCamera(true);
                     }}
-                    className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-amber-50 text-gray-700 hover:text-amber-600 transition-all text-xs font-semibold group/item cursor-pointer text-left"
+                    className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-sky-50 dark:hover:bg-white/10 text-gray-700 dark:text-neutral-200 hover:text-[#0a84ff] transition-all text-xs font-medium group/item cursor-pointer text-left"
                   >
-                    <div className="w-7 h-7 rounded-lg bg-amber-100/70 text-amber-600 flex items-center justify-center group-hover/item:scale-110 transition-transform">
+                    <div className="w-7 h-7 rounded-lg bg-amber-100/70 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300 flex items-center justify-center group-hover/item:scale-110 transition-transform">
                       <Sparkles className="w-3.5 h-3.5" />
                     </div>
                     <span>Story</span>
@@ -362,13 +360,15 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
         >
           <NavSettingsIcon 
             size={22}
+            filled={currentPage === 'settings'}
+            outlineOnly
             className={`ultra-glass-pc-icon ${
-              isDarkDock
-                ? (currentPage === 'settings' ? 'text-white stroke-white scale-110' : 'text-white/60 stroke-white/60 group-hover:text-neutral-200 ')
-                : (currentPage === 'settings' ? 'text-slate-950 stroke-slate-950 scale-110' : 'text-slate-500 stroke-slate-500 group-hover:text-slate-900 ')
+              currentPage === 'settings'
+                ? 'text-[#0a84ff] stroke-[#0a84ff] scale-110'
+                : (isDarkDock ? 'text-white/65 stroke-white/65 group-hover:text-neutral-200' : 'text-slate-500 stroke-slate-500 group-hover:text-slate-900')
             }`} 
           />
-          <span className="absolute left-full ml-3 px-2.5 py-1 bg-slate-900/90 text-white text-[12px] font-medium rounded-xl pointer-events-none opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all duration-200 shadow-md backdrop-blur-md whitespace-nowrap z-50">
+          <span className="absolute left-full ml-3 px-2.5 py-1 bg-slate-900/85 text-white text-[12px] font-normal rounded-xl pointer-events-none opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all duration-200 shadow-sm backdrop-blur-md whitespace-nowrap z-50">
             Settings
           </span>
         </button>

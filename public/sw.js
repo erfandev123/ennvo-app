@@ -1,12 +1,12 @@
 // Ennvo Background Service Worker for Real-Time Push & Desktop Notifications
 // Also caches the app shell so repeat opens are instant on slow networks.
-const STATIC_CACHE = 'ennvo-static-v16';
-const RUNTIME_CACHE = 'ennvo-runtime-v16';
+const STATIC_CACHE = 'ennvo-static-v17';
+const RUNTIME_CACHE = 'ennvo-runtime-v17';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(STATIC_CACHE)
-      .then((cache) => cache.addAll(['/', '/icon-192.png?v=5', '/icon-96.png?v=5', '/manifest.json', '/favicon.ico?v=5']))
+      .then((cache) => cache.addAll(['/', '/icon-192.png?v=5', '/icon-96.png?v=5', '/manifest.json', '/favicon.ico?v=6', '/favicon-32.png?v=6', '/favicon-white-32.png?v=6']))
       .catch(() => {})
       .then(() => self.skipWaiting())
   );
@@ -43,6 +43,13 @@ self.addEventListener('fetch', (event) => {
   const isStaticSeoPage =
     url.pathname === '/about' ||
     url.pathname === '/about.html' ||
+    url.pathname === '/apply' ||
+    url.pathname === '/apply.html' ||
+    url.pathname === '/careers' ||
+    url.pathname === '/careers.html' ||
+    url.pathname === '/partner' ||
+    url.pathname === '/partners' ||
+    url.pathname === '/partners.html' ||
     url.pathname === '/help' ||
     url.pathname === '/help.html' ||
     url.pathname === '/support' ||

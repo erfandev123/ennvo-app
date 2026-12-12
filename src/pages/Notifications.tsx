@@ -189,7 +189,7 @@ const ActivityCard = React.memo(({
       {/* Content Details */}
       <div className="flex-1 min-w-0">
         <div className="text-[0.88rem] leading-[1.35] tracking-[-0.25px] line-clamp-2 text-neutral-900 dark:text-neutral-100">
-          <span className="font-bold mr-1 text-neutral-950 dark:text-white cursor-pointer hover:underline" onClick={handleActorClick}>
+          <span className="font-medium mr-1 text-neutral-950 dark:text-white cursor-pointer hover:underline" onClick={handleActorClick}>
             {notif.actorName || 'User'}
           </span>
           {(() => {
@@ -347,7 +347,7 @@ const FollowerCard = React.memo(({
       </div>
 
       <div className="flex-1 min-w-0">
-        <div className="font-bold text-[0.92rem] text-neutral-950 dark:text-white truncate leading-tight hover:underline">
+        <div className="font-medium text-[0.92rem] text-neutral-950 dark:text-white truncate leading-tight hover:underline">
           {follower.name}
         </div>
         <div className="text-[0.74rem] text-neutral-500 dark:text-neutral-400 font-medium truncate mt-0.5">
@@ -645,7 +645,7 @@ export default function Notifications({ onBack, isModal = false }: Notifications
           </button>
         )}
 
-        <h1 className="text-[1.2rem] font-bold tracking-[-0.4px] text-neutral-950 dark:text-white select-none">
+        <h1 className="text-[1.2rem] font-medium tracking-[-0.4px] text-neutral-950 dark:text-white select-none">
           {activeTab === 0 ? 'Activity' : 'Followers'}
         </h1>
 
@@ -681,7 +681,7 @@ export default function Notifications({ onBack, isModal = false }: Notifications
             <div className="max-w-[440px] mx-auto">
               
               {/* Section Subheader (Extra noise/Live badge removed as instructed) */}
-              <div className="text-[0.76rem] font-bold uppercase tracking-[0.8px] text-neutral-500 dark:text-neutral-400 my-2.5 mx-2 flex items-center justify-between">
+              <div className="text-[0.76rem] font-medium uppercase tracking-[0.8px] text-neutral-500 dark:text-neutral-400 my-2.5 mx-2 flex items-center justify-between">
                 <span>Recent Activity</span>
               </div>
 
@@ -749,7 +749,7 @@ export default function Notifications({ onBack, isModal = false }: Notifications
                   <div className="w-14 h-14 rounded-full bg-white/70 dark:bg-white/10 flex items-center justify-center shadow-xs mb-1">
                     <Bell className="w-6 h-6 text-neutral-400 dark:text-neutral-500 stroke-[1.8]" />
                   </div>
-                  <p className="text-[15px] font-bold text-neutral-800 dark:text-neutral-200">No activity yet</p>
+                  <p className="text-[15px] font-medium text-neutral-800 dark:text-neutral-200">No activity yet</p>
                   <p className="text-[12.5px] text-neutral-500 dark:text-neutral-400">Likes, comments, and mentions will appear here</p>
                 </div>
               )}
@@ -761,7 +761,7 @@ export default function Notifications({ onBack, isModal = false }: Notifications
             <div className="max-w-[440px] mx-auto">
               
               {/* Section Subheader */}
-              <div className="text-[0.76rem] font-bold uppercase tracking-[0.8px] text-neutral-500 dark:text-neutral-400 my-2.5 mx-2 flex items-center justify-between">
+              <div className="text-[0.76rem] font-medium uppercase tracking-[0.8px] text-neutral-500 dark:text-neutral-400 my-2.5 mx-2 flex items-center justify-between">
                 <span>Follow Requests</span>
               </div>
 
@@ -827,7 +827,7 @@ export default function Notifications({ onBack, isModal = false }: Notifications
                   <div className="w-14 h-14 rounded-full bg-white/70 dark:bg-white/10 flex items-center justify-center shadow-xs mb-1">
                     <UserPlus className="w-6 h-6 text-neutral-400 dark:text-neutral-500 stroke-[1.8]" />
                   </div>
-                  <p className="text-[15px] font-bold text-neutral-800 dark:text-neutral-200">No followers yet</p>
+                  <p className="text-[15px] font-medium text-neutral-800 dark:text-neutral-200">No followers yet</p>
                   <p className="text-[12.5px] text-neutral-500 dark:text-neutral-400">When someone follows you, they will appear here</p>
                 </div>
               )}

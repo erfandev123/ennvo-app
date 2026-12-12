@@ -137,7 +137,7 @@ function DraggableActivityCard({
           />
           <div className="absolute -bottom-1 -right-1 p-1 rounded-full bg-white dark:bg-[#121212] shadow-xs">
             {notif.type === 'like' || notif.type === 'comment_like' ? (
-              <Heart className="w-3 h-3 text-rose-500 fill-rose-500" />
+              <Heart className="w-3 h-3 text-[#0a84ff] fill-[#0a84ff]" />
             ) : notif.type === 'comment' || notif.type === 'reply' ? (
               <MessageCircle className="w-3 h-3 text-blue-500 fill-blue-500" />
             ) : notif.type === 'follow' ? (
@@ -163,10 +163,10 @@ function DraggableActivityCard({
           }}
         >
           <p className="text-[13.5px] leading-snug text-neutral-950 dark:text-white">
-            <span className="font-bold hover:underline">{notif.actorName}</span>{' '}
+            <span className="font-medium hover:underline">{notif.actorName}</span>{' '}
             <span className="text-neutral-600 dark:text-neutral-400 font-normal">{getActionLabel()}</span>
           </p>
-          <p className="text-[11px] text-purple-600 dark:text-purple-400 font-medium mt-1 flex items-center space-x-1">
+          <p className="text-[11px] text-purple-600 dark:text-purple-400 font-normal mt-1 flex items-center space-x-1">
             <span>👈 Drag or tap to load into list</span>
           </p>
         </div>
@@ -179,12 +179,12 @@ function DraggableActivityCard({
               e.stopPropagation();
               onFollowToggle?.(notif.actorId, notif.actorName, notif.actorAvatar);
             }}
-            className={`px-3.5 py-1.5 rounded-full text-[12px] font-bold tracking-tight transition-all shrink-0 cursor-pointer  ${
+            className={`px-3.5 py-1.5 rounded-full text-[12px] font-medium tracking-tight transition-all shrink-0 cursor-pointer whitespace-nowrap ${
               isFriend
                 ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700'
                 : isFollowing
                 ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700'
-                : 'bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 shadow-xs'
+                : 'bg-[#0a84ff] hover:bg-[#007aff] text-white'
             }`}
           >
             {isFriend ? 'Friends' : isFollowing ? 'Following' : 'Follow back'}
@@ -460,13 +460,13 @@ export function FollowerStackView({
                       loading="lazy"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="font-bold text-[14px] text-neutral-950 dark:text-white truncate hover:underline">
+                      <p className="font-medium text-[14px] text-neutral-950 dark:text-white truncate hover:underline">
                         {f.name}
                       </p>
-                      <p className="text-[11.5px] text-neutral-500 dark:text-neutral-400 truncate">
+                      <p className="text-[11.5px] font-normal text-neutral-500 dark:text-neutral-400 truncate">
                         {f.username ? `@${f.username}` : 'Followed you'}
                       </p>
-                      <p className="text-[10.5px] text-blue-600 dark:text-blue-400 font-medium mt-0.5">
+                      <p className="text-[10.5px] text-blue-600 dark:text-blue-400 font-normal mt-0.5">
                         👈 Drag or tap to load into list
                       </p>
                     </div>
@@ -478,12 +478,12 @@ export function FollowerStackView({
                       e.stopPropagation();
                       onFollowToggle?.(f.id, f.name, f.avatar);
                     }}
-                    className={`px-4 py-1.5 rounded-full text-[12px] font-bold tracking-tight transition-all shrink-0 cursor-pointer  ${
+                    className={`px-4 py-1.5 rounded-full text-[12px] font-medium tracking-tight transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                       isFriend
                         ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700'
                         : isFollowing
                         ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-700'
-                        : 'bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 shadow-xs'
+                        : 'bg-[#0a84ff] hover:bg-[#007aff] text-white'
                     }`}
                   >
                     {isFriend ? 'Friends' : isFollowing ? 'Following' : 'Follow back'}

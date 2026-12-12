@@ -5,8 +5,6 @@
 
 import { collection, onSnapshot, query, where, limit, orderBy, Unsubscribe } from 'firebase/firestore';
 import { db } from '../firebase';
-import { bridge } from '../native/bridge';
-import { playNotificationSound } from './soundService';
 import { deviceNotification } from './deviceNotification';
 import { activityBody } from '../utils/activityText';
 import { activityUrl } from '../utils/activityLink';
@@ -23,12 +21,6 @@ interface NotificationCenterState {
   /** Last message time that already produced an alert, per conversation. */
   lastAlertedMessageAt: Map<string, number>;
 }
-
-const isNativeShell = (): boolean => {
-  if (typeof window === 'undefined') return false;
-  const w = window as any;
-  return !!(w.Android || w.AndroidInterface);
-};
 
 const state: NotificationCenterState = {
   currentUid: null,
@@ -168,27 +160,17 @@ export const startNotificationCenter = (uid: string) => {
           }
 
           const typingNow = isUserActivelyTyping();
-          const nativeShell = isNativeShell();
 
           if (!typingNow) {
-            if (nativeShell) playNotificationSound();
-            else {
-              // Browser: a real desktop notification that opens the chat when
-              // clicked. It plays its own sound, so no double chime.
-              deviceNotification.show({
-                title: name,
-                body,
-                icon: avatar || '/icon-192.png?v=5',
-                type: 'message',
-                tag: `chat-${cid}`,
-                data: { convId: cid },
-              });
-            }
+            deviceNotification.show({
+              title: name,
+              body,
+              icon: avatar || '/icon-192.png?v=5',
+              type: 'message',
+              tag: `chat-${cid}`,
+              data: { convId: cid },
+            });
           }
-
-          // Native Android notification (the WebView notification is skipped
-          // only for the chat that is open right now).
-          if (nativeShell) bridge.showMessageNotification(name, body, avatar, cid);
 
           // In-App Toast (suppressed if user is actively typing)
           if (onToastListener && !typingNow) {
@@ -244,30 +226,17 @@ export const startNotificationCenter = (uid: string) => {
           const body = activityBody(data.type, data);
 
           const typingNow = isUserActivelyTyping();
-          const nativeShell = isNativeShell();
           const targetUrl = activityUrl({ ...data, type: data.type });
 
           if (!typingNow) {
-            if (nativeShell) playNotificationSound();
-            else {
-              deviceNotification.show({
-                title: actorName,
-                body,
-                icon: data.actorAvatar || '/icon-192.png?v=5',
-                type: 'activity',
-                tag: `activity-${id}`,
-                data: { url: targetUrl },
-              });
-            }
-          }
-
-          if (nativeShell) {
-            bridge.showActivityNotification(
-              actorName,
+            deviceNotification.show({
+              title: actorName,
               body,
-              data.actorAvatar || '',
-              targetUrl
-            );
+              icon: data.actorAvatar || '/icon-192.png?v=5',
+              type: 'activity',
+              tag: `activity-${id}`,
+              data: { url: targetUrl },
+            });
           }
 
           if (onToastListener && !typingNow) {
