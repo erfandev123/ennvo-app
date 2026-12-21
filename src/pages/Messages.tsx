@@ -2414,16 +2414,23 @@ export default function Messages() {
   };
 
   const [showStickerModal, setShowStickerModal] = useState(false);
+  const [sendErrorToast, setSendErrorToast] = useState<string | null>(null);
   const [communityStickersCache, setCommunityStickersCache] = useState<any[]>([]);
+
+  const showSendFailureToast = React.useCallback((message = "Failed to send message. Check connection and try again.") => {
+    setSendErrorToast(message);
+    setTimeout(() => {
+      setSendErrorToast((prev) => (prev === message ? null : prev));
+    }, 3800);
+  }, []);
 
   useEffect(() => {
     if (showStickerModal && messagesContainerRef.current) {
-      setTimeout(() => {
-        messagesContainerRef.current?.scrollTo({
-          top: messagesContainerRef.current.scrollHeight,
-          behavior: "auto"
-        });
-      }, 100);
+      requestAnimationFrame(() => {
+        if (messagesContainerRef.current) {
+          messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
+        }
+      });
     }
   }, [showStickerModal]);
 
@@ -2538,6 +2545,13 @@ export default function Messages() {
       );
     } catch (err) {
       console.error("Failed to send sticker:", err);
+      setMessagesCache((prev) => ({
+        ...prev,
+        [activeChat]: (prev[activeChat] || []).map((m: any) =>
+          m.id === tempId ? { ...m, pending: false, failed: true } : m
+        ),
+      }));
+      showSendFailureToast();
     }
   };
 
@@ -3012,6 +3026,12 @@ export default function Messages() {
       setNotifications,
     );
     const unsubscribeStories = subscribeStories(setInboxStories, "inbox");
+    const handleStoryDeleted = (event: Event) => {
+      const storyId = (event as CustomEvent)?.detail?.storyId;
+      if (!storyId) return;
+      setInboxStories((prev) => prev.filter((s) => s.id !== storyId));
+    };
+    window.addEventListener("ennvo:story-deleted", handleStoryDeleted);
 
     // Fetch followers for the followers tab
     const q = query(
@@ -3048,6 +3068,7 @@ export default function Messages() {
       unsubscribeNotifs();
       unsubscribeStories();
       unsubscribeFollowers();
+      window.removeEventListener("ennvo:story-deleted", handleStoryDeleted);
     };
   }, [currentUser?.uid]);
 
@@ -3685,6 +3706,13 @@ export default function Messages() {
       }
     } catch (error) {
       console.error("Failed sending chat message:", error);
+      setMessagesCache((prev) => ({
+        ...prev,
+        [activeChat]: (prev[activeChat] || []).map((m: any) =>
+          m.id === tempId ? { ...m, pending: false, failed: true } : m
+        ),
+      }));
+      showSendFailureToast();
     } finally {
       isSendingMsgRef.current = false;
     }
@@ -6096,7 +6124,7 @@ export default function Messages() {
                 <div
                   ref={messagesContainerRef}
                   className="absolute inset-0 overflow-y-auto px-1 sm:px-2 md:px-3 py-2 scrollbar-hide flex flex-col justify-start z-10 overscroll-contain [webkit-overflow-scrolling:touch] touch-pan-y [overflow-anchor:none]"
-                  style={{ paddingBottom: `calc(${((showStickerModal && !isDesktop) ? 360 : 76) + (viewportBottomOffset > 0 ? viewportBottomOffset : 0)}px + var(--app-safe-bottom, 0px))` }}
+                  style={{ paddingBottom: `calc(${((showStickerModal && !isDesktop) ? 356 : 82) + (viewportBottomOffset > 0 ? viewportBottomOffset : 0)}px + var(--app-safe-bottom, 0px))` }}
                   onScroll={(e) => {
                     const target = e.currentTarget;
                     if (target.scrollTop < 320 && !isPagingRef.current) {
@@ -6260,20 +6288,34 @@ export default function Messages() {
                   );
                 })()}
 
-                {/* Floating Input Area */}
-                <div
-                  className={`absolute inset-x-0 ${showStickerModal ? 'z-[310]' : 'z-30'} pb-2 md:pb-2.5 pt-1 px-2 sm:px-3 md:px-5 w-full flex flex-col justify-end pointer-events-none ${
-                    showStickerModal ? 'bottom-[340px] md:bottom-2.5' : 'bottom-2 md:bottom-2.5'
-                  }`}
-                  style={{
-                    transform: viewportBottomOffset > 0 ? `translate3d(0, -${viewportBottomOffset}px, 0)` : 'translate3d(0, 0, 0)',
-                    transition: 'transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), bottom 0.2s ease',
-                    // Keep the composer above the phone's navigation bar / gesture
-                    // area (the native shell publishes the inset, it is 0 while
-                    // the keyboard is open).
-                    paddingBottom: 'max(8px, var(--app-safe-bottom, 0px))'
-                  }}
-                >
+                {/* Lightweight Floating Input Pill (Pure GPU Translate Lift, Zero Black Border, Zero Lag) */}
+                {(() => {
+                  const composerLiftPx =
+                    (showStickerModal && !isDesktop ? 332 : 0) +
+                    (viewportBottomOffset > 0 ? viewportBottomOffset : 0);
+                  return (
+                    <div
+                      className={`absolute inset-x-0 bottom-2 md:bottom-2.5 ${showStickerModal ? 'z-[310]' : 'z-30'} pt-1 px-2 sm:px-3 md:px-5 w-full flex flex-col justify-end pointer-events-none`}
+                      style={{
+                        transform: `translate3d(0, -${composerLiftPx}px, 0)`,
+                        willChange: 'transform',
+                        transition: 'transform 170ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        paddingBottom: 'max(8px, var(--app-safe-bottom, 0px))',
+                      }}
+                    >
+                      {sendErrorToast && (
+                        <div className="pointer-events-auto mx-auto mb-2 px-3.5 py-1.5 rounded-full bg-rose-600/95 text-white text-xs font-medium shadow-md flex items-center space-x-2">
+                          <span>{sendErrorToast}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSendErrorToast(null)}
+                            className="text-white/80 hover:text-white cursor-pointer border-0 bg-transparent"
+                            aria-label="Dismiss error"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
 
                 {selectedMediaItems.length > 0 && (
                   <div className="pointer-events-auto flex flex-col bg-white/95 backdrop-blur-xl border border-gray-200/90 rounded-2xl p-2.5 mx-auto mb-2 max-w-4xl w-full shadow-lg relative transition-all">
@@ -6822,8 +6864,10 @@ export default function Messages() {
                     })()}
                   </>
                 )}
+                    </div>
+                  );
+                })()}
               </div>
-            </div>
 
               {/* Context Menu (Ultra Glass & Unique Emojis) */}
               {typeof document !== "undefined" &&

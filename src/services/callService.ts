@@ -23,6 +23,11 @@ import {
   Unsubscribe
 } from 'firebase/firestore';
 import { notifyUser } from './pushGateway';
+import {
+  extractCallReceiverId,
+  extractCallType,
+  normalizeCallStatus,
+} from '../utils/crossPlatformSync';
 import { db } from '../firebase';
 import { getCachedAppConfig } from './appConfigService';
 import { playIncomingRingtone, playOutgoingRingtone, stopCallSounds } from './soundService';
@@ -448,7 +453,20 @@ export const subscribeIncomingCalls = (userId: string, callback: (call: CallData
   return onSnapshot(q, (snapshot) => {
     const now = Date.now();
     const ringingCalls = snapshot.docs
-      .map(d => ({ id: d.id, ...d.data() } as CallData))
+      .map(d => {
+        const raw = d.data() as any;
+        const createdMs = typeof raw.createdAt === 'number'
+          ? raw.createdAt
+          : (raw.createdAt?.toMillis ? raw.createdAt.toMillis() : now);
+        return {
+          ...raw,
+          id: d.id,
+          receiverId: extractCallReceiverId(raw),
+          type: extractCallType(raw),
+          status: normalizeCallStatus(raw.status),
+          createdAt: createdMs,
+        } as CallData;
+      })
       .filter(c => c.status === 'ringing' && !handledCallIds.has(c.id) && (now - (c.createdAt || 0)) < 35000)
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
@@ -491,9 +509,11 @@ export const initiateCall = async (
     callerName: caller.name || 'User',
     callerAvatar: caller.avatar || '',
     receiverId: receiver.uid,
+    recipientId: receiver.uid,
     receiverName: receiver.name || 'User',
     receiverAvatar: receiver.avatar || '',
     type,
+    isVideo: type === 'video',
     status: 'ringing',
     createdAt: Date.now()
   });
@@ -581,15 +601,18 @@ export const initiateCall = async (
     const data = snapshot.data();
     if (!data) return;
 
-    if (data.status === 'rejected' || data.status === 'ended') {
+    const rawStatus = (data.status || '').toLowerCase();
+    const isRejectedOrEnded = rawStatus === 'rejected' || rawStatus === 'declined' || rawStatus === 'ended';
+    if (isRejectedOrEnded) {
       stopRingtone();
-      onCallStatusChange(data.status);
+      onCallStatusChange(rawStatus === 'declined' ? 'rejected' : (rawStatus as 'rejected' | 'ended'));
       cleanupMedia();
       return;
     }
 
+    const isAccepted = rawStatus === 'accepted' || rawStatus === 'connected';
     const answerSdp = data.answer?.sdp;
-    if (data.status === 'accepted' && answerSdp && answerSdp !== lastAppliedAnswerSdp) {
+    if (isAccepted && answerSdp && answerSdp !== lastAppliedAnswerSdp) {
       lastAppliedAnswerSdp = answerSdp;
       try {
         if (pc.signalingState === 'have-local-offer' || (!pc.currentRemoteDescription && answerSdp)) {
@@ -733,9 +756,10 @@ export const acceptIncomingCall = async (
     const data = snap.data();
     if (!data) return;
 
-    if (data.status === 'ended' || data.status === 'rejected') {
+    const rawStatus = (data.status || '').toLowerCase();
+    if (rawStatus === 'ended' || rawStatus === 'rejected' || rawStatus === 'declined') {
       stopRingtone();
-      onCallStatusChange(data.status);
+      onCallStatusChange(rawStatus === 'declined' ? 'rejected' : (rawStatus as 'rejected' | 'ended'));
       cleanupMedia();
       return;
     }

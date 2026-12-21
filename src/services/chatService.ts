@@ -33,6 +33,8 @@ import { persist } from '../utils/persist';
  * the other phone.
  */
 const conversationCache = new Map<string, any>();
+const messageMemoryCache = new Map<string, Message[]>();
+const conversationListMemoryCache = new Map<string, Conversation[]>();
 
 /** Idempotent message id used as the Firestore document id. */
 export const createClientMessageId = (uid: string) =>
@@ -230,26 +232,24 @@ export const createConversation = async (
 
     await privacyCheck;
     const querySnapshot = await conversationsQuery;
-    if (!querySnapshot) throw new Error('Could not load conversations. Check your connection.');
-    // If bad networks already produced duplicate threads, always reuse the
-    // one that actually has messages (and then the most recent one).
-    const existing = querySnapshot.docs
-      .filter((doc) => {
-        const data = doc.data();
-        return (data.participantIds?.length === participantIds.length) &&
-               participantIds.every(id => data.participantIds?.includes(id));
-      })
-      .sort((a, b) => {
-        const aData = a.data();
-        const bData = b.data();
-        const aHas = aData.lastMessage ? 1 : 0;
-        const bHas = bData.lastMessage ? 1 : 0;
-        if (aHas !== bHas) return bHas - aHas;
-        return getConversationTime(bData) - getConversationTime(aData);
-      })[0];
+    const existing = querySnapshot
+      ? querySnapshot.docs
+          .filter((docSnap) => {
+            const data = docSnap.data();
+            return (data.participantIds?.length === participantIds.length) &&
+                   participantIds.every(id => data.participantIds?.includes(id));
+          })
+          .sort((a, b) => {
+            const aData = a.data();
+            const bData = b.data();
+            const aHas = aData.lastMessage ? 1 : 0;
+            const bHas = bData.lastMessage ? 1 : 0;
+            if (aHas !== bHas) return bHas - aHas;
+            return getConversationTime(bData) - getConversationTime(aData);
+          })[0]
+      : null;
 
     if (existing) {
-      // Update names/avatars in case they changed
       const convRef = doc(db, 'conversations', existing.id);
       const participantNames: { [uid: string]: string } = {};
       const participantAvatars: { [uid: string]: string } = {};
@@ -257,8 +257,21 @@ export const createConversation = async (
         participantNames[uid] = data.name;
         participantAvatars[uid] = data.avatar;
       });
-      await updateDoc(convRef, { participantNames, participantAvatars });
+      await updateDoc(convRef, { participantNames, participantAvatars }).catch(() => {});
       return existing.id;
+    }
+
+    if (participantIds.length === 2) {
+      const { getCandidateDirectConversationIds } = await import('../utils/crossPlatformSync');
+      const candidates = getCandidateDirectConversationIds(participantIds[0], participantIds[1]);
+      for (const candidateId of candidates) {
+        try {
+          const snap = await getDoc(doc(db, 'conversations', candidateId));
+          if (snap.exists()) {
+            return candidateId;
+          }
+        } catch {}
+      }
     }
 
     const unreadCount: { [uid: string]: number } = {};
@@ -437,6 +450,26 @@ export const sendMessage = async (
       );
     }
 
+    const { inferPeerIdFromConversationId } = await import('../utils/crossPlatformSync');
+    const inferredPeerId = !convData ? inferPeerIdFromConversationId(conversationId, senderId) : null;
+
+    if (!convData && inferredPeerId) {
+      const baseParticipants = [senderId, inferredPeerId].sort();
+      try {
+        await setDoc(
+          convRef,
+          {
+            participantIds: baseParticipants,
+            isGroup: false,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        convData = { participantIds: baseParticipants, isGroup: false };
+        conversationCache.set(conversationId, convData);
+      } catch {}
+    }
+
     const messageData: any = {
       senderId,
       type,
@@ -451,29 +484,40 @@ export const sendMessage = async (
     }
     
     if (postId) messageData.postId = postId;
-    if (replyTo) messageData.replyTo = replyTo;
-    if (typeof extra?.duration === 'number') messageData.duration = extra.duration;
+    if (replyTo) {
+      messageData.replyTo = replyTo;
+      if (replyTo.id) messageData.replyToId = replyTo.id;
+      if (replyTo.content || replyTo.text) messageData.replyToText = replyTo.content || replyTo.text;
+      if (replyTo.senderName || replyTo.sender) messageData.replyToSender = replyTo.senderName || replyTo.sender;
+      if (replyTo.type) messageData.replyToType = replyTo.type;
+    }
+    if (typeof extra?.duration === 'number') {
+      messageData.duration = extra.duration;
+      messageData.audioDurationSec = extra.duration;
+    }
     if (extra?.fileName) messageData.fileName = extra.fileName;
     if (extra?.fileSize) messageData.fileSize = extra.fileSize;
     if (extra?.fileExt) messageData.fileExt = extra.fileExt;
     if (processedMediaUrls && processedMediaUrls.length > 0) {
       messageData.mediaUrls = processedMediaUrls;
+      messageData.albumUrls = processedMediaUrls;
     }
     if (processedMediaItems && processedMediaItems.length > 0) {
       messageData.mediaItems = processedMediaItems;
       if (!messageData.mediaUrls) {
         messageData.mediaUrls = processedMediaItems.map(m => m.url);
+        messageData.albumUrls = messageData.mediaUrls;
       }
     }
 
-    // Always a deterministic id. The optimistic UI passes its own id, and a
-    // caller that does not (an old album path, a retry) gets a generated one.
-    // Every write is therefore idempotent: a timeout retry can never create a
-    // second copy of the same message for either side.
     const clientMessageId =
       extra?.clientMessageId || createClientMessageId(senderId);
     messageData.clientMessageId = clientMessageId;
-    await withRetry(() =>
+
+    const totalItemsCount = extra?.mediaUrls?.length || extra?.mediaItems?.length || 0;
+    const lastMsgLabel = messagePreview(type, content, totalItemsCount, extra?.fileName);
+
+    const writeMsgPromise = withRetry(() =>
       setDoc(
         doc(db, 'conversations', conversationId, 'messages', clientMessageId),
         messageData,
@@ -481,51 +525,42 @@ export const sendMessage = async (
       )
     );
 
-    // Update conversation and increment unread count for others
-    try {
-      if (convData) {
-        const totalItemsCount = extra?.mediaUrls?.length || extra?.mediaItems?.length || 0;
-        const lastMsgLabel = messagePreview(type, content, totalItemsCount, extra?.fileName);
-
+    // Fire conversation preview update + FCM push in parallel with the message write
+    // so recipients receive alerts immediately without waiting for sequential round-trips.
+    const updateAndPushPromise = (async () => {
+      if (!convData) return;
+      try {
         const updatePayload: any = {
           lastMessage: lastMsgLabel,
-          // The conversation list, the in-app toast and the native notification
-          // all read this field. It was never written before, so a photo showed
-          // up as the raw "Sent a image" text instead of "Photo".
           lastMessageType: type,
           lastSenderId: senderId,
           lastMessageTime: serverTimestamp(),
-          updatedAt: serverTimestamp()
+          updatedAt: serverTimestamp(),
         };
 
-        const otherParticipants = (convData.participantIds || []).filter((id: string) => id !== senderId);
-
-        // Atomic per-user increments. Writing the whole map back made two
-        // people sending at the same time lose each other's unread count.
+        const otherParticipants = (convData.participantIds || []).filter(
+          (id: string) => id !== senderId
+        );
         otherParticipants.forEach((id: string) => {
           updatePayload[`unreadCount.${id}`] = increment(1);
         });
 
-        if (convData.isRequest && convData.requestStatus === 'pending' && convData.requestFrom === senderId) {
+        if (
+          convData.isRequest &&
+          convData.requestStatus === 'pending' &&
+          convData.requestFrom === senderId
+        ) {
           updatePayload.requestMessageCount = increment(1);
         }
-
-        // The push is what makes the message show up instantly on the other
-        // phone, so it is sent in parallel with the conversation update
-        // instead of after it.
-        const updatePromise = updateDoc(convRef, updatePayload).catch((updateErr) => {
-          console.warn("Failed updating conversation lastMessage:", updateErr);
-        });
 
         const senderName = convData.participantNames?.[senderId] || 'Friend';
         const senderAvatar = convData.participantAvatars?.[senderId] || '';
 
         otherParticipants.forEach((otherId: string) => {
-          // A muted chat still receives the message in real time, it just does
-          // not ring or show a notification. The gateway checks the same flag.
           if (convData.mutedBy?.[otherId]) return;
           notifyUser({
             targetUserId: otherId,
+            recipientUid: otherId,
             type: 'message',
             title: senderName,
             body: lastMsgLabel,
@@ -535,8 +570,6 @@ export const sendMessage = async (
           });
         });
 
-        // Keep the in-memory copy fresh so the next message does not need a
-        // read either.
         const cachedConv = conversationCache.get(conversationId);
         if (cachedConv) {
           conversationCache.set(conversationId, {
@@ -547,11 +580,15 @@ export const sendMessage = async (
           });
         }
 
-        await updatePromise;
+        await updateDoc(convRef, updatePayload);
+      } catch (updateErr) {
+        console.warn("Failed updating conversation lastMessage:", updateErr);
       }
-    } catch (updateErr) {
-      console.warn("Failed updating conversation lastMessage:", updateErr);
-    }
+    })();
+
+    await writeMsgPromise;
+    // Keep conversation update non-blocking after message commits
+    void updateAndPushPromise;
   } catch (error: any) {
     console.error("SendMessage Error:", error);
     // Tell the open chat that this bubble never reached the server, so it can
@@ -797,42 +834,40 @@ export const subscribeMessages = (
   const tombstones = deletedFor(conversationId, uid);
   const visible = (list: any[]) => list.filter((m) => m && m.id && !tombstones.has(m.id));
 
-  // 1. Instant Offline Cache Load
-  try {
-    const cached = localStorage.getItem(`ennvo_offline_msgs_${conversationId}`);
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        // A bubble left as "pending" from a previous session never reached the
-        // server (the app was killed mid-send). Show it as failed so the user
-        // can resend it in one tap instead of it looking delivered.
-        const restored = visible(parsed).map((m: any) =>
-          m && (m.pending || String(m.id || '').startsWith('temp_'))
-            ? { ...m, status: 'failed' }
-            : m
-        );
-        callback(restored);
+  // 1. Instant synchronous memory cache hit (zero JSON.parse cost on chat switch)
+  const memMsgs = messageMemoryCache.get(conversationId);
+  if (memMsgs && memMsgs.length > 0) {
+    callback(visible(memMsgs));
+  } else {
+    // 2. Fallback to offline localStorage cache on first open
+    try {
+      const cached = localStorage.getItem(`ennvo_offline_msgs_${conversationId}`);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const restored = visible(parsed).map((m: any) =>
+            m && (m.pending || String(m.id || '').startsWith('temp_'))
+              ? { ...m, status: 'failed' }
+              : m
+          );
+          messageMemoryCache.set(conversationId, restored);
+          callback(restored);
+        }
       }
-    }
-  } catch (e) {}
+    } catch (e) {}
+  }
 
   const q = query(
-    collection(db, 'conversations', conversationId, 'messages'), 
+    collection(db, 'conversations', conversationId, 'messages'),
     orderBy('createdAt', 'desc'),
-    limit(limitCount)
+    limit(Math.max(limitCount, 30))
   );
   return onSnapshot(q, (snapshot) => {
-    // `estimate` gives a pending server timestamp a local value instead of
-    // null. Without it a freshly sent message sorted to the top of the chat
-    // and then jumped to the bottom when the server acknowledged it.
     const messages = snapshot.docs.map(doc => ({
       id: doc.id,
       ...doc.data({ serverTimestamps: 'estimate' }),
     } as Message));
 
-    // A removal with no addition is a real delete. A removal together with an
-    // addition is only the oldest document leaving the limit(20) window and
-    // must not be treated as deleted.
     const addedCount = snapshot.docChanges().filter((c) => c.type === 'added').length;
     const removedIds =
       addedCount === 0
@@ -840,9 +875,6 @@ export const subscribeMessages = (
         : [];
     if (removedIds.length) rememberDeletedMessages(conversationId, removedIds, uid);
 
-    // Hide duplicate documents created by older app versions on bad networks.
-    // New messages carry a clientMessageId and are idempotent, so they are
-    // never touched by this legacy fallback.
     const lastLegacyTime = new Map<string, number>();
     const deduped = messages.filter((m: any) => {
       if (m.clientMessageId) return true;
@@ -856,8 +888,7 @@ export const subscribeMessages = (
     });
 
     const reversed = visible(deduped).reverse();
-    // Debounced: the offline cache is written once the stream settles down
-    // instead of on every single snapshot.
+    messageMemoryCache.set(conversationId, reversed);
     persist(`ennvo_offline_msgs_${conversationId}`, reversed.slice(-50), 1200);
     callback(reversed, removedIds);
   }, (err) => {
@@ -902,19 +933,27 @@ const getConversationTime = (item: any) => {
 };
 
 export const subscribeConversations = (userId: string, callback: (conversations: Conversation[]) => void) => {
-  // 1. Instant Offline Cache Load
-  try {
-    const cached = localStorage.getItem(`ennvo_offline_convs_${userId}`);
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        callback(dedupeConversations(parsed).sort((a: any, b: any) => getConversationTime(b) - getConversationTime(a)));
+  // 1. Instant synchronous memory cache hit
+  const memConvs = conversationListMemoryCache.get(userId);
+  if (memConvs && memConvs.length > 0) {
+    callback(memConvs);
+  } else {
+    // 2. Offline localStorage fallback
+    try {
+      const cached = localStorage.getItem(`ennvo_offline_convs_${userId}`);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const sorted = dedupeConversations(parsed).sort((a: any, b: any) => getConversationTime(b) - getConversationTime(a));
+          conversationListMemoryCache.set(userId, sorted);
+          callback(sorted);
+        }
       }
-    }
-  } catch (e) {}
+    } catch (e) {}
+  }
 
   const q = query(
-    collection(db, 'conversations'), 
+    collection(db, 'conversations'),
     where('participantIds', 'array-contains', userId)
   );
 
@@ -922,9 +961,8 @@ export const subscribeConversations = (userId: string, callback: (conversations:
     const conversations = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Conversation));
     const deduped = dedupeConversations(conversations);
     deduped.sort((a: any, b: any) => getConversationTime(b) - getConversationTime(a));
-    // Keep the newest copy in memory: sending a message then no longer needs
-    // a server round trip just to read the conversation metadata.
     deduped.forEach((c: any) => conversationCache.set(c.id, c));
+    conversationListMemoryCache.set(userId, deduped);
     persist(`ennvo_offline_convs_${userId}`, deduped, 1200);
     callback(deduped);
   }, (err) => {

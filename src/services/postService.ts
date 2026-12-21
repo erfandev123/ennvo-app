@@ -513,7 +513,7 @@ export const toggleLike = async (postId: string, userId: string, user?: { name?:
     const likeDoc = await getDoc(likeRef);
     if (likeDoc.exists()) {
       await deleteDoc(likeRef);
-      await updateDoc(postRef, { likesCount: increment(-1) });
+      await updateDoc(postRef, { likesCount: increment(-1) }).catch(() => {});
       return false;
     } else {
       await setDoc(likeRef, { 
@@ -522,11 +522,11 @@ export const toggleLike = async (postId: string, userId: string, user?: { name?:
         userName: user?.name || 'User',
         userAvatar: user?.avatar || ''
       });
-      await updateDoc(postRef, { likesCount: increment(1) });
+      await updateDoc(postRef, { likesCount: increment(1) }).catch(() => {});
       return true;
     }
   } catch (error: any) {
-    throw new Error(error.message);
+    throw new Error(error?.message || 'Could not update reaction');
   }
 };
 
@@ -544,9 +544,9 @@ export const toggleRepost = async (
     const repostDoc = await getDoc(repostRef);
     if (repostDoc.exists() && text === undefined) {
       await deleteDoc(repostRef);
-      await deleteDoc(userRepostRef);
-      await updateDoc(postRef, { repostsCount: increment(-1) });
-      return false; // Not reposted anymore
+      await deleteDoc(userRepostRef).catch(() => {});
+      await updateDoc(postRef, { repostsCount: increment(-1) }).catch(() => {});
+      return false;
     } else {
       const payload = {
         createdAt: serverTimestamp(),
@@ -556,14 +556,14 @@ export const toggleRepost = async (
         text: text ? text.trim() : ''
       };
       await setDoc(repostRef, payload);
-      await setDoc(userRepostRef, payload);
+      await setDoc(userRepostRef, payload).catch(() => {});
       if (!repostDoc.exists()) {
-        await updateDoc(postRef, { repostsCount: increment(1) });
+        await updateDoc(postRef, { repostsCount: increment(1) }).catch(() => {});
       }
-      return true; // Reposted successfully
+      return true;
     }
   } catch (error: any) {
-    throw new Error(error.message);
+    throw new Error(error?.message || 'Could not repost right now');
   }
 };
 
@@ -605,28 +605,26 @@ export const addComment = async (
   extraData?: { imageUrl?: string; audioUrl?: string; audioDuration?: number; stickerUrl?: string; replyToName?: string; replyToAuthorId?: string }
 ) => {
   try {
-    // Check if user is allowed to comment on this post
     const postSnap = await getDoc(doc(db, 'posts', postId));
     if (!postSnap.exists()) throw new Error("Post not found");
     const postData = postSnap.data();
     const postAuthorId = postData?.authorId;
 
     if (postAuthorId && postAuthorId !== userId) {
-      const { isUserBlocked } = await import('./followService');
-      const blocked = await isUserBlocked(postAuthorId, userId);
+      const { isUserBlocked, isFollowing } = await import('./followService');
+      const blocked = await isUserBlocked(postAuthorId, userId).catch(() => false);
       if (blocked) {
         throw new Error("You cannot comment on this post.");
       }
 
-      const authorDoc = await getDoc(doc(db, 'users', postAuthorId));
-      if (authorDoc.exists()) {
+      const authorDoc = await getDoc(doc(db, 'users', postAuthorId)).catch(() => null);
+      if (authorDoc && authorDoc.exists()) {
         const authorData = authorDoc.data();
         const whoCanComment = authorData.whoCanComment || authorData.settings?.whoCanComment || 'everyone';
-        if (whoCanComment === 'no_one') {
+        if (whoCanComment === 'no_one' || whoCanComment === 'nobody') {
           throw new Error("Comments are turned off for this post.");
-        } else if (whoCanComment === 'friends') {
-          const { isFollowing } = await import('./followService');
-          const isUserFollowing = await isFollowing(postAuthorId, userId);
+        } else if (whoCanComment === 'friends' || whoCanComment === 'followers') {
+          const isUserFollowing = await isFollowing(postAuthorId, userId).catch(() => true);
           if (!isUserFollowing) {
             throw new Error("Only friends can comment on this post.");
           }
@@ -641,19 +639,20 @@ export const addComment = async (
       text,
       createdAt: serverTimestamp(),
       parentId: parentId || null,
+      likesCount: 0,
       ...(extraData || {})
     };
 
     const docRef = await addDoc(collection(db, 'posts', postId, 'comments'), commentData);
-    await updateDoc(doc(db, 'posts', postId), { commentsCount: increment(1) });
+    await updateDoc(doc(db, 'posts', postId), { commentsCount: increment(1) }).catch(() => {});
 
-    // Detect mentions in comment
+    // Detect mentions in comment asynchronously without blocking UI
     const postMedia = postData?.media?.[0] || null;
-    await detectMentions(text, user, postId, postMedia, docRef.id);
+    detectMentions(text, user, postId, postMedia, docRef.id).catch(() => {});
 
     return { id: docRef.id, ...commentData };
   } catch (error: any) {
-    throw new Error(error.message);
+    throw new Error(error?.message || 'Failed to post comment');
   }
 };
 
@@ -666,9 +665,9 @@ export const getComments = async (postId: string) => {
 export const deleteComment = async (postId: string, commentId: string) => {
   try {
     await deleteDoc(doc(db, 'posts', postId, 'comments', commentId));
-    await updateDoc(doc(db, 'posts', postId), { commentsCount: increment(-1) });
+    await updateDoc(doc(db, 'posts', postId), { commentsCount: increment(-1) }).catch(() => {});
   } catch (error: any) {
-    throw new Error(error.message);
+    throw new Error(error?.message || 'Could not delete comment');
   }
 };
 
@@ -680,15 +679,15 @@ export const toggleCommentLike = async (postId: string, commentId: string, userI
     const likeDoc = await getDoc(likeRef);
     if (likeDoc.exists()) {
       await deleteDoc(likeRef);
-      await updateDoc(commentRef, { likesCount: increment(-1) });
+      await updateDoc(commentRef, { likesCount: increment(-1) }).catch(() => {});
       return false;
     } else {
       await setDoc(likeRef, { createdAt: serverTimestamp() });
-      await updateDoc(commentRef, { likesCount: increment(1) });
+      await updateDoc(commentRef, { likesCount: increment(1) }).catch(() => {});
       return true;
     }
   } catch (error: any) {
-    throw new Error(error.message);
+    throw new Error(error?.message || 'Could not update comment like');
   }
 };
 
@@ -700,15 +699,15 @@ export const toggleFavorite = async (postId: string, userId: string) => {
     const favDoc = await getDoc(favRef);
     if (favDoc.exists()) {
       await deleteDoc(favRef);
-      await updateDoc(postRef, { favoritesCount: increment(-1) });
+      await updateDoc(postRef, { favoritesCount: increment(-1) }).catch(() => {});
       return false;
     } else {
       await setDoc(favRef, { createdAt: serverTimestamp() });
-      await updateDoc(postRef, { favoritesCount: increment(1) });
+      await updateDoc(postRef, { favoritesCount: increment(1) }).catch(() => {});
       return true;
     }
   } catch (error: any) {
-    throw new Error(error.message);
+    throw new Error(error?.message || 'Could not save post');
   }
 };
 

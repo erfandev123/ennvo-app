@@ -1505,6 +1505,12 @@ export default function Home() {
       setStories(newStories);
       setIsStoriesLoading(false);
     });
+    const handleStoryDeleted = (event: Event) => {
+      const storyId = (event as CustomEvent)?.detail?.storyId;
+      if (!storyId) return;
+      setStories((prev) => prev.filter((s) => s.id !== storyId));
+    };
+    window.addEventListener('ennvo:story-deleted', handleStoryDeleted);
     const cached = useAppStore.getState().cachedReels;
     if (cached && cached.length > 0) {
       setFallbackReels(cached.slice(0, 4));
@@ -1513,6 +1519,7 @@ export default function Home() {
     return () => {
       unsubscribeFeed();
       unsubscribeStories();
+      window.removeEventListener('ennvo:story-deleted', handleStoryDeleted);
     };
   }, [currentUser?.uid]);
 

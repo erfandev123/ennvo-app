@@ -58,6 +58,14 @@ import {
   resolveShareTargetPayload,
   upsertBoundedCommentCache,
 } from '../utils/pcUiUtils';
+import {
+  PinchTransformState,
+  DEFAULT_PINCH_STATE,
+  beginPinchGesture,
+  updatePinchGesture,
+  resetPinchGesture,
+  shouldHideOverlaysForPinch,
+} from '../utils/reelPinchZoom';
 import { useAppStore } from '../store';
 import { db } from '../firebase';
 import { 
@@ -278,8 +286,8 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
   
   const [swipeX, setSwipeX] = useState(0);
   const [isSwiping, setIsSwiping] = useState(false);
-  const [isCleanZoom, setIsCleanZoom] = useState(false);
-  const pinchStartDist = useRef<number>(0);
+  const [pinchState, setPinchState] = useState<PinchTransformState>(() => DEFAULT_PINCH_STATE);
+  const isCleanZoom = shouldHideOverlaysForPinch(pinchState);
 
   const [isSongSaved, setIsSongSaved] = useState(false);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
@@ -353,6 +361,10 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
     // Only allow on mobile
     if (typeof window !== "undefined" && window.innerWidth >= 768) return;
     if (isImageReel) return;
+    if ("touches" in e && e.touches.length >= 2) {
+      if (speedTimerRef.current) clearTimeout(speedTimerRef.current);
+      return;
+    }
 
     if ("touches" in e && e.touches.length > 0) {
       holdTouchStartPos.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
@@ -1021,17 +1033,30 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
     if (e.touches.length === 1) {
       touchStartX.current = e.touches[0].clientX;
       touchStartY.current = e.touches[0].clientY;
-      pinchStartDist.current = 0;
-    } else if (e.touches.length === 2) {
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      pinchStartDist.current = dist;
+    } else if (e.touches.length >= 2) {
+      if (speedTimerRef.current) clearTimeout(speedTimerRef.current);
+      setIs2XSpeed(false);
+      setIsSwiping(false);
+      setSwipeX(0);
+      const a = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      const b = { x: e.touches[1].clientX, y: e.touches[1].clientY };
+      setPinchState((prev) => beginPinchGesture(a, b, prev.scale));
     }
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length >= 2) {
+      const a = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      const b = { x: e.touches[1].clientX, y: e.touches[1].clientY };
+      const rect = containerRef.current?.getBoundingClientRect();
+      const vw = rect?.width || (typeof window !== 'undefined' ? window.innerWidth : 390);
+      const vh = rect?.height || (typeof window !== 'undefined' ? window.innerHeight : 844);
+      setPinchState((prev) => updatePinchGesture(prev, a, b, vw, vh));
+      return;
+    }
+
+    if (pinchState.active) return;
+
     if (e.touches.length === 1 && touchStartX.current) {
       const deltaX = e.touches[0].clientX - touchStartX.current;
       const deltaY = e.touches[0].clientY - touchStartY.current;
@@ -1050,18 +1075,13 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
         setIsSwiping(true);
         setSwipeX(deltaX);
       }
-    } else if (e.touches.length === 2 && pinchStartDist.current > 0) {
-      const dist = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      if (dist - pinchStartDist.current > 20) {
-        setIsCleanZoom(true);
-      }
     }
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
+    if (e.touches.length < 2 && (pinchState.active || pinchState.scale > 1)) {
+      setPinchState(resetPinchGesture());
+    }
     if (isSwiping && swipeX < -70) {
       // Smoothly animate off screen to left
       setIsSwiping(false);
@@ -1078,13 +1098,11 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
     }
     touchStartX.current = 0;
     touchStartY.current = 0;
-    pinchStartDist.current = 0;
   };
 
   const handleTap = (e: React.MouseEvent) => {
-    // If clean zoom is active, tapping anywhere restores normal UI mode!
     if (isCleanZoom) {
-      setIsCleanZoom(false);
+      setPinchState(resetPinchGesture());
       return;
     }
 
@@ -1401,16 +1419,17 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          className={`relative w-full ${isModal ? 'h-full self-start' : 'h-full'} ${desktopBoxSizingClass} bg-black md:bg-[#dcebff] dark:md:bg-[#111622] sm:rounded-[4px] md:rounded-[22px] overflow-hidden shadow-none border-0 md:ring-1 md:ring-sky-200/75 dark:md:ring-white/10 cursor-pointer flex justify-center group/video shrink-0 transition-transform duration-200 ease-out origin-center ${showComments && !isDesktopViewport ? 'scale-[0.88] -translate-y-4 rounded-xl shadow-2xl md:scale-100 md:translate-y-0 md:rounded-[22px]' : ''}`}
+          onTouchCancel={handleTouchEnd}
+          className={`relative w-full ${isModal ? 'h-full self-start' : 'h-full'} ${desktopBoxSizingClass} bg-black md:bg-[#dcebff] dark:md:bg-[#111622] sm:rounded-[4px] md:rounded-[22px] overflow-hidden shadow-none border-0 md:ring-1 md:ring-sky-200/75 dark:md:ring-white/10 cursor-pointer flex justify-center group/video shrink-0 transition-transform duration-200 ease-out origin-center ${pinchState.active ? 'touch-none' : ''} ${showComments && !isDesktopViewport ? 'scale-[0.88] -translate-y-4 rounded-xl shadow-2xl md:scale-100 md:translate-y-0 md:rounded-[22px]' : ''}`}
         >
           {isExternalAudioSong && <audio ref={audioRef} src={reelSong.url} loop playsInline preload={playing ? "auto" : "none"} className="hidden" />}
           
           {isImageReel ? (
             <div 
-              onTouchStart={(e) => e.stopPropagation()}
-              onTouchMove={(e) => e.stopPropagation()}
-              onTouchEnd={(e) => e.stopPropagation()}
-              className={`w-full h-full flex overflow-x-auto snap-x snap-mandatory hide-scrollbar touch-pan-x transition-transform duration-200 ease-out ${isCleanZoom ? 'scale-[1.08] sm:scale-110' : ''}`}
+              onTouchStart={(e) => { if (e.touches.length === 1) e.stopPropagation(); }}
+              onTouchMove={(e) => { if (e.touches.length === 1) e.stopPropagation(); }}
+              onTouchEnd={(e) => { if (e.touches.length === 0 && !pinchState.active) e.stopPropagation(); }}
+              className={`w-full h-full flex overflow-x-auto snap-x snap-mandatory hide-scrollbar ${pinchState.active ? 'touch-none' : 'touch-pan-x'}`}
               onScroll={(e) => {
                 const el = e.currentTarget;
                 const index = Math.round(el.scrollLeft / el.clientWidth);
@@ -1429,9 +1448,12 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
                         }
                       }
                     }}
-                    className={`relative z-10 w-full h-full object-cover transition-transform duration-200 ${
-                      isCleanZoom ? 'scale-[1.08] sm:scale-110' : ''
-                    }`}
+                    style={{
+                      transform: `translate3d(${pinchState.panX}px, ${pinchState.panY}px, 0) scale(${pinchState.scale})`,
+                      transition: pinchState.active ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      willChange: 'transform',
+                    }}
+                    className="relative z-10 w-full h-full object-cover origin-center"
                     alt=""
                   />
                 </div>
@@ -1470,10 +1492,13 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
                 onCanPlay={() => setIsBuffering(false)}
                 onTimeUpdate={handleTimeUpdate}
                 onLoadedMetadata={handleLoadedMetadata}
-                className={`relative z-10 w-full h-full mx-auto ${
+                style={{
+                  transform: `translate3d(${pinchState.panX}px, ${pinchState.panY}px, 0) scale(${pinchState.scale})`,
+                  transition: pinchState.active ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  willChange: 'transform',
+                }}
+                className={`relative z-10 w-full h-full mx-auto origin-center ${
                   (reel as any).aspectRatioFit === 'contain' ? 'object-contain bg-transparent' : 'object-cover'
-                } transition-transform duration-300 ease-out ${
-                  isCleanZoom ? 'scale-[1.08] sm:scale-110' : ''
                 }`}
               />
             </div>

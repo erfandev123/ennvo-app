@@ -853,13 +853,12 @@ export const onAuthChange = (callback: (user: User | null) => void) => {
         } catch (e) {}
       });
     } else {
-      // Anonymous user or signed out - check if a real user profile was previously active
+      // Anonymous user or signed out - check if a real user profile was previously active and still exists
       try {
         const raw = localStorage.getItem('ennvo_last_active_user_v1');
         if (raw) {
           const saved = JSON.parse(raw);
           if (saved && saved.uid && saved.name && saved.name !== 'User') {
-            // Subscribe to real saved user document
             const userDocRef = doc(db, 'users', saved.uid);
             userUnsub = onSnapshot(userDocRef, (snap) => {
               if (snap.exists()) {
@@ -867,10 +866,16 @@ export const onAuthChange = (callback: (user: User | null) => void) => {
                 localStorage.setItem('ennvo_last_active_user_v1', JSON.stringify(liveData));
                 callback(liveData);
               } else {
-                callback(saved);
+                try {
+                  localStorage.removeItem('ennvo_last_active_user_v1');
+                } catch {}
+                callback(null);
               }
             }, () => {
-              callback(saved);
+              try {
+                localStorage.removeItem('ennvo_last_active_user_v1');
+              } catch {}
+              callback(null);
             });
             return;
           }

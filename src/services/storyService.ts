@@ -232,19 +232,33 @@ export const getStory = async (storyId: string): Promise<Story | null> => {
   }
 };
 
-export const deleteStory = async (storyId: string) => {
+export const deleteStory = async (storyId: string): Promise<void> => {
+  if (!storyId) return;
+  await ensureFirebaseAuth();
+  const storyRef = doc(db, "stories", storyId);
+  let mediaUrlToDelete = "";
+  let thumbUrlToDelete = "";
   try {
-    const storyRef = doc(db, "stories", storyId);
     const storySnap = await getDoc(storyRef);
     if (storySnap.exists()) {
       const data = storySnap.data();
-      if (data.mediaUrl) {
-        deleteMedia(data.mediaUrl).catch(e => console.warn('Story media delete warning:', e));
-      }
+      mediaUrlToDelete = data?.mediaUrl || "";
+      thumbUrlToDelete = data?.thumbnailUrl || "";
     }
-    await deleteDoc(storyRef);
-  } catch (err) {
-    console.warn('Delete story error:', err);
-    await deleteDoc(doc(db, "stories", storyId)).catch(() => {});
+  } catch (readErr) {
+    console.warn("Story pre-delete metadata read warning:", readErr);
+  }
+
+  await deleteDoc(storyRef);
+
+  if (mediaUrlToDelete) {
+    deleteMedia(mediaUrlToDelete).catch((e) => console.warn("Story media delete warning:", e));
+  }
+  if (thumbUrlToDelete && thumbUrlToDelete.startsWith("http")) {
+    deleteMedia(thumbUrlToDelete).catch((e) => console.warn("Story thumbnail delete warning:", e));
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("ennvo:story-deleted", { detail: { storyId } }));
   }
 };

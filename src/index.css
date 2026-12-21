@@ -189,6 +189,20 @@ button, a, input, select, textarea {
   will-change: transform, opacity;
 }
 
+/* Ultra-fast rendering boost: avoid heavy GPU backdrop readback lag on mobile/WebView */
+@media (hover: none), (max-width: 768px) {
+  .backdrop-blur-2xl,
+  .backdrop-blur-xl,
+  .backdrop-blur-lg {
+    backdrop-filter: blur(8px) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
+  }
+  .backdrop-blur-md {
+    backdrop-filter: blur(6px) !important;
+    -webkit-backdrop-filter: blur(6px) !important;
+  }
+}
+
 /* Facebook-style shimmer wave */
 @keyframes fb-shimmer {
   0% {
@@ -806,35 +820,39 @@ video::-webkit-media-controls-enclosure {
   pointer-events: none !important;
 }
 
-/* Clean Fast Frosted Chat Input with Crisp Blue Border (No Outer Glow) */
+/* Clean Borderless Frosted Chat Input Pill (Zero Black Border, Fast GPU Layer) */
 .ultra-glass-chat-container {
   backdrop-filter: blur(14px) saturate(160%);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
-  background: rgba(255, 255, 255, 0.84) !important;
-  border: 1.5px solid rgba(10, 132, 255, 0.45) !important;
-  box-shadow: none !important;
+  background: rgba(255, 255, 255, 0.9) !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: 0 2px 14px rgba(15, 23, 42, 0.06) !important;
   border-radius: 26px;
-  transform: translateZ(0);
-  -webkit-transform: translateZ(0);
-  transition: background-color 0.14s ease, border-color 0.14s ease;
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .ultra-glass-chat-container:focus-within {
-  background: rgba(255, 255, 255, 0.96) !important;
-  border-color: #0a84ff !important;
-  box-shadow: none !important;
+  background: rgba(255, 255, 255, 0.98) !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: 0 4px 18px rgba(10, 132, 255, 0.10) !important;
 }
 
 .ultra-glass-chat-container.ultra-glass-dark {
-  background: rgba(20, 24, 34, 0.82) !important;
-  border: 1.5px solid rgba(56, 189, 248, 0.48) !important;
-  box-shadow: none !important;
+  background: rgba(22, 27, 38, 0.86) !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: 0 2px 16px rgba(0, 0, 0, 0.22) !important;
 }
 
 .ultra-glass-chat-container.ultra-glass-dark:focus-within {
-  background: rgba(24, 29, 41, 0.94) !important;
-  border-color: #38bdf8 !important;
-  box-shadow: none !important;
+  background: rgba(26, 32, 46, 0.95) !important;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: 0 4px 20px rgba(56, 189, 248, 0.12) !important;
 }
 
 /* iOS Ultra Liquid Glass Floating Header Capsules - Matched with Input Box */

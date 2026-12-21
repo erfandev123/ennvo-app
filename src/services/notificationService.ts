@@ -58,12 +58,15 @@ export const sendNotification = async (
       : undefined;
     notifyUser({
       targetUserId: targetUid,
+      recipientUid: targetUid,
       type: 'activity',
       title: actor.name || 'Ennvo',
       body: activityBody(type, { postMedia, content, targetType }),
       avatar: actor.avatar || '',
-      // Native Notifier opens this URL directly, so a like/comment tap lands on
-      // the post and a follow tap lands on the actor's profile.
+      postId: postId ?? undefined,
+      activityType: type,
+      targetType: targetType ?? undefined,
+      postMedia: postMedia ?? undefined,
       url: activityUrl({
         type,
         actorId: actor.uid,
@@ -72,7 +75,7 @@ export const sendNotification = async (
         targetType,
         notifId: notifRef.id,
       }),
-    } as any);
+    });
   } catch (error: any) {
     console.warn('[NotificationService] sendNotification error:', error);
   }

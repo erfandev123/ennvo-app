@@ -1,19 +1,23 @@
 /**
- * Client side of the Ennvo push gateway (no-op unless VITE_PUSH_API is configured).
+ * Client side of the Ennvo push gateway.
+ * Uses VITE_PUSH_API if provided, otherwise falls back to same-origin `/api/push`
+ * so Web Ennvo hosted on Vercel works automatically with zero extra server setup.
  */
 import { auth } from '../firebase';
 
-const getPushEndpoint = (): string | null => {
+const getPushEndpoint = (): string => {
   const configured = (import.meta as any)?.env?.VITE_PUSH_API as string | undefined;
   if (configured && configured.trim().length > 0) {
-    return `${configured.replace(/\/+$/, '')}/api/push`;
+    const clean = configured.trim().replace(/\/+$/, '');
+    return clean.endsWith('/api/push') ? clean : `${clean}/api/push`;
   }
-  return null;
+  return '/api/push';
 };
 
 export type PushPayload = {
   targetUserId: string;
-  type: 'message' | 'call' | 'activity';
+  recipientUid?: string;
+  type: 'message' | 'call' | 'activity' | 'song';
   title?: string;
   body?: string;
   messageType?: string;
@@ -22,22 +26,36 @@ export type PushPayload = {
   name?: string;
   callType?: string;
   callId?: string;
+  postId?: string;
+  songId?: string;
+  commentId?: string;
+  parentId?: string;
+  activityType?: string;
+  targetType?: string;
+  postMedia?: string;
   url?: string;
 };
 
 export const notifyUser = (payload: PushPayload): void => {
   const endpoint = getPushEndpoint();
-  if (!endpoint) return;
+  const recipientUid = (payload.recipientUid || payload.targetUserId || '').trim();
+  if (!recipientUid) return;
 
   (async () => {
     try {
       const user = auth.currentUser;
-      if (!user) return;
+      if (!user || user.uid === recipientUid) return;
       const token = await user.getIdToken();
       await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(payload),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          ...payload,
+          recipientUid,
+        }),
         keepalive: true,
       });
     } catch {

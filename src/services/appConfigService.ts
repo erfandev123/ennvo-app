@@ -6,6 +6,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 
 export interface WebAppConfig {
+  apiBaseUrl?: string;
   maintenance: {
     enabled: boolean;
     message: string;
@@ -16,6 +17,7 @@ export interface WebAppConfig {
 }
 
 const DEFAULT_CONFIG: WebAppConfig = {
+  apiBaseUrl: '',
   maintenance: {
     enabled: false,
     message: 'Ennvo is undergoing scheduled maintenance for speed improvements. We will be back shortly!'
@@ -42,8 +44,19 @@ export const subscribeAppConfig = (cb: ConfigSubscriber) => {
   const unsub = onSnapshot(doc(db, 'appConfig', 'android'), (snapshot) => {
     if (snapshot.exists()) {
       const data = snapshot.data() as Partial<WebAppConfig>;
+      const remoteApi = typeof data.apiBaseUrl === 'string' ? data.apiBaseUrl.trim().replace(/\/$/, '') : '';
+      if (typeof window !== 'undefined') {
+        try {
+          if (remoteApi && remoteApi.startsWith('http')) {
+            localStorage.setItem('ennvo_backend_url', remoteApi);
+          } else {
+            localStorage.removeItem('ennvo_backend_url');
+          }
+        } catch {}
+      }
       currentConfig = {
         ...DEFAULT_CONFIG,
+        apiBaseUrl: remoteApi,
         maintenance: { ...DEFAULT_CONFIG.maintenance, ...(data.maintenance || {}) },
         rtc: data.rtc?.iceServers ? data.rtc : DEFAULT_CONFIG.rtc
       };

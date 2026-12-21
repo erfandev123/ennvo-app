@@ -1346,11 +1346,18 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
   }, [currentIndex]);
 
   const handleDelete = async () => {
-    import('./services/storyService').then(s => s.deleteStory(currentStory.id));
-    if (storiesList.length > 1) {
-      handleNext();
-    } else {
-      onClose();
+    if (!currentStory?.id) return;
+    try {
+      const { deleteStory } = await import('./services/storyService');
+      await deleteStory(currentStory.id);
+      if (storiesList.length > 1) {
+        handleNext();
+      } else {
+        onClose();
+      }
+    } catch (err: any) {
+      setSongToast(err?.message || 'Failed to delete story. Please try again.');
+      setTimeout(() => setSongToast(null), 3000);
     }
   };
 
@@ -1658,7 +1665,7 @@ const StoryViewer = memo(({ story, onClose }: { story: any, onClose: () => void 
               >
                 {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
               </button>
-              {currentUser?.uid === currentStory.authorId && (
+              {(currentUser?.uid && (currentUser.uid === currentStory.authorId || currentUser.uid === currentStory.authorUID || currentUser.uid === currentStory.userId)) && (
                 <button 
                   type="button"
                   onClick={handleDelete} 

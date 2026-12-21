@@ -210,7 +210,7 @@ export const uploadMedia = async (
  */
 export const deleteMedia = async (urlOrPath: string): Promise<boolean> => {
   try {
-    if (!urlOrPath) return false;
+    if (!urlOrPath || urlOrPath.startsWith('data:') || urlOrPath.startsWith('blob:')) return false;
     if (urlOrPath.includes('firebasestorage.googleapis.com')) {
       const [{ ref, deleteObject }, storage] = await Promise.all([
         import('firebase/storage'),
@@ -220,7 +220,7 @@ export const deleteMedia = async (urlOrPath: string): Promise<boolean> => {
       await deleteObject(storageRef);
       return true;
     }
-    const endpoint = getApiEndpoint('/api/delete-media');
+    const endpoint = getApiEndpoint('/api/delete-r2');
     await axios.post(endpoint, { url: urlOrPath }).catch(() => {});
     return true;
   } catch (err) {
