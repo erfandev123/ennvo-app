@@ -206,16 +206,21 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
       <button
         type="button"
         onClick={() => handleNavigate('home')}
-        className="w-full flex items-center gap-3 px-2.5 h-11 rounded-2xl cursor-pointer transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06] shrink-0"
+        className="ultra-glass-pc-item group shrink-0"
         title="Ennvo Home"
+        aria-label="Ennvo Home"
       >
-        <img
-          src="/images/ennvo-circle-64.png?v=7"
-          alt="Ennvo"
-          loading="eager"
-          decoding="async"
-          className="w-9 h-9 rounded-full object-cover shadow-xs ring-1 ring-white/80 bg-sky-500 shrink-0"
-        />
+        <span className="relative w-11 h-11 flex items-center justify-center shrink-0">
+          <span className="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center bg-[#0a84ff]/10">
+            <img
+              src="/images/ennvo-circle-192.png?v=8"
+              alt="Ennvo"
+              loading="eager"
+              decoding="async"
+              className="w-full h-full object-contain scale-[0.94]"
+            />
+          </span>
+        </span>
         <span className="ultra-glass-pc-label font-brand text-[20px] font-semibold tracking-[-0.04em] lowercase text-slate-900 dark:text-white">
           ennvo
         </span>
