@@ -37,12 +37,11 @@ export const DashboardPage: React.FC<{ lang: Language }> = ({ lang }) => {
     loadData();
   }, []);
 
-  // Time-series mock trend points for Recharts/SVG visualization
-  const trendData = range === '7d' 
-    ? [20, 32, 45, 58, 62, 79, 94] 
-    : range === '30d' 
-    ? [10, 18, 25, 40, 55, 68, 80, 95, 110, 125, 140, 155]
-    : [5, 12, 28, 45, 75, 110, 150, 190, 240, 310];
+  const trendSeries =
+    stats?.trendSeries && stats.trendSeries.length > 0
+      ? stats.trendSeries
+      : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((label) => ({ label, value: 0 }));
+  const maxTrend = Math.max(1, ...trendSeries.map((pt) => pt.value));
 
   return (
     <div className="space-y-6">
@@ -58,7 +57,7 @@ export const DashboardPage: React.FC<{ lang: Language }> = ({ lang }) => {
             </span>
           </div>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-            Real-time telemetry, user engagement metrics, and infrastructure capacity.
+            Real-time database, messaging, reels, stories, and Cloudflare R2 media metrics.
           </p>
         </div>
 
@@ -97,7 +96,7 @@ export const DashboardPage: React.FC<{ lang: Language }> = ({ lang }) => {
           <div className="flex items-center justify-between text-purple-600 dark:text-purple-400 mb-3">
             <Users className="w-5 h-5" />
             <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full flex items-center">
-              +14% <ArrowUpRight className="w-3 h-3 ml-0.5" />
+              +{stats?.newToday ?? 0} today
             </span>
           </div>
           <div className="text-2xl font-black text-gray-900 dark:text-white mb-0.5">
@@ -162,7 +161,7 @@ export const DashboardPage: React.FC<{ lang: Language }> = ({ lang }) => {
 
       {/* Secondary Metrics Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        {/* Posts & Reels */}
+        {/* Posts, Reels & Stories */}
         <div className="bg-white dark:bg-gray-900 p-4 rounded-2xl border border-gray-100 dark:border-white/5 shadow-xs">
           <div className="flex items-center space-x-2 text-pink-600 dark:text-pink-400 mb-2">
             <Video className="w-4 h-4" />
@@ -172,7 +171,7 @@ export const DashboardPage: React.FC<{ lang: Language }> = ({ lang }) => {
             {stats?.postsToday ?? 0}
           </div>
           <div className="text-[11px] text-gray-400 mt-1">
-            Reels: {stats?.reelsToday ?? 0}
+            Reels: {stats?.reelsToday ?? 0} · Stories: {stats?.storiesCount ?? 0}
           </div>
         </div>
 
@@ -186,7 +185,7 @@ export const DashboardPage: React.FC<{ lang: Language }> = ({ lang }) => {
             {stats?.messagesToday ?? 0}
           </div>
           <div className="text-[11px] text-gray-400 mt-1">
-            Direct & Group chats
+            Active threads (24h)
           </div>
         </div>
 
@@ -200,7 +199,7 @@ export const DashboardPage: React.FC<{ lang: Language }> = ({ lang }) => {
             {stats?.callsToday ?? 0}
           </div>
           <div className="text-[11px] text-gray-400 mt-1">
-            HD Audio & Video
+            WebRTC Audio &amp; Video
           </div>
         </div>
 
@@ -214,44 +213,43 @@ export const DashboardPage: React.FC<{ lang: Language }> = ({ lang }) => {
             {formatFileSize(stats?.storageUsedBytes || 0)}
           </div>
           <div className="text-[11px] text-gray-400 mt-1">
-            Cloudflare R2 Bucket
+            Local Cache &amp; R2 Assets
           </div>
         </div>
       </div>
 
-      {/* Engagement Curve Visualizer (7 / 30 / 90 days) */}
+      {/* Live 7-Day Activity Curve from Firestore */}
       <div className="bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-100 dark:border-white/5 shadow-sm">
         <div className="flex items-center justify-between mb-6">
           <div>
             <h3 className="text-base font-bold text-gray-900 dark:text-white">
-              Platform Growth & Activity Curve ({range.toUpperCase()})
+              Live Platform Activity ({range.toUpperCase()})
             </h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-              Daily signups, active users, and message throughput aggregated by Cloud Functions.
+              Real daily volume across signups, posts, reels, stories, and calls from Firestore.
             </p>
           </div>
           <div className="flex items-center space-x-2 text-xs font-semibold text-purple-600 dark:text-purple-400">
             <Sparkles className="w-4 h-4" />
-            <span>Target: 99.98% SLA</span>
+            <span>Comments: {stats?.commentsToday ?? 0}</span>
           </div>
         </div>
 
-        {/* SVG Sparkline Graph */}
         <div className="h-44 w-full flex items-end justify-between gap-2 pt-6 pb-2 px-2 bg-gray-50/70 dark:bg-gray-800/40 rounded-2xl border border-gray-100 dark:border-white/5">
-          {trendData.map((val, idx) => {
-            const heightPercent = Math.min(100, Math.max(12, (val / Math.max(...trendData)) * 100));
+          {trendSeries.map((pt, idx) => {
+            const heightPercent = Math.min(100, Math.max(8, (pt.value / maxTrend) * 100));
             return (
               <div key={idx} className="flex-1 flex flex-col items-center gap-2 group h-full justify-end">
-                <div 
+                <div
                   style={{ height: `${heightPercent}%` }}
-                  className="w-full max-w-[28px] bg-gradient-to-t from-purple-600 to-indigo-500 rounded-lg group-hover:from-purple-500 group-hover:to-pink-500 transition-all relative cursor-pointer"
+                  className="w-full max-w-[36px] bg-gradient-to-t from-purple-600 to-indigo-500 rounded-lg group-hover:from-purple-500 group-hover:to-pink-500 transition-all relative cursor-pointer"
                 >
                   <div className="absolute -top-7 left-1/2 -translate-x-1/2 bg-gray-900 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-md opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-10">
-                    {val} pts
+                    {pt.value} events
                   </div>
                 </div>
                 <span className="text-[10px] font-medium text-gray-400">
-                  {idx + 1}
+                  {pt.label}
                 </span>
               </div>
             );

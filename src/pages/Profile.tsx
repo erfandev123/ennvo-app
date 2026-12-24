@@ -2,8 +2,12 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { doc, onSnapshot, query, collection, where, orderBy, getDocs, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import { db } from '../firebase';
-import { Settings, Grid, Bookmark, UserSquare, Link as LinkIcon, Heart, MessageCircle, PlaySquare, Play, ArrowLeft, Globe, MoreHorizontal, Send, CheckCircle2, UserPlus, UserCheck, UserMinus, X, Lock, Eye, Loader2, Music, Image as ImageIcon, Sparkles, Camera, ChevronDown, ChevronLeft, ChevronRight, Plus, Pencil } from 'lucide-react';
+import { Settings, Grid, Bookmark, UserSquare, Link as LinkIcon, Heart, MessageCircle, PlaySquare, Play, ArrowLeft, Globe, MoreHorizontal, Send, CheckCircle2, UserPlus, UserCheck, UserMinus, X, Lock, Eye, Loader2, Music, Image as ImageIcon, Sparkles, Camera, ChevronDown, ChevronLeft, ChevronRight, Plus, Pencil, Film, Upload, Download } from 'lucide-react';
 import { useAppStore } from '../store';
+import { useSongPlayerStore } from '../stores/songPlayerStore';
+import { fetchUserPhotoLabUploads, fetchUserSongLabUploads } from '../services/labService';
+import type { PhotoLabItem } from '../utils/photoLab';
+import type { SongLabTrack } from '../utils/songLab';
 import { PostItem } from '../components/PostItem';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { ReelCoverThumbnail } from '../components/ReelCoverThumbnail';
@@ -112,8 +116,8 @@ const UserRowWithFollow = React.memo(({ user, currentUser, onSelectUser }: { use
 });
 
 export default function Profile() {
-  const [activeTab, setActiveTab] = useState<'posts' | 'reels' | 'saved' | 'reposts' | 'private'>('reels');
-  const { viewingUser, setViewingUser, setViewingMedia, setViewingPost, setViewingReel, setViewingReelList, setViewingReelContext, currentUser, setCurrentUser, pushPage, popPage, setActiveChat, cachedProfilePosts, setCachedProfilePosts, cachedSavedPosts, setCachedSavedPosts, setIsBottomNavHidden, setSelectedCreateSong, setShowAccountSwitcherModal } = useAppStore(useShallow((s: any) => ({ viewingUser: s.viewingUser, setViewingUser: s.setViewingUser, setViewingMedia: s.setViewingMedia, setViewingPost: s.setViewingPost, setViewingReel: s.setViewingReel, setViewingReelList: s.setViewingReelList, setViewingReelContext: s.setViewingReelContext, currentUser: s.currentUser, setCurrentUser: s.setCurrentUser, pushPage: s.pushPage, popPage: s.popPage, setActiveChat: s.setActiveChat, cachedProfilePosts: s.cachedProfilePosts, setCachedProfilePosts: s.setCachedProfilePosts, cachedSavedPosts: s.cachedSavedPosts, setCachedSavedPosts: s.setCachedSavedPosts, setIsBottomNavHidden: s.setIsBottomNavHidden, setSelectedCreateSong: s.setSelectedCreateSong, setShowAccountSwitcherModal: s.setShowAccountSwitcherModal })));
+  const [activeTab, setActiveTab] = useState<'posts' | 'reels' | 'uploads' | 'saved' | 'reposts' | 'private'>('reels');
+  const { appTheme, viewingUser, setViewingUser, setViewingMedia, setViewingPost, setViewingReel, setViewingReelList, setViewingReelContext, currentUser, setCurrentUser, pushPage, popPage, setActiveChat, cachedProfilePosts, setCachedProfilePosts, cachedSavedPosts, setCachedSavedPosts, setIsBottomNavHidden, setSelectedCreateSong, setShowAccountSwitcherModal } = useAppStore(useShallow((s: any) => ({ appTheme: s.appTheme, viewingUser: s.viewingUser, setViewingUser: s.setViewingUser, setViewingMedia: s.setViewingMedia, setViewingPost: s.setViewingPost, setViewingReel: s.setViewingReel, setViewingReelList: s.setViewingReelList, setViewingReelContext: s.setViewingReelContext, currentUser: s.currentUser, setCurrentUser: s.setCurrentUser, pushPage: s.pushPage, popPage: s.popPage, setActiveChat: s.setActiveChat, cachedProfilePosts: s.cachedProfilePosts, setCachedProfilePosts: s.setCachedProfilePosts, cachedSavedPosts: s.cachedSavedPosts, setCachedSavedPosts: s.setCachedSavedPosts, setIsBottomNavHidden: s.setIsBottomNavHidden, setSelectedCreateSong: s.setSelectedCreateSong, setShowAccountSwitcherModal: s.setShowAccountSwitcherModal })));
   const isCurrentUser = !viewingUser || viewingUser.uid === currentUser?.uid;
   const targetUserId = isCurrentUser ? currentUser?.uid : viewingUser.uid;
   const [userData, setUserData] = useState<User | null>(null);
@@ -122,6 +126,19 @@ export default function Profile() {
   const [profilePosts, setProfilePosts] = useState<Post[]>(cachedProfilePosts[targetUserId || ''] || []);
   const [savedPosts, setSavedPosts] = useState<Post[]>(cachedSavedPosts[targetUserId || ''] || []);
   const [favoriteSongsList, setFavoriteSongsList] = useState<any[]>([]);
+  const [uploadedPhotos, setUploadedPhotos] = useState<PhotoLabItem[]>([]);
+  const [uploadedSongs, setUploadedSongs] = useState<SongLabTrack[]>([]);
+  const [uploadsSubTab, setUploadsSubTab] = useState<'photos' | 'songs'>('photos');
+  const [savedPhotoPins, setSavedPhotoPins] = useState<PhotoLabItem[]>(() => {
+    try {
+      const raw = localStorage.getItem('ennvo_photo_lab_saved_v3');
+      return raw ? (JSON.parse(raw) as PhotoLabItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const songLabSavedTracks = useSongPlayerStore((s) => s.savedTracks);
+
   const [totalLikes, setTotalLikes] = useState(0);
   const followingIds = useAppStore(state => state.followingIds);
   const followerIds = useAppStore(state => state.followerIds);
@@ -140,10 +157,35 @@ export default function Profile() {
   const [isPostsLoading, setIsPostsLoading] = useState(() => !cachedProfilePosts[targetUserId || user?.uid || '']);
   const [loading, setLoading] = useState(false);
   const [visibleCount, setVisibleCount] = useState(24);
-  const [savedSubTab, setSavedSubTab] = useState<'all' | 'reels' | 'posts' | 'songs' | 'stickers'>('all');
+  const [savedSubTab, setSavedSubTab] = useState<'all' | 'reels' | 'posts' | 'photos' | 'songs' | 'stickers'>('all');
   const [playingSongUrl, setPlayingSongUrl] = useState<string | null>(null);
   const [isBlocked, setIsBlocked] = useState(false);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    if (!targetUserId) return;
+    let cancelled = false;
+    Promise.all([
+      fetchUserPhotoLabUploads(targetUserId),
+      fetchUserSongLabUploads(targetUserId),
+    ]).then(([photos, songs]) => {
+      if (cancelled) return;
+      setUploadedPhotos(photos);
+      setUploadedSongs(songs);
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [targetUserId, activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'saved') {
+      try {
+        const raw = localStorage.getItem('ennvo_photo_lab_saved_v3');
+        setSavedPhotoPins(raw ? (JSON.parse(raw) as PhotoLabItem[]) : []);
+      } catch {}
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     if (!isCurrentUser && currentUser?.uid && targetUserId) {
@@ -204,6 +246,22 @@ export default function Profile() {
     const list: any[] = [];
     const seenUrls = new Set<string>();
 
+    songLabSavedTracks.forEach((t) => {
+      const songUrl = t.audioUrl || '';
+      if (songUrl && !seenUrls.has(songUrl)) {
+        seenUrls.add(songUrl);
+        list.push({
+          id: t.id,
+          title: t.title,
+          artist: t.artist,
+          url: songUrl,
+          cover: t.coverUrl,
+          isFavoriteSong: true,
+          isSongLab: true,
+        });
+      }
+    });
+
     favoriteSongsList.forEach(s => {
       const songUrl = s.url || '';
       if (songUrl && !seenUrls.has(songUrl)) {
@@ -238,7 +296,7 @@ export default function Profile() {
     });
 
     return list;
-  }, [favoriteSongsList, savedPosts]);
+  }, [songLabSavedTracks, favoriteSongsList, savedPosts]);
 
   const highlightInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -825,27 +883,27 @@ export default function Profile() {
 
   return (
     <PullToRefresh onRefresh={handleRefreshProfile} className="h-full w-full">
-      <div className="h-full w-full overflow-y-auto bg-white flex flex-col items-center relative md:pl-24 profile-page-root animate-in fade-in duration-300" onScroll={handleScroll}>
+      <div className="h-full w-full overflow-y-auto bg-white dark:bg-[#05070b] text-neutral-900 dark:text-white flex flex-col items-center relative md:pl-24 profile-page-root animate-in fade-in duration-300" onScroll={handleScroll}>
       <AnimatePresence>
         {/* Profile Views List */}
         {showProfileViews && (
-          <div className="fixed inset-0 z-[120] flex flex-col bg-white animate-in slide-in-from-bottom duration-200">
-            <div className="h-14 bg-white/95 backdrop-blur-md border-b border-neutral-100 flex items-center justify-between px-3 sticky top-0 z-20 shrink-0">
+          <div className="fixed inset-0 z-[120] flex flex-col bg-white dark:bg-[#0b0e14] animate-in slide-in-from-bottom duration-200">
+            <div className="h-14 bg-white/95 dark:bg-[#0b0e14]/95 backdrop-blur-md border-b border-neutral-100 dark:border-white/10 flex items-center justify-between px-3 sticky top-0 z-20 shrink-0">
               <button 
                 onClick={(e) => { e.stopPropagation(); setShowProfileViews(false); }} 
-                className="w-9 h-9 rounded-full hover:bg-neutral-100 text-neutral-800 flex items-center justify-center transition-colors"
+                className="w-9 h-9 rounded-full hover:bg-neutral-100 dark:hover:bg-white/10 text-neutral-800 dark:text-neutral-200 flex items-center justify-center transition-colors"
                 title="Back"
               >
-                <ArrowLeft className="w-5 h-5 text-neutral-900" strokeWidth={2.2} />
+                <ArrowLeft className="w-5 h-5 text-neutral-900 dark:text-white" strokeWidth={2.2} />
               </button>
-              <h2 className="font-bold text-[16px] text-neutral-900 tracking-tight">Profile Views</h2>
+              <h2 className="font-bold text-[16px] text-neutral-900 dark:text-white tracking-tight">Profile Views</h2>
               <div className="w-9 h-9" />
             </div>
-            <div className="flex-1 overflow-y-auto px-3 py-1.5 divide-y divide-neutral-100/70">
+            <div className="flex-1 overflow-y-auto px-3 py-1.5 divide-y divide-neutral-100/70 dark:divide-white/5">
               {profileViewers.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-24 text-neutral-400">
-                  <Eye className="w-12 h-12 mb-3 text-neutral-300 stroke-[1.5]" />
-                  <p className="font-medium text-sm text-neutral-500">No profile views yet</p>
+                  <Eye className="w-12 h-12 mb-3 text-neutral-300 dark:text-neutral-600 stroke-[1.5]" />
+                  <p className="font-medium text-sm text-neutral-500 dark:text-neutral-400">No profile views yet</p>
                   <p className="text-xs text-neutral-400 mt-1">When others view your profile, they will appear here</p>
                 </div>
               ) : (
@@ -866,23 +924,23 @@ export default function Profile() {
           </div>
         )}
         {showFollowersList && (
-          <div className="fixed inset-0 z-[120] flex flex-col bg-white animate-in slide-in-from-bottom duration-200">
-            <div className="h-14 bg-white/95 backdrop-blur-md border-b border-neutral-100 flex items-center justify-between px-3 sticky top-0 z-20 shrink-0">
+          <div className="fixed inset-0 z-[120] flex flex-col bg-white dark:bg-[#0b0e14] animate-in slide-in-from-bottom duration-200">
+            <div className="h-14 bg-white/95 dark:bg-[#0b0e14]/95 backdrop-blur-md border-b border-neutral-100 dark:border-white/10 flex items-center justify-between px-3 sticky top-0 z-20 shrink-0">
               <button 
                 onClick={(e) => { e.stopPropagation(); setShowFollowersList(null); }} 
-                className="w-9 h-9 rounded-full hover:bg-neutral-100 text-neutral-800 flex items-center justify-center transition-colors"
+                className="w-9 h-9 rounded-full hover:bg-neutral-100 dark:hover:bg-white/10 text-neutral-800 dark:text-neutral-200 flex items-center justify-center transition-colors"
                 title="Back"
               >
-                <ArrowLeft className="w-5 h-5 text-neutral-900" strokeWidth={2.2} />
+                <ArrowLeft className="w-5 h-5 text-neutral-900 dark:text-white" strokeWidth={2.2} />
               </button>
-              <h2 className="font-bold text-[16px] text-neutral-900 capitalize tracking-tight">{showFollowersList}</h2>
+              <h2 className="font-bold text-[16px] text-neutral-900 dark:text-white capitalize tracking-tight">{showFollowersList}</h2>
               <div className="w-9 h-9" />
             </div>
-            <div className="flex-1 overflow-y-auto px-3 py-1.5 divide-y divide-neutral-100/70">
+            <div className="flex-1 overflow-y-auto px-3 py-1.5 divide-y divide-neutral-100/70 dark:divide-white/5">
               {peopleList.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-24 text-neutral-400">
-                  <UserPlus className="w-12 h-12 mb-3 text-neutral-300 stroke-[1.5]" />
-                  <p className="font-medium text-sm text-neutral-500">No {showFollowersList} yet</p>
+                  <UserPlus className="w-12 h-12 mb-3 text-neutral-300 dark:text-neutral-600 stroke-[1.5]" />
+                  <p className="font-medium text-sm text-neutral-500 dark:text-neutral-400">No {showFollowersList} yet</p>
                 </div>
               ) : (
                 peopleList.map((person) => (
@@ -919,10 +977,10 @@ export default function Profile() {
                 <div className="w-8" />
               </div>
 
-              {/* PFP with Ennvo profile icon logo */}
+              {/* PFP with Ennvo circular profile icon logo */}
               <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full p-1 bg-gradient-to-tr from-neutral-200 to-neutral-300 dark:from-neutral-700 dark:to-neutral-800 shadow-md mb-4 flex items-center justify-center overflow-hidden">
                 <img 
-                  src="/icon-192.png?v=5" 
+                  src="/icon-192.png?v=8" 
                   alt="Ennvo Logo" 
                   className="w-16 h-16 sm:w-18 sm:h-18 rounded-full object-cover opacity-90"
                   onError={(e) => {
@@ -959,7 +1017,7 @@ export default function Profile() {
           <div className="block md:hidden w-full relative">
             {user?.bannerUrl ? (
               /* Top edge-to-edge banner when bannerUrl is set */
-              <div className="w-full h-40 sm:h-44 relative overflow-hidden bg-gradient-to-b from-purple-100/70 via-purple-50/40 to-white">
+              <div className="w-full h-40 sm:h-44 relative overflow-hidden bg-gradient-to-b from-purple-100/70 via-purple-50/40 to-white dark:from-blue-950/50 dark:via-[#0b0f18] dark:to-[#05070b]">
                 {/* Filigree ornament flourish at top header */}
                 <div className="absolute top-2.5 left-1/2 -translate-x-1/2 pointer-events-none opacity-30 z-10">
                   <svg className="w-20 h-4 text-purple-700/60" viewBox="0 0 100 24" fill="none" stroke="currentColor" strokeWidth="1.2">
@@ -986,18 +1044,18 @@ export default function Profile() {
                     className="w-full h-full object-cover" 
                   />
                 )}
-                {/* Seamless blending: only the bottom edge fades smoothly into the white screen */}
-                <div className="absolute bottom-0 left-0 right-0 h-14 pointer-events-none bg-gradient-to-t from-white via-white/60 to-transparent" />
+                {/* Seamless blending: bottom edge fades smoothly */}
+                <div className="absolute bottom-0 left-0 right-0 h-14 pointer-events-none bg-gradient-to-t from-white via-white/60 to-transparent dark:from-[#05070b] dark:via-[#05070b]/60 dark:to-transparent" />
 
                 {/* Floating Top Navigation Bar */}
                 <div className="absolute top-0 left-0 right-0 px-3 pt-[max(calc(var(--app-safe-top)+18px),26px)] sm:pt-8 pb-2 z-30 flex items-center justify-between pointer-events-auto">
                   {!isCurrentUser ? (
                     <button 
                       onClick={() => popPage()} 
-                      className="p-1.5 text-neutral-800 hover:text-neutral-900 transition-all"
+                      className="p-1.5 text-neutral-800 dark:text-white hover:text-neutral-900 transition-all"
                       title="Back"
                     >
-                      <ArrowLeft className="w-6 h-6 text-neutral-800" strokeWidth={2.2} />
+                      <ArrowLeft className="w-6 h-6 text-neutral-800 dark:text-white" strokeWidth={2.2} />
                     </button>
                   ) : (
                     <div />
@@ -1006,7 +1064,7 @@ export default function Profile() {
                   <div className="flex items-center space-x-2 ml-auto">
                     {isCurrentUser && (
                       <button 
-                        className="w-8 h-8 rounded-full flex items-center justify-center text-neutral-800 hover:bg-neutral-100/60 transition-all relative border-0 shadow-none overflow-visible"
+                        className="w-8 h-8 rounded-full flex items-center justify-center text-neutral-800 dark:text-white hover:bg-neutral-100/60 dark:hover:bg-white/10 transition-all relative border-0 shadow-none overflow-visible"
                         onClick={() => {
                           localStorage.setItem('lastCheckedProfileViewsCount', profileViewsCount.toString());
                           setUnreadViewsCount(0);
@@ -1015,9 +1073,9 @@ export default function Profile() {
                         title="Profile views"
                       >
                         {profileViewers.length > 0 ? (
-                          <img src={profileViewers[0].avatar} alt="View" className="w-8 h-8 rounded-full object-cover border border-neutral-200" referrerPolicy="no-referrer" />
+                          <img src={profileViewers[0].avatar} alt="View" className="w-8 h-8 rounded-full object-cover border border-neutral-200 dark:border-white/20" referrerPolicy="no-referrer" />
                         ) : (
-                          <Eye className="w-4.5 h-4.5 text-neutral-800" strokeWidth={1.9} />
+                          <Eye className="w-4.5 h-4.5 text-neutral-800 dark:text-white" strokeWidth={1.9} />
                         )}
                         {unreadViewsCount > 0 ? (
                           <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[8.5px] font-bold px-1 rounded-full border border-white min-w-[14px] h-[14px] flex items-center justify-center">
@@ -1030,10 +1088,10 @@ export default function Profile() {
                     {isCurrentUser && (
                       <button 
                         onClick={() => pushPage('settings')}
-                        className="w-8 h-8 rounded-full bg-white/90 hover:bg-neutral-100 text-neutral-700 shadow-xs flex items-center justify-center transition-all backdrop-blur-md border border-neutral-200/50"
+                        className="w-8 h-8 rounded-full bg-white/90 dark:bg-white/15 hover:bg-neutral-100 dark:hover:bg-white/25 text-neutral-700 dark:text-white shadow-xs flex items-center justify-center transition-all backdrop-blur-md border border-neutral-200/50 dark:border-white/15"
                         title="Settings"
                       >
-                        <Settings className="w-4 h-4 text-neutral-700" strokeWidth={1.8} />
+                        <Settings className="w-4 h-4 text-neutral-700 dark:text-white" strokeWidth={1.8} />
                       </button>
                     )}
                   </div>
@@ -1045,10 +1103,10 @@ export default function Profile() {
                 {!isCurrentUser ? (
                   <button 
                     onClick={() => popPage()} 
-                    className="p-1.5 text-neutral-800 hover:text-neutral-900 transition-all"
+                    className="p-1.5 text-neutral-800 dark:text-white hover:text-neutral-900 transition-all"
                     title="Back"
                   >
-                    <ArrowLeft className="w-6 h-6 text-neutral-800" strokeWidth={2.2} />
+                    <ArrowLeft className="w-6 h-6 text-neutral-800 dark:text-white" strokeWidth={2.2} />
                   </button>
                 ) : (
                   <div />
@@ -1057,7 +1115,7 @@ export default function Profile() {
                 <div className="flex items-center space-x-2 ml-auto">
                   {isCurrentUser && (
                     <button 
-                      className="w-8 h-8 rounded-full flex items-center justify-center text-neutral-800 hover:bg-neutral-100/60 transition-all relative border-0 shadow-none overflow-visible"
+                      className="w-8 h-8 rounded-full flex items-center justify-center text-neutral-800 dark:text-white hover:bg-neutral-100/60 dark:hover:bg-white/10 transition-all relative border-0 shadow-none overflow-visible"
                       onClick={() => {
                         localStorage.setItem('lastCheckedProfileViewsCount', profileViewsCount.toString());
                         setUnreadViewsCount(0);
@@ -1066,9 +1124,9 @@ export default function Profile() {
                       title="Profile views"
                     >
                       {profileViewers.length > 0 ? (
-                        <img src={profileViewers[0].avatar} alt="View" className="w-8 h-8 rounded-full object-cover border border-neutral-200" referrerPolicy="no-referrer" />
+                        <img src={profileViewers[0].avatar} alt="View" className="w-8 h-8 rounded-full object-cover border border-neutral-200 dark:border-white/20" referrerPolicy="no-referrer" />
                       ) : (
-                        <Eye className="w-4.5 h-4.5 text-neutral-800" strokeWidth={1.9} />
+                        <Eye className="w-4.5 h-4.5 text-neutral-800 dark:text-white" strokeWidth={1.9} />
                       )}
                       {unreadViewsCount > 0 ? (
                         <span className="absolute -top-0.5 -right-0.5 bg-red-500 text-white text-[8.5px] font-bold px-1 rounded-full border border-white min-w-[14px] h-[14px] flex items-center justify-center">
@@ -1081,10 +1139,10 @@ export default function Profile() {
                   {isCurrentUser && (
                     <button 
                       onClick={() => pushPage('settings')}
-                      className="w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-700 shadow-none flex items-center justify-center transition-all border-0"
+                      className="w-8 h-8 rounded-full bg-neutral-100 dark:bg-white/10 hover:bg-neutral-200 dark:hover:bg-white/20 text-neutral-700 dark:text-white shadow-none flex items-center justify-center transition-all border-0"
                       title="Settings"
                     >
-                      <Settings className="w-4 h-4 text-neutral-700" strokeWidth={1.8} />
+                      <Settings className="w-4 h-4 text-neutral-700 dark:text-white" strokeWidth={1.8} />
                     </button>
                   )}
                 </div>
@@ -1160,11 +1218,11 @@ export default function Profile() {
 
                   {/* Right Side: Name, Username, and Stats Counters (Shifted to the right with elegant spacing) */}
                   <div className="flex-1 min-w-0 flex flex-col justify-center pl-2 sm:pl-2.5">
-                    <h1 className="text-[23px] sm:text-[26px] font-medium text-neutral-950 tracking-tight flex items-center space-x-1.5 truncate leading-tight">
+                    <h1 className="text-[23px] sm:text-[26px] font-medium text-neutral-950 dark:text-white tracking-tight flex items-center space-x-1.5 truncate leading-tight">
                       <span className="truncate">{displayName}</span>
                       {user?.isVerified && <VerifiedBadge />}
                     </h1>
-                    <p className="text-neutral-500 font-normal text-[13px] sm:text-[13.5px] mt-0.5 truncate">
+                    <p className="text-neutral-500 dark:text-neutral-400 font-normal text-[13px] sm:text-[13.5px] mt-0.5 truncate">
                       @{userData?.username || profileHandle.replace('@', '')}
                     </p>
 
@@ -1174,27 +1232,27 @@ export default function Profile() {
                         className="flex flex-col cursor-pointer transition-transform"
                         onClick={() => setShowFollowersList('following')}
                       >
-                        <span className="text-[17px] sm:text-[18px] font-medium text-neutral-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-neutral-900 dark:text-white leading-none">
                           {formatCount(userData?.followingCount ?? user?.followingCount ?? 0)}
                         </span>
-                        <span className="text-neutral-500 text-[11px] font-normal mt-1">Following</span>
+                        <span className="text-neutral-500 dark:text-neutral-400 text-[11px] font-normal mt-1">Following</span>
                       </div>
 
                       <div 
                         className="flex flex-col cursor-pointer transition-transform"
                         onClick={() => setShowFollowersList('followers')}
                       >
-                        <span className="text-[17px] sm:text-[18px] font-medium text-neutral-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-neutral-900 dark:text-white leading-none">
                           {formatCount(userData?.followersCount ?? user?.followersCount ?? 0)}
                         </span>
-                        <span className="text-neutral-500 text-[11px] font-normal mt-1">Followers</span>
+                        <span className="text-neutral-500 dark:text-neutral-400 text-[11px] font-normal mt-1">Followers</span>
                       </div>
 
                       <div className="flex flex-col">
-                        <span className="text-[17px] sm:text-[18px] font-medium text-neutral-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-neutral-900 dark:text-white leading-none">
                           {formatCount(userData?.totalLikes ?? (totalLikes || profilePosts.reduce((sum, p) => sum + (p.likesCount || 0), 0)))}
                         </span>
-                        <span className="text-neutral-500 text-[11px] font-normal mt-1">Likes</span>
+                        <span className="text-neutral-500 dark:text-neutral-400 text-[11px] font-normal mt-1">Likes</span>
                       </div>
                     </div>
                   </div>
@@ -1204,11 +1262,11 @@ export default function Profile() {
                 <div className="flex items-start justify-between">
                   {/* Left Side: Name, Username, Stats */}
                   <div className="flex-1 pr-3 pt-1 min-w-0">
-                    <h1 className="text-[22px] sm:text-[25px] font-medium text-neutral-900 tracking-tight flex items-center space-x-1.5 truncate leading-tight">
+                    <h1 className="text-[22px] sm:text-[25px] font-medium text-neutral-900 dark:text-white tracking-tight flex items-center space-x-1.5 truncate leading-tight">
                       <span className="truncate">{displayName}</span>
                       {user?.isVerified && <VerifiedBadge />}
                     </h1>
-                    <p className="text-neutral-500 font-normal text-[13.5px] sm:text-[14px] mt-0.5 truncate">
+                    <p className="text-neutral-500 dark:text-neutral-400 font-normal text-[13.5px] sm:text-[14px] mt-0.5 truncate">
                       @{userData?.username || profileHandle.replace('@', '')}
                     </p>
 
@@ -1217,27 +1275,27 @@ export default function Profile() {
                         className="flex flex-col cursor-pointer transition-transform"
                         onClick={() => setShowFollowersList('following')}
                       >
-                        <span className="text-[17px] sm:text-[18px] font-medium text-gray-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-gray-900 dark:text-white leading-none">
                           {formatCount(userData?.followingCount ?? user?.followingCount ?? 0)}
                         </span>
-                        <span className="text-gray-500 text-[11px] font-normal mt-1">Following</span>
+                        <span className="text-gray-500 dark:text-neutral-400 text-[11px] font-normal mt-1">Following</span>
                       </div>
 
                       <div 
                         className="flex flex-col cursor-pointer transition-transform"
                         onClick={() => setShowFollowersList('followers')}
                       >
-                        <span className="text-[17px] sm:text-[18px] font-medium text-gray-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-gray-900 dark:text-white leading-none">
                           {formatCount(userData?.followersCount ?? user?.followersCount ?? 0)}
                         </span>
-                        <span className="text-gray-500 text-[11px] font-normal mt-1">Followers</span>
+                        <span className="text-gray-500 dark:text-neutral-400 text-[11px] font-normal mt-1">Followers</span>
                       </div>
 
                       <div className="flex flex-col">
-                        <span className="text-[17px] sm:text-[18px] font-medium text-gray-900 leading-none">
+                        <span className="text-[17px] sm:text-[18px] font-medium text-gray-900 dark:text-white leading-none">
                           {formatCount(userData?.totalLikes ?? (totalLikes || profilePosts.reduce((sum, p) => sum + (p.likesCount || 0), 0)))}
                         </span>
-                        <span className="text-gray-500 text-[11px] font-normal mt-1">Likes</span>
+                        <span className="text-gray-500 dark:text-neutral-400 text-[11px] font-normal mt-1">Likes</span>
                       </div>
                     </div>
                   </div>
@@ -1311,29 +1369,28 @@ export default function Profile() {
                   <>
                     <button 
                       onClick={() => pushPage('edit-profile')}
-                      className="flex-1 bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-semibold text-[13.5px] py-2.5 px-3 rounded-full transition-all border-0 shadow-none flex items-center justify-center space-x-1.5"
+                      className="flex-1 bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.14] active:bg-neutral-300 text-neutral-800 dark:text-neutral-100 font-semibold text-[13.5px] py-2.5 px-3 rounded-full transition-all border-0 shadow-none flex items-center justify-center space-x-1.5"
                     >
-                      <Pencil className="w-3.5 h-3.5 text-neutral-600" />
+                      <Pencil className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-300" />
                       <span>Edit profile</span>
                     </button>
                     <button 
                       onClick={handleShare}
-                      className="flex-1 bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-semibold text-[13.5px] py-2.5 px-3 rounded-full transition-all border-0 shadow-none flex items-center justify-center"
+                      className="flex-1 bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.14] active:bg-neutral-300 text-neutral-800 dark:text-neutral-100 font-semibold text-[13.5px] py-2.5 px-3 rounded-full transition-all border-0 shadow-none flex items-center justify-center"
                     >
                       <span>Share profile</span>
                     </button>
                     <button 
                       onClick={() => setShowAccountSwitcherModal(true)}
-                      className="w-10 h-10 bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 rounded-full flex items-center justify-center transition-all shrink-0 border-0 shadow-none"
+                      className="w-10 h-10 bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.14] active:bg-neutral-300 text-neutral-800 dark:text-neutral-100 rounded-full flex items-center justify-center transition-all shrink-0 border-0 shadow-none"
                       title="Switch Account"
                     >
-                      <ChevronDown className="w-4.5 h-4.5 text-neutral-700" />
+                      <ChevronDown className="w-4.5 h-4.5 text-neutral-700 dark:text-neutral-200" />
                     </button>
                   </>
                 ) : (
                   <>
                     {friendship.isFriend ? (
-                      /* If user is Friend: Message button has highlighted follow color, Friends button opens slide-up options */
                       <>
                         <button 
                           onClick={handleMessage}
@@ -1344,21 +1401,20 @@ export default function Profile() {
                         </button>
                         <button 
                           onClick={() => setShowFriendOptionsModal(true)}
-                          className="flex-1 bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-medium text-[13.5px] py-2.5 px-4 rounded-full transition-all border-0 shadow-none flex items-center justify-center space-x-1.5 whitespace-nowrap shrink-0"
+                          className="flex-1 bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.14] active:bg-neutral-300 text-neutral-800 dark:text-neutral-100 font-medium text-[13.5px] py-2.5 px-4 rounded-full transition-all border-0 shadow-none flex items-center justify-center space-x-1.5 whitespace-nowrap shrink-0"
                         >
                           <span>Friends</span>
-                          <ChevronDown className="w-3.5 h-3.5 text-neutral-500" />
+                          <ChevronDown className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
                         </button>
                       </>
                     ) : (
-                      /* Regular Follow / Following / Follow Back */
                       <>
                         <button 
                           onClick={handleFollow}
                           disabled={loading}
                           className={`flex-1 font-medium text-[13.5px] px-4 py-2.5 rounded-full flex items-center justify-center disabled:opacity-50 transition-all whitespace-nowrap shrink-0 ${
                             friendship.following 
-                              ? 'bg-neutral-100 text-neutral-800 hover:bg-neutral-200 border-0 shadow-none' 
+                              ? 'bg-neutral-100 dark:bg-white/[0.08] text-neutral-800 dark:text-neutral-100 hover:bg-neutral-200 dark:hover:bg-white/[0.14] border-0 shadow-none' 
                               : 'bg-[#0a84ff] hover:bg-[#007aff] text-white shadow-sm'
                           }`}
                         >
@@ -1366,7 +1422,7 @@ export default function Profile() {
                         </button>
                         <button 
                           onClick={handleMessage}
-                          className="flex-1 bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-medium text-[13.5px] px-4 py-2.5 rounded-full transition-all border-0 shadow-none flex items-center justify-center whitespace-nowrap shrink-0"
+                          className="flex-1 bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.14] active:bg-neutral-300 text-neutral-800 dark:text-neutral-100 font-medium text-[13.5px] px-4 py-2.5 rounded-full transition-all border-0 shadow-none flex items-center justify-center whitespace-nowrap shrink-0"
                         >
                           <span>Message</span>
                         </button>
@@ -1380,7 +1436,7 @@ export default function Profile() {
               {(userData?.bio || user?.bio || userData?.link || user?.link) && (
                 <div className="w-full mt-3 px-0.5">
                   {Boolean(userData?.bio || user?.bio) && (
-                    <p className="text-[13.5px] text-neutral-800 leading-relaxed whitespace-pre-line font-normal break-words">
+                    <p className="text-[13.5px] text-neutral-800 dark:text-neutral-200 leading-relaxed whitespace-pre-line font-normal break-words">
                       {userData?.bio || user?.bio}
                     </p>
                   )}
@@ -1390,9 +1446,9 @@ export default function Profile() {
                         href={(userData?.link || user?.link)?.startsWith('http') ? (userData?.link || user?.link) : `https://${userData?.link || user?.link}`} 
                         target="_blank" 
                         rel="noopener noreferrer" 
-                        className="inline-flex items-center space-x-1.5 px-3 py-1 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-[12px] font-medium rounded-full transition-all border border-neutral-200/70"
+                        className="inline-flex items-center space-x-1.5 px-3 py-1 bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.14] text-neutral-800 dark:text-neutral-200 text-[12px] font-medium rounded-full transition-all border border-neutral-200/70 dark:border-white/10"
                       >
-                        <LinkIcon className="w-3 h-3 text-neutral-500 shrink-0" />
+                        <LinkIcon className="w-3 h-3 text-neutral-500 dark:text-neutral-400 shrink-0" />
                         <span className="truncate max-w-[240px]">{(userData?.link || user?.link)?.replace(/^https?:\/\//, '')}</span>
                       </a>
                     </div>
@@ -1465,10 +1521,10 @@ export default function Profile() {
           </div>
 
           {/* DESKTOP PROFILE HEADER (PC Layout) */}
-          <div className="hidden md:block w-full mb-6 bg-white rounded-[32px] border border-neutral-100 shadow-sm overflow-hidden">
+          <div className="hidden md:block w-full mb-6 bg-white dark:bg-[#0c1018] rounded-[32px] border border-neutral-100 dark:border-white/10 shadow-sm overflow-hidden">
             {user?.bannerUrl ? (
               /* Desktop Panoramic Banner */
-              <div className="w-full h-56 lg:h-64 relative overflow-hidden bg-gradient-to-r from-purple-100 via-pink-50 to-indigo-100">
+              <div className="w-full h-56 lg:h-64 relative overflow-hidden bg-gradient-to-r from-purple-100 via-pink-50 to-indigo-100 dark:from-blue-950/50 dark:via-[#0c1018] dark:to-indigo-950/40">
                 {isVideoMedia(user.bannerUrl) ? (
                   <video src={formatMediaUrl(user.bannerUrl)} autoPlay loop muted playsInline className="w-full h-full object-cover pointer-events-none" />
                 ) : (
@@ -1480,7 +1536,7 @@ export default function Profile() {
                 <div className="absolute top-4 right-4 flex items-center space-x-2 z-20">
                   <button 
                     onClick={handleShare}
-                    className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-neutral-700 shadow-xs flex items-center justify-center transition-all backdrop-blur-md border-0"
+                    className="w-8 h-8 rounded-full bg-white/90 dark:bg-black/50 hover:bg-white dark:hover:bg-black/70 text-neutral-700 dark:text-white shadow-xs flex items-center justify-center transition-all backdrop-blur-md border-0"
                     title="Share Profile"
                   >
                     <LinkIcon className="w-3.5 h-3.5" />
@@ -1488,10 +1544,10 @@ export default function Profile() {
                   {isCurrentUser && (
                     <button 
                       onClick={() => pushPage('settings')}
-                      className="w-8 h-8 rounded-full bg-white/90 hover:bg-white text-neutral-700 shadow-xs flex items-center justify-center transition-all backdrop-blur-md border-0"
+                      className="w-8 h-8 rounded-full bg-white/90 dark:bg-black/50 hover:bg-white dark:hover:bg-black/70 text-neutral-700 dark:text-white shadow-xs flex items-center justify-center transition-all backdrop-blur-md border-0"
                       title="Settings"
                     >
-                      <Settings className="w-4 h-4 text-neutral-700" strokeWidth={1.8} />
+                      <Settings className="w-4 h-4 text-neutral-700 dark:text-white" strokeWidth={1.8} />
                     </button>
                   )}
                 </div>
@@ -1501,7 +1557,7 @@ export default function Profile() {
               <div className="px-8 pt-4 pb-0 flex items-center justify-end space-x-2">
                 <button 
                   onClick={handleShare}
-                  className="w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-700 flex items-center justify-center transition-all border-0"
+                  className="w-8 h-8 rounded-full bg-neutral-100 dark:bg-white/10 hover:bg-neutral-200 dark:hover:bg-white/20 text-neutral-700 dark:text-white flex items-center justify-center transition-all border-0"
                   title="Share Profile"
                 >
                   <LinkIcon className="w-3.5 h-3.5" />
@@ -1509,10 +1565,10 @@ export default function Profile() {
                 {isCurrentUser && (
                   <button 
                     onClick={() => pushPage('settings')}
-                    className="w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-700 flex items-center justify-center transition-all border-0"
+                    className="w-8 h-8 rounded-full bg-neutral-100 dark:bg-white/10 hover:bg-neutral-200 dark:hover:bg-white/20 text-neutral-700 dark:text-white flex items-center justify-center transition-all border-0"
                     title="Settings"
                   >
-                    <Settings className="w-4 h-4 text-neutral-700" strokeWidth={1.8} />
+                    <Settings className="w-4 h-4 text-neutral-700 dark:text-white" strokeWidth={1.8} />
                   </button>
                 )}
               </div>
@@ -1585,11 +1641,11 @@ export default function Profile() {
 
                   {/* Name & Handle */}
                   <div className="pb-1 pl-2">
-                    <h1 className="text-3xl font-medium text-neutral-950 tracking-tight flex items-center space-x-2">
+                    <h1 className="text-3xl font-medium text-neutral-950 dark:text-white tracking-tight flex items-center space-x-2">
                       <span>{displayName}</span>
                       {user?.isVerified && <VerifiedBadge />}
                     </h1>
-                    <p className="text-neutral-500 font-normal text-sm mt-0.5">
+                    <p className="text-neutral-500 dark:text-neutral-400 font-normal text-sm mt-0.5">
                       @{userData?.username || profileHandle.replace('@', '')}
                     </p>
                   </div>
@@ -1601,23 +1657,23 @@ export default function Profile() {
                     <>
                       <button 
                         onClick={() => pushPage('edit-profile')}
-                        className="px-5 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-medium text-sm transition-all border-0 shadow-none flex items-center space-x-1.5 whitespace-nowrap shrink-0"
+                        className="px-5 py-2.5 rounded-full bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.14] active:bg-neutral-300 text-neutral-800 dark:text-neutral-100 font-medium text-sm transition-all border-0 shadow-none flex items-center space-x-1.5 whitespace-nowrap shrink-0"
                       >
-                        <Pencil className="w-3.5 h-3.5 text-neutral-600" />
+                        <Pencil className="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-300" />
                         <span>Edit profile</span>
                       </button>
                       <button 
                         onClick={handleShare}
-                        className="px-5 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-medium text-sm transition-all border-0 shadow-none flex items-center justify-center whitespace-nowrap shrink-0"
+                        className="px-5 py-2.5 rounded-full bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.14] active:bg-neutral-300 text-neutral-800 dark:text-neutral-100 font-medium text-sm transition-all border-0 shadow-none flex items-center justify-center whitespace-nowrap shrink-0"
                       >
                         <span>Share profile</span>
                       </button>
                       <button 
                         onClick={() => setShowAccountSwitcherModal(true)}
-                        className="w-10 h-10 bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 rounded-full flex items-center justify-center transition-all shrink-0 border-0 shadow-none"
+                        className="w-10 h-10 bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.14] active:bg-neutral-300 text-neutral-800 dark:text-neutral-100 rounded-full flex items-center justify-center transition-all shrink-0 border-0 shadow-none"
                         title="Switch Account"
                       >
-                        <ChevronDown className="w-4.5 h-4.5 text-neutral-700" />
+                        <ChevronDown className="w-4.5 h-4.5 text-neutral-700 dark:text-neutral-200" />
                       </button>
                     </>
                   ) : (
@@ -1633,10 +1689,10 @@ export default function Profile() {
                           </button>
                           <button 
                             onClick={() => setShowFriendOptionsModal(true)}
-                            className="px-6 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-medium text-sm transition-all border-0 shadow-none flex items-center space-x-1.5 whitespace-nowrap shrink-0"
+                            className="px-6 py-2.5 rounded-full bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.14] active:bg-neutral-300 text-neutral-800 dark:text-neutral-100 font-medium text-sm transition-all border-0 shadow-none flex items-center space-x-1.5 whitespace-nowrap shrink-0"
                           >
                             <span>Friends</span>
-                            <ChevronDown className="w-3.5 h-3.5 text-neutral-500" />
+                            <ChevronDown className="w-3.5 h-3.5 text-neutral-500 dark:text-neutral-400" />
                           </button>
                         </>
                       ) : (
@@ -1646,7 +1702,7 @@ export default function Profile() {
                             disabled={loading}
                             className={`px-6 py-2.5 rounded-full font-medium text-sm transition-all whitespace-nowrap shrink-0 ${
                               friendship.following 
-                                ? 'bg-neutral-100 text-neutral-800 hover:bg-neutral-200 border-0 shadow-none' 
+                                ? 'bg-neutral-100 dark:bg-white/[0.08] text-neutral-800 dark:text-neutral-100 hover:bg-neutral-200 dark:hover:bg-white/[0.14] border-0 shadow-none' 
                                 : 'bg-[#0a84ff] hover:bg-[#007aff] text-white shadow-sm'
                             }`}
                           >
@@ -1654,7 +1710,7 @@ export default function Profile() {
                           </button>
                           <button 
                             onClick={handleMessage}
-                            className="px-6 py-2.5 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-medium text-sm transition-all border-0 shadow-none whitespace-nowrap shrink-0"
+                            className="px-6 py-2.5 rounded-full bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.14] text-neutral-800 dark:text-neutral-100 font-medium text-sm transition-all border-0 shadow-none whitespace-nowrap shrink-0"
                           >
                             Message
                           </button>
@@ -1666,32 +1722,32 @@ export default function Profile() {
               </div>
 
               {/* Stats Row Desktop */}
-              <div className="flex items-center space-x-8 py-3 px-5 bg-white/50 backdrop-blur-md rounded-2xl border border-white/80 max-w-lg mb-5 shadow-2xs">
+              <div className="flex items-center space-x-8 py-3 px-5 bg-white/50 dark:bg-white/[0.04] backdrop-blur-md rounded-2xl border border-white/80 dark:border-white/10 max-w-lg mb-5 shadow-2xs">
                 <div 
                   className="flex items-center space-x-2 cursor-pointer transition-transform"
                   onClick={() => setShowFollowersList('following')}
                 >
-                  <span className="text-base font-medium text-gray-900">
+                  <span className="text-base font-medium text-gray-900 dark:text-white">
                     {formatCount(userData?.followingCount ?? user?.followingCount ?? 0)}
                   </span>
-                  <span className="text-gray-500 text-xs font-normal">Following</span>
+                  <span className="text-gray-500 dark:text-neutral-400 text-xs font-normal">Following</span>
                 </div>
-                <div className="w-px h-4 bg-purple-200/80" />
+                <div className="w-px h-4 bg-purple-200/80 dark:bg-white/10" />
                 <div 
                   className="flex items-center space-x-2 cursor-pointer transition-transform"
                   onClick={() => setShowFollowersList('followers')}
                 >
-                  <span className="text-base font-medium text-gray-900">
+                  <span className="text-base font-medium text-gray-900 dark:text-white">
                     {formatCount(userData?.followersCount ?? user?.followersCount ?? 0)}
                   </span>
-                  <span className="text-gray-500 text-xs font-normal">Followers</span>
+                  <span className="text-gray-500 dark:text-neutral-400 text-xs font-normal">Followers</span>
                 </div>
-                <div className="w-px h-4 bg-purple-200/80" />
+                <div className="w-px h-4 bg-purple-200/80 dark:bg-white/10" />
                 <div className="flex items-center space-x-2">
-                  <span className="text-base font-medium text-gray-900">
+                  <span className="text-base font-medium text-gray-900 dark:text-white">
                     {formatCount(userData?.totalLikes ?? (totalLikes || profilePosts.reduce((sum, p) => sum + (p.likesCount || 0), 0)))}
                   </span>
-                  <span className="text-gray-500 text-xs font-normal">Likes</span>
+                  <span className="text-gray-500 dark:text-neutral-400 text-xs font-normal">Likes</span>
                 </div>
               </div>
 
@@ -1699,12 +1755,12 @@ export default function Profile() {
               {(userData?.bio || user?.bio || userData?.link || user?.link) && (
                 <div className="max-w-2xl mb-6">
                   {Boolean(userData?.bio || user?.bio) && (
-                    <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-line font-normal">
+                    <p className="text-sm text-gray-800 dark:text-neutral-200 leading-relaxed whitespace-pre-line font-normal">
                       {userData?.bio || user?.bio}
                     </p>
                   )}
                   {(userData?.link || user?.link) && (
-                    <div className="flex items-center space-x-1.5 text-purple-600 mt-2">
+                    <div className="flex items-center space-x-1.5 text-purple-600 dark:text-sky-400 mt-2">
                       <LinkIcon className="w-4 h-4 shrink-0" />
                       <a 
                         href={(userData?.link || user?.link)?.startsWith('http') ? (userData?.link || user?.link) : `https://${userData?.link || user?.link}`} 
@@ -1721,7 +1777,7 @@ export default function Profile() {
 
               {/* Desktop Highlights (without plus button) */}
               {(userData?.highlights || user?.highlights || []).length > 0 && (
-                <div className="pt-2 border-t border-purple-100/60">
+                <div className="pt-2 border-t border-purple-100/60 dark:border-white/10">
                   <div className="flex items-center space-x-4 overflow-x-auto hide-scrollbar py-2">
                     {(userData?.highlights || user?.highlights || []).map((highlight: string, i: number) => (
                       <div 
@@ -1737,7 +1793,7 @@ export default function Profile() {
                         onClick={() => setViewingHighlightUrl(highlight)}
                       >
                         <div className="w-16 h-16 rounded-[22px] p-[2.5px] bg-gradient-to-tr from-purple-300 via-pink-200 to-indigo-300 shadow-2xs transition-transform duration-200">
-                          <div className="w-full h-full rounded-[19px] overflow-hidden bg-white border border-white/80">
+                          <div className="w-full h-full rounded-[19px] overflow-hidden bg-white dark:bg-black border border-white/80 dark:border-white/15">
                             {isVideoMedia(highlight) ? (
                               <video src={highlight} autoPlay loop muted playsInline className="w-full h-full object-cover pointer-events-none" />
                             ) : (
@@ -1745,7 +1801,7 @@ export default function Profile() {
                             )}
                           </div>
                         </div>
-                        <span className="text-[11px] font-medium text-gray-700 tracking-tight text-center mt-1.5 max-w-[70px] truncate">
+                        <span className="text-[11px] font-medium text-gray-700 dark:text-neutral-300 tracking-tight text-center mt-1.5 max-w-[70px] truncate">
                           {CUTE_HIGHLIGHT_TITLES[i % CUTE_HIGHLIGHT_TITLES.length]}
                         </span>
                       </div>
@@ -1758,9 +1814,9 @@ export default function Profile() {
 
         {/* Modern Tabs */}
         {(!isCurrentUser && userData?.isPrivate && !friendship.following) ? (
-          <div className="flex flex-col items-center justify-center py-20 text-gray-500 border-t border-gray-100 w-full">
-            <Lock className="w-16 h-16 mb-4 text-gray-200" />
-            <h2 className="text-xl font-normal text-gray-900 mb-2">This account is private</h2>
+          <div className="flex flex-col items-center justify-center py-20 text-gray-500 dark:text-neutral-400 border-t border-gray-100 dark:border-white/10 w-full">
+            <Lock className="w-16 h-16 mb-4 text-gray-200 dark:text-neutral-700" />
+            <h2 className="text-xl font-normal text-gray-900 dark:text-white mb-2">This account is private</h2>
             <p className="text-[14px]">Follow this account to see their photos and videos.</p>
           </div>
         ) : (
@@ -1837,11 +1893,35 @@ export default function Profile() {
                   )}
                 </button>
 
-                {/* 4. Saved / Favorites Tab */}
+                {/* 4. Lab Uploads Tab (Uploaded Photos & Songs) */}
+                <button 
+                  type="button"
+                  onClick={() => setActiveTab('uploads')}
+                  data-testid="profile-tab-uploads"
+                  className={`flex-1 relative py-3 sm:py-3.5 flex flex-col items-center justify-center transition-colors cursor-pointer select-none group  ${
+                    activeTab === 'uploads' 
+                      ? 'text-neutral-950 dark:text-white font-medium' 
+                      : 'text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300'
+                  }`}
+                  title="Uploaded Photos & Songs"
+                  aria-label="Uploaded Photos & Songs"
+                >
+                  <Upload className="w-5 h-5 transition-transform" strokeWidth={activeTab === 'uploads' ? 2.4 : 1.8} />
+                  {activeTab === 'uploads' && (
+                    <motion.div 
+                      layoutId="profileActiveTabLine"
+                      transition={{ type: "spring", stiffness: 450, damping: 34 }}
+                      className="absolute bottom-0 left-3 right-3 h-[2px] bg-neutral-950 dark:bg-white rounded-full"
+                    />
+                  )}
+                </button>
+
+                {/* 5. Saved / Favorites Tab */}
                 {isCurrentUser && (
                   <button 
                     type="button"
                     onClick={() => setActiveTab('saved')}
+                    data-testid="profile-tab-saved"
                     className={`flex-1 relative py-3 sm:py-3.5 flex flex-col items-center justify-center transition-colors cursor-pointer select-none group  ${
                       activeTab === 'saved' 
                         ? 'text-neutral-950 dark:text-white font-medium' 
@@ -1861,7 +1941,7 @@ export default function Profile() {
                   </button>
                 )}
 
-                {/* 5. Private Tab (if private posts exist) */}
+                {/* 6. Private Tab (if private posts exist) */}
                 {isCurrentUser && privatePosts.length > 0 && (
                   <button 
                     type="button"
@@ -1897,18 +1977,18 @@ export default function Profile() {
               <div className="flex flex-col pb-20 max-w-[600px] mx-auto w-full pt-1">
                 {isPostsLoading ? (
                   <div className="space-y-3 px-3 py-2">
-                    <FacebookPostSkeleton hasMedia={true} />
-                    <FacebookPostSkeleton hasMedia={false} />
+                    <FacebookPostSkeleton dark={appTheme === 'dark'} hasMedia={true} />
+                    <FacebookPostSkeleton dark={appTheme === 'dark'} hasMedia={false} />
                   </div>
                 ) : regularPosts.length > 0 ? (
                   regularPosts.slice(0, visibleCount).map((post) => (
                     <PostItem key={post.id} post={post} theme="purple" />
                   ))
                 ) : (
-                  <div className="flex flex-col items-center justify-center py-20 text-gray-400">
+                  <div className="flex flex-col items-center justify-center py-20 text-gray-400 dark:text-neutral-500">
                     <Grid className="w-12 h-12 mb-3 text-purple-300/40" />
-                    <h3 className="text-base font-normal text-gray-800 mb-1">No Posts Yet</h3>
-                    <p className="text-xs text-gray-400">Photos and videos shared will appear here</p>
+                    <h3 className="text-base font-normal text-gray-800 dark:text-neutral-200 mb-1">No Posts Yet</h3>
+                    <p className="text-xs text-gray-400 dark:text-neutral-500">Photos and videos shared will appear here</p>
                   </div>
                 )}
               </div>
@@ -1921,7 +2001,7 @@ export default function Profile() {
                   return (
                     <div 
                       key={post.id} 
-                      className="relative aspect-[3/4] md:aspect-[9/16] bg-gray-900 overflow-hidden cursor-pointer group md:rounded-2xl md:border md:border-white/60 md:shadow-xs hover:md:shadow-md transition-all duration-200 hover:md:scale-[1.02]"
+                      className="relative aspect-[3/4] md:aspect-[9/16] bg-gray-900 overflow-hidden cursor-pointer group md:rounded-2xl md:border md:border-white/60 dark:md:border-white/10 md:shadow-xs hover:md:shadow-md transition-all duration-200 hover:md:scale-[1.02]"
                       onClick={() => {
                         if (isReel) {
                           const repostReels = repostedPosts.filter(p => p.type === 'reel' || p.media?.[0]?.includes('.mp4') || p.media?.[0]?.includes('video'));
@@ -1962,9 +2042,9 @@ export default function Profile() {
                   );
                 })}
                 {repostedPosts.length === 0 && (
-                  <div className="col-span-3 sm:col-span-4 md:col-span-5 lg:col-span-6 flex flex-col items-center justify-center py-20 text-gray-500 w-full">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="opacity-30 mb-4 text-purple-600"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
-                    <h2 className="text-lg font-normal text-gray-900 mb-1">No Reposts</h2>
+                  <div className="col-span-3 sm:col-span-4 md:col-span-5 lg:col-span-6 flex flex-col items-center justify-center py-20 text-gray-500 dark:text-neutral-400 w-full">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="opacity-30 mb-4 text-purple-600 dark:text-sky-400"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+                    <h2 className="text-lg font-normal text-gray-900 dark:text-white mb-1">No Reposts</h2>
                     <p className="text-[14px]">Reposted reels and photos will show up here</p>
                   </div>
                 )}
@@ -1976,13 +2056,13 @@ export default function Profile() {
               <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-px md:gap-3.5 pb-20 w-full">
                 {isPostsLoading ? (
                   <div className="col-span-3 sm:col-span-4 md:col-span-5 lg:col-span-6 w-full">
-                    <FacebookGridSkeleton count={9} />
+                    <FacebookGridSkeleton count={9} dark={appTheme === 'dark'} />
                   </div>
                 ) : reels.length > 0 ? (
                   reels.slice(0, visibleCount).map((reel) => (
                     <div 
                       key={reel.id} 
-                      className="relative aspect-[3/4] md:aspect-[9/16] bg-gray-900 overflow-hidden cursor-pointer group md:rounded-2xl md:border md:border-white/60 md:shadow-xs hover:md:shadow-md transition-all duration-200 hover:md:scale-[1.02]"
+                      className="relative aspect-[3/4] md:aspect-[9/16] bg-gray-900 overflow-hidden cursor-pointer group md:rounded-2xl md:border md:border-white/60 dark:md:border-white/10 md:shadow-xs hover:md:shadow-md transition-all duration-200 hover:md:scale-[1.02]"
                       onClick={() => {
                         setViewingReelList(reels);
                         setViewingReelContext(user?.uid || 'all');
@@ -2001,10 +2081,10 @@ export default function Profile() {
                     </div>
                   ))
                 ) : (
-                  <div className="col-span-3 sm:col-span-4 md:col-span-5 lg:col-span-6 flex flex-col items-center justify-center py-20 text-gray-400 w-full">
+                  <div className="col-span-3 sm:col-span-4 md:col-span-5 lg:col-span-6 flex flex-col items-center justify-center py-20 text-gray-400 dark:text-neutral-500 w-full">
                     <PlaySquare className="w-12 h-12 mb-3 text-purple-300/40" />
-                    <h3 className="text-base font-normal text-gray-800 mb-1">No Reels Yet</h3>
-                    <p className="text-xs text-gray-400">Reels created will appear here</p>
+                    <h3 className="text-base font-normal text-gray-800 dark:text-neutral-200 mb-1">No Reels Yet</h3>
+                    <p className="text-xs text-gray-400 dark:text-neutral-500">Reels created will appear here</p>
                   </div>
                 )}
                 {reels.length > visibleCount && (
@@ -2020,17 +2100,197 @@ export default function Profile() {
               </div>
             )}
 
+            {/* Lab Uploads Section: Uploaded Photos & Uploaded Songs */}
+            {activeTab === 'uploads' && (
+              <div className="w-full pb-20">
+                <div className="flex items-center justify-between px-3 py-2.5 bg-gray-50/80 dark:bg-[#0c1018] border-b border-gray-100 dark:border-white/10 w-full mb-2 gap-2">
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      onClick={() => setUploadsSubTab('photos')}
+                      className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                        uploadsSubTab === 'photos'
+                          ? 'bg-[#0a84ff] text-white shadow-xs'
+                          : 'bg-white dark:bg-white/[0.08] text-gray-700 dark:text-neutral-200 border border-gray-200/80 dark:border-white/10'
+                      }`}
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>Uploaded Photos ({uploadedPhotos.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUploadsSubTab('songs')}
+                      className={`px-3.5 py-1.5 rounded-full text-[12px] font-semibold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                        uploadsSubTab === 'songs'
+                          ? 'bg-[#0a84ff] text-white shadow-xs'
+                          : 'bg-white dark:bg-white/[0.08] text-gray-700 dark:text-neutral-200 border border-gray-200/80 dark:border-white/10'
+                      }`}
+                    >
+                      <Music className="w-3.5 h-3.5" />
+                      <span>Uploaded Songs ({uploadedSongs.length})</span>
+                    </button>
+                  </div>
+                  {isCurrentUser && (
+                    <button
+                      type="button"
+                      onClick={() => pushPage(uploadsSubTab === 'songs' ? 'song-lab' : 'photo-lab')}
+                      className="px-3 py-1.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 text-[#0a84ff] text-[11.5px] font-semibold flex items-center space-x-1 cursor-pointer shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span className="hidden xs:inline">Upload New</span>
+                    </button>
+                  )}
+                </div>
+
+                {uploadsSubTab === 'photos' ? (
+                  uploadedPhotos.length > 0 ? (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1.5 md:gap-3.5 px-1 md:px-0 w-full">
+                      {uploadedPhotos.map((pin) => (
+                        <div
+                          key={pin.id}
+                          onClick={() =>
+                            setViewingMedia({
+                              type: pin.isVideo ? 'video' : 'image',
+                              url: pin.videoUrl || pin.url,
+                            })
+                          }
+                          className="relative aspect-[3/4] md:aspect-[4/5] bg-gray-900 rounded-xl md:rounded-2xl overflow-hidden cursor-pointer group border border-black/5 dark:border-white/10"
+                        >
+                          <img
+                            src={pin.thumbUrl || pin.url}
+                            alt={pin.title}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                          {pin.isVideo && (
+                            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1">
+                              <Film className="w-2.5 h-2.5" />
+                              <span>Video</span>
+                            </span>
+                          )}
+                          <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/75 via-black/30 to-transparent">
+                            <p className="text-[11px] font-medium text-white truncate">{pin.title}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center py-16 text-gray-500 dark:text-neutral-400">
+                      <div className="w-14 h-14 rounded-2xl bg-sky-50 dark:bg-sky-500/15 border border-sky-100 dark:border-sky-500/20 flex items-center justify-center mb-3">
+                        <ImageIcon className="w-7 h-7 text-[#0a84ff]" />
+                      </div>
+                      <h3 className="text-sm font-semibold text-gray-800 dark:text-white mb-1">No Uploaded Photos Yet</h3>
+                      <p className="text-xs text-gray-400 dark:text-neutral-400 text-center max-w-xs mb-3">
+                        Photos and videos uploaded to Photo Lab from your account appear here.
+                      </p>
+                      {isCurrentUser && (
+                        <button
+                          type="button"
+                          onClick={() => pushPage('photo-lab')}
+                          className="px-4 py-2 rounded-full bg-[#0a84ff] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Open Photo Lab
+                        </button>
+                      )}
+                    </div>
+                  )
+                ) : uploadedSongs.length > 0 ? (
+                  <div className="flex flex-col space-y-2.5 px-3 py-2 w-full">
+                    {uploadedSongs.map((track) => {
+                      const isPlayingRow = playingSongUrl === track.audioUrl;
+                      return (
+                        <div
+                          key={track.id}
+                          className="bg-white dark:bg-[#11151f] rounded-2xl p-3 border border-slate-200/80 dark:border-white/10 shadow-2xs flex items-center justify-between space-x-3"
+                        >
+                          <div className="flex items-center space-x-3 min-w-0 flex-1">
+                            <div className="relative w-12 h-12 rounded-2xl overflow-hidden bg-sky-100 dark:bg-sky-900/30 shrink-0 border border-sky-200/50 dark:border-white/10">
+                              <img
+                                src={track.coverUrl || '/images/photo-lab/studio-audio.jpg'}
+                                alt={track.title}
+                                className="w-full h-full object-cover"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePlaySong(track.audioUrl)}
+                                aria-label={isPlayingRow ? `Pause ${track.title}` : `Play ${track.title}`}
+                                className="absolute inset-0 bg-black/40 hover:bg-black/55 flex items-center justify-center text-white cursor-pointer"
+                              >
+                                {isPlayingRow ? (
+                                  <div className="w-3.5 h-3.5 bg-white rounded-xs animate-pulse" />
+                                ) : (
+                                  <Play className="w-4 h-4 fill-white ml-0.5" />
+                                )}
+                              </button>
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center space-x-1.5">
+                                <h4 className="font-semibold text-xs text-gray-900 dark:text-white truncate">{track.title}</h4>
+                                {track.extractedFromVideo && (
+                                  <span className="bg-sky-100 dark:bg-sky-500/20 text-[#0a84ff] dark:text-sky-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
+                                    Video Audio
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-gray-500 dark:text-neutral-400 truncate mt-0.5">
+                                {track.artist}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedCreateSong({
+                                id: track.id,
+                                title: track.title,
+                                artist: track.artist,
+                                url: track.audioUrl,
+                                cover: track.coverUrl,
+                              });
+                              pushPage('create');
+                            }}
+                            className="px-3 py-1.5 bg-[#0a84ff] hover:bg-[#1a8fff] text-white rounded-xl text-[11px] font-semibold cursor-pointer shrink-0"
+                          >
+                            Use Audio
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-16 text-gray-500 dark:text-neutral-400">
+                    <div className="w-14 h-14 rounded-2xl bg-sky-50 dark:bg-sky-500/15 border border-sky-100 dark:border-sky-500/20 flex items-center justify-center mb-3">
+                      <Music className="w-7 h-7 text-[#0a84ff]" />
+                    </div>
+                    <h3 className="text-sm font-semibold text-gray-800 dark:text-white mb-1">No Uploaded Songs Yet</h3>
+                    <p className="text-xs text-gray-400 dark:text-neutral-400 text-center max-w-xs mb-3">
+                      Songs you upload or extract from video in Song Lab appear here.
+                    </p>
+                    {isCurrentUser && (
+                      <button
+                        type="button"
+                        onClick={() => pushPage('song-lab')}
+                        className="px-4 py-2 rounded-full bg-[#0a84ff] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Open Song Lab
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Saved Section with Sub-Tabs */}
             {activeTab === 'saved' && (
               <div className="w-full pb-20">
                 {/* Sub-Tabs Pills */}
-                <div className="flex items-center space-x-2 px-3 py-2.5 overflow-x-auto hide-scrollbar bg-gray-50/80 border-b border-gray-100 w-full mb-1">
+                <div className="flex items-center space-x-2 px-3 py-2.5 overflow-x-auto hide-scrollbar bg-gray-50/80 dark:bg-[#0c1018] border-b border-gray-100 dark:border-white/10 w-full mb-1">
                   <button
                     onClick={() => setSavedSubTab('all')}
-                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center space-x-1.5 transition-all shrink-0 ${
+                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center space-x-1.5 transition-all shrink-0 cursor-pointer ${
                       savedSubTab === 'all'
-                        ? 'bg-purple-600 text-white shadow-xs'
-                        : 'bg-white text-gray-600 border border-gray-200/80 hover:bg-gray-100'
+                        ? 'bg-[#0a84ff] text-white shadow-xs'
+                        : 'bg-white dark:bg-white/[0.08] text-gray-600 dark:text-neutral-200 border border-gray-200/80 dark:border-white/10 hover:bg-gray-100 dark:hover:bg-white/[0.14]'
                     }`}
                   >
                     <Grid className="w-3.5 h-3.5" />
@@ -2039,10 +2299,10 @@ export default function Profile() {
 
                   <button
                     onClick={() => setSavedSubTab('reels')}
-                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center space-x-1.5 transition-all shrink-0 ${
+                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center space-x-1.5 transition-all shrink-0 cursor-pointer ${
                       savedSubTab === 'reels'
-                        ? 'bg-purple-600 text-white shadow-xs'
-                        : 'bg-white text-gray-600 border border-gray-200/80 hover:bg-gray-100'
+                        ? 'bg-[#0a84ff] text-white shadow-xs'
+                        : 'bg-white dark:bg-white/[0.08] text-gray-600 dark:text-neutral-200 border border-gray-200/80 dark:border-white/10 hover:bg-gray-100 dark:hover:bg-white/[0.14]'
                     }`}
                   >
                     <PlaySquare className="w-3.5 h-3.5" />
@@ -2051,10 +2311,10 @@ export default function Profile() {
 
                   <button
                     onClick={() => setSavedSubTab('posts')}
-                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center space-x-1.5 transition-all shrink-0 ${
+                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center space-x-1.5 transition-all shrink-0 cursor-pointer ${
                       savedSubTab === 'posts'
-                        ? 'bg-purple-600 text-white shadow-xs'
-                        : 'bg-white text-gray-600 border border-gray-200/80 hover:bg-gray-100'
+                        ? 'bg-[#0a84ff] text-white shadow-xs'
+                        : 'bg-white dark:bg-white/[0.08] text-gray-600 dark:text-neutral-200 border border-gray-200/80 dark:border-white/10 hover:bg-gray-100 dark:hover:bg-white/[0.14]'
                     }`}
                   >
                     <ImageIcon className="w-3.5 h-3.5" />
@@ -2062,23 +2322,35 @@ export default function Profile() {
                   </button>
 
                   <button
+                    onClick={() => setSavedSubTab('photos')}
+                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center space-x-1.5 transition-all shrink-0 cursor-pointer ${
+                      savedSubTab === 'photos'
+                        ? 'bg-[#0a84ff] text-white shadow-xs'
+                        : 'bg-white dark:bg-white/[0.08] text-gray-600 dark:text-neutral-200 border border-gray-200/80 dark:border-white/10 hover:bg-gray-100 dark:hover:bg-white/[0.14]'
+                    }`}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Photos ({savedPhotoPins.length})</span>
+                  </button>
+
+                  <button
                     onClick={() => setSavedSubTab('songs')}
-                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center space-x-1.5 transition-all shrink-0 ${
+                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center space-x-1.5 transition-all shrink-0 cursor-pointer ${
                       savedSubTab === 'songs'
-                        ? 'bg-purple-600 text-white shadow-xs'
-                        : 'bg-white text-gray-600 border border-gray-200/80 hover:bg-gray-100'
+                        ? 'bg-[#0a84ff] text-white shadow-xs'
+                        : 'bg-white dark:bg-white/[0.08] text-gray-600 dark:text-neutral-200 border border-gray-200/80 dark:border-white/10 hover:bg-gray-100 dark:hover:bg-white/[0.14]'
                     }`}
                   >
                     <Music className="w-3.5 h-3.5" />
-                    <span>Songs</span>
+                    <span>Songs ({allSavedSongs.length})</span>
                   </button>
 
                   <button
                     onClick={() => setSavedSubTab('stickers')}
-                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center space-x-1.5 transition-all shrink-0 ${
+                    className={`px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center space-x-1.5 transition-all shrink-0 cursor-pointer ${
                       savedSubTab === 'stickers'
-                        ? 'bg-purple-600 text-white shadow-xs'
-                        : 'bg-white text-gray-600 border border-gray-200/80 hover:bg-gray-100'
+                        ? 'bg-[#0a84ff] text-white shadow-xs'
+                        : 'bg-white dark:bg-white/[0.08] text-gray-600 dark:text-neutral-200 border border-gray-200/80 dark:border-white/10 hover:bg-gray-100 dark:hover:bg-white/[0.14]'
                     }`}
                   >
                     <Sparkles className="w-3.5 h-3.5" />
@@ -2086,7 +2358,7 @@ export default function Profile() {
                   </button>
                 </div>
 
-                {/* Sub-Tab Content: Songs vs Regular Grid */}
+                {/* Sub-Tab Content: Saved Songs vs Saved Photos vs Regular Saved Grid */}
                 {savedSubTab === 'songs' ? (
                   <div className="flex flex-col space-y-2.5 px-3 py-2 w-full">
                     {allSavedSongs.map((song) => {
@@ -2094,13 +2366,13 @@ export default function Profile() {
                       return (
                         <div 
                           key={song.id} 
-                          className="bg-white rounded-2xl p-3 border border-purple-100/70 shadow-2xs hover:shadow-xs transition-all flex items-center justify-between space-x-3 group"
+                          className="bg-white dark:bg-[#11151f] rounded-2xl p-3 border border-purple-100/70 dark:border-white/10 shadow-2xs hover:shadow-xs transition-all flex items-center justify-between space-x-3 group"
                         >
                           <div className="flex items-center space-x-3 min-w-0 flex-1">
                             {/* Song Cover / Play Button */}
-                            <div className="relative w-12 h-12 rounded-2xl overflow-hidden bg-purple-100 shrink-0 border border-purple-200/50 shadow-xs">
+                            <div className="relative w-12 h-12 rounded-2xl overflow-hidden bg-purple-100 dark:bg-sky-900/30 shrink-0 border border-purple-200/50 dark:border-white/10 shadow-xs">
                               <img 
-                                src={song.cover || `https://ui-avatars.com/api/?name=${encodeURIComponent(song.title)}&background=8b5cf6&color=fff`} 
+                                src={song.cover || `https://ui-avatars.com/api/?name=${encodeURIComponent(song.title)}&background=0a84ff&color=fff`} 
                                 className="w-full h-full object-cover" 
                                 alt={song.title}
                                 referrerPolicy="no-referrer"
@@ -2111,7 +2383,7 @@ export default function Profile() {
                                   e.stopPropagation();
                                   handleTogglePlaySong(song.url);
                                 }}
-                                className="absolute inset-0 bg-black/40 hover:bg-black/50 flex items-center justify-center transition-colors text-white"
+                                className="absolute inset-0 bg-black/40 hover:bg-black/50 flex items-center justify-center transition-colors text-white cursor-pointer"
                               >
                                 {isPlaying ? (
                                   <div className="w-3.5 h-3.5 bg-white rounded-xs animate-pulse" />
@@ -2124,17 +2396,17 @@ export default function Profile() {
                             {/* Song Meta */}
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center space-x-1.5">
-                                <h4 className="font-semibold text-xs text-gray-900 truncate leading-tight">
+                                <h4 className="font-semibold text-xs text-gray-900 dark:text-white truncate leading-tight">
                                   {song.title}
                                 </h4>
                                 {song.isFavoriteSong && (
-                                  <span className="bg-purple-100 text-purple-700 text-[9px] font-bold px-1.5 py-0.2 rounded-full shrink-0">
+                                  <span className="bg-sky-100 dark:bg-sky-500/20 text-[#0a84ff] dark:text-sky-300 text-[9px] font-bold px-1.5 py-0.5 rounded-full shrink-0">
                                     Saved
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[11px] text-gray-500 truncate mt-0.5 flex items-center space-x-1">
-                                <Music className="w-2.5 h-2.5 text-purple-500 shrink-0" />
+                              <p className="text-[11px] text-gray-500 dark:text-neutral-400 truncate mt-0.5 flex items-center space-x-1">
+                                <Music className="w-2.5 h-2.5 text-[#0a84ff] shrink-0" />
                                 <span className="truncate">{song.artist}</span>
                               </p>
                             </div>
@@ -2154,12 +2426,12 @@ export default function Profile() {
                                 });
                                 pushPage('create');
                               }}
-                              className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-[11px] font-medium flex items-center space-x-1 shadow-2xs transition-all"
+                              className="px-3 py-1.5 bg-[#0a84ff] hover:bg-[#1a8fff] text-white rounded-xl text-[11px] font-medium flex items-center space-x-1 shadow-2xs transition-all cursor-pointer"
                             >
                               <span>Use Audio</span>
                             </button>
 
-                            {isCurrentUser && currentUser && (
+                            {isCurrentUser && currentUser && !song.isSongLab && (
                               <button
                                 type="button"
                                 onClick={async (e) => {
@@ -2171,7 +2443,7 @@ export default function Profile() {
                                   }
                                 }}
                                 title="Remove from favorites"
-                                className="p-2 text-[#0a84ff] hover:bg-sky-50 rounded-xl transition-colors"
+                                className="p-2 text-[#0a84ff] hover:bg-sky-50 dark:hover:bg-white/10 rounded-xl transition-colors"
                               >
                                 <Heart className="w-4 h-4 fill-[#0a84ff] text-[#0a84ff]" />
                               </button>
@@ -2182,14 +2454,49 @@ export default function Profile() {
                     })}
 
                     {allSavedSongs.length === 0 && (
-                      <div className="flex flex-col items-center justify-center py-16 text-gray-500 w-full">
-                        <div className="w-14 h-14 rounded-2xl bg-purple-50 border border-purple-100 flex items-center justify-center mb-3">
-                          <Music className="w-7 h-7 text-purple-600" />
+                      <div className="flex flex-col items-center justify-center py-16 text-gray-500 dark:text-neutral-400 w-full">
+                        <div className="w-14 h-14 rounded-2xl bg-sky-50 dark:bg-sky-500/15 border border-sky-100 dark:border-sky-500/20 flex items-center justify-center mb-3">
+                          <Music className="w-7 h-7 text-[#0a84ff]" />
                         </div>
-                        <h3 className="text-sm font-semibold text-gray-800 mb-1">No Favorite Songs Yet</h3>
-                        <p className="text-xs text-gray-400 text-center max-w-xs">
-                          When you favorite music from any reel or post, it will be neatly organized right here.
+                        <h3 className="text-sm font-semibold text-gray-800 dark:text-white mb-1">No Saved Songs Yet</h3>
+                        <p className="text-xs text-gray-400 dark:text-neutral-400 text-center max-w-xs">
+                          Songs you save in Song Lab or reels will appear neatly right here.
                         </p>
+                      </div>
+                    )}
+                  </div>
+                ) : savedSubTab === 'photos' ? (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1.5 md:gap-3.5 px-1 md:px-0 py-2 w-full">
+                    {savedPhotoPins.map((pin) => (
+                      <div
+                        key={pin.id}
+                        onClick={() =>
+                          setViewingMedia({
+                            type: pin.isVideo ? 'video' : 'image',
+                            url: pin.videoUrl || pin.url,
+                          })
+                        }
+                        className="relative aspect-[3/4] md:aspect-[4/5] bg-gray-900 rounded-xl md:rounded-2xl overflow-hidden cursor-pointer group border border-black/5 dark:border-white/10"
+                      >
+                        <img
+                          src={pin.thumbUrl || pin.url}
+                          alt={pin.title}
+                          loading="lazy"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        {pin.isVideo && (
+                          <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-semibold inline-flex items-center gap-1">
+                            <Play className="w-2.5 h-2.5 fill-white" />
+                            <span>Video</span>
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                    {savedPhotoPins.length === 0 && (
+                      <div className="col-span-3 sm:col-span-4 md:col-span-5 lg:col-span-6 flex flex-col items-center justify-center py-16 text-gray-500 dark:text-neutral-400 w-full">
+                        <Camera className="w-12 h-12 mb-3 text-sky-500/40" />
+                        <h3 className="text-base font-medium text-gray-800 dark:text-white mb-1">No Saved Photo Lab Pins</h3>
+                        <p className="text-[13px] text-gray-400 dark:text-neutral-400">Photos & videos you save in Photo Lab appear here</p>
                       </div>
                     )}
                   </div>
@@ -2200,7 +2507,7 @@ export default function Profile() {
                       return (
                         <div 
                           key={post.id} 
-                          className="relative aspect-[3/4] md:aspect-[9/16] bg-gray-900 overflow-hidden cursor-pointer group md:rounded-2xl md:border md:border-white/60 md:shadow-xs hover:md:shadow-md transition-all duration-200 hover:md:scale-[1.02]"
+                          className="relative aspect-[3/4] md:aspect-[9/16] bg-gray-900 overflow-hidden cursor-pointer group md:rounded-2xl md:border md:border-white/60 dark:md:border-white/10 md:shadow-xs hover:md:shadow-md transition-all duration-200 hover:md:scale-[1.02]"
                           onClick={() => {
                             if (isReel) {
                               const savedReels = filteredSavedPosts.filter(p => p.type === 'reel' || p.media?.[0]?.includes('.mp4') || p.media?.[0]?.includes('video'));
@@ -2241,7 +2548,7 @@ export default function Profile() {
                       );
                     })}
                     {filteredSavedPosts.length === 0 && (
-                      <div className="col-span-3 sm:col-span-4 md:col-span-5 lg:col-span-6 flex flex-col items-center justify-center py-16 text-gray-500 w-full">
+                      <div className="col-span-3 sm:col-span-4 md:col-span-5 lg:col-span-6 flex flex-col items-center justify-center py-16 text-gray-500 dark:text-neutral-400 w-full">
                         {savedSubTab === 'reels' ? (
                           <PlaySquare className="w-12 h-12 mb-3 text-purple-500/30" />
                         ) : savedSubTab === 'stickers' ? (
@@ -2249,10 +2556,10 @@ export default function Profile() {
                         ) : (
                           <Bookmark className="w-12 h-12 mb-3 text-purple-500/30" />
                         )}
-                        <h3 className="text-base font-medium text-gray-800 mb-1">
+                        <h3 className="text-base font-medium text-gray-800 dark:text-white mb-1">
                           No Saved {savedSubTab.charAt(0).toUpperCase() + savedSubTab.slice(1)}
                         </h3>
-                        <p className="text-[13px] text-gray-400">Items you save in this category will appear here</p>
+                        <p className="text-[13px] text-gray-400 dark:text-neutral-400">Items you save in this category will appear here</p>
                       </div>
                     )}
                   </div>
@@ -2356,10 +2663,10 @@ export default function Profile() {
         {/* Custom Delete Highlight Dialog */}
         {deleteHighlightUrl && (
           <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => setDeleteHighlightUrl(null)}>
-            <div className="bg-white rounded-2xl w-full max-w-xs p-6 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-white dark:bg-[#11151f] rounded-2xl w-full max-w-xs p-6 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-200 border border-black/5 dark:border-white/10" onClick={(e) => e.stopPropagation()}>
               <X className="w-12 h-12 text-red-500 mx-auto mb-4" />
-              <h3 className="text-lg font-normal text-gray-900 mb-2">Delete Highlight?</h3>
-              <p className="text-sm text-gray-500 mb-6">Are you sure you want to delete this highlight photo?</p>
+              <h3 className="text-lg font-normal text-gray-900 dark:text-white mb-2">Delete Highlight?</h3>
+              <p className="text-sm text-gray-500 dark:text-neutral-400 mb-6">Are you sure you want to delete this highlight photo?</p>
               <div className="flex flex-col space-y-2">
                 <button 
                   onClick={async () => {
@@ -2380,7 +2687,7 @@ export default function Profile() {
                 </button>
                 <button 
                   onClick={() => setDeleteHighlightUrl(null)}
-                  className="w-full bg-gray-100 hover:bg-gray-200 text-gray-900 font-normal py-2.5 rounded-xl transition-all"
+                  className="w-full bg-gray-100 dark:bg-white/10 hover:bg-gray-200 dark:hover:bg-white/20 text-gray-900 dark:text-white font-normal py-2.5 rounded-xl transition-all"
                 >
                   Cancel
                 </button>
@@ -2573,18 +2880,18 @@ export default function Profile() {
             }}
           >
             <div 
-              className="w-full max-w-md bg-white rounded-t-[28px] p-5 pb-8 space-y-3 animate-in slide-in-from-bottom duration-300 shadow-2xl border-t border-neutral-100"
+              className="w-full max-w-md bg-white dark:bg-[#11151f] rounded-t-[28px] p-5 pb-8 space-y-3 animate-in slide-in-from-bottom duration-300 shadow-2xl border-t border-neutral-100 dark:border-white/10"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="w-10 h-1 bg-neutral-200 rounded-full mx-auto mb-3" />
+              <div className="w-10 h-1 bg-neutral-200 dark:bg-white/20 rounded-full mx-auto mb-3" />
               
               {!showNicknameModal ? (
                 <>
-                  <div className="text-center pb-2 border-b border-neutral-100">
-                    <h3 className="font-bold text-[16px] text-neutral-900">
+                  <div className="text-center pb-2 border-b border-neutral-100 dark:border-white/10">
+                    <h3 className="font-bold text-[16px] text-neutral-900 dark:text-white">
                       {displayName}
                     </h3>
-                    <p className="text-neutral-500 text-xs mt-0.5">
+                    <p className="text-neutral-500 dark:text-neutral-400 text-xs mt-0.5">
                       @{userData?.username || profileHandle.replace('@', '')}
                     </p>
                   </div>
@@ -2595,14 +2902,14 @@ export default function Profile() {
                         setTempNickname(customNickname || userData?.name || '');
                         setShowNicknameModal(true);
                       }}
-                      className="w-full py-3 px-4 rounded-2xl hover:bg-neutral-100 active:bg-neutral-200 flex items-center space-x-3 text-neutral-800 font-semibold text-[14px] transition-colors text-left"
+                      className="w-full py-3 px-4 rounded-2xl hover:bg-neutral-100 dark:hover:bg-white/10 active:bg-neutral-200 flex items-center space-x-3 text-neutral-800 dark:text-neutral-200 font-semibold text-[14px] transition-colors text-left"
                     >
-                      <div className="w-9 h-9 rounded-full bg-neutral-100 flex items-center justify-center text-neutral-700">
+                      <div className="w-9 h-9 rounded-full bg-neutral-100 dark:bg-white/10 flex items-center justify-center text-neutral-700 dark:text-neutral-200">
                         <Pencil className="w-4 h-4" />
                       </div>
                       <div className="flex-1">
-                        <p className="font-semibold text-neutral-900">Set Custom Name</p>
-                        <p className="text-xs text-neutral-500">Add a custom nickname for this friend</p>
+                        <p className="font-semibold text-neutral-900 dark:text-white">Set Custom Name</p>
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400">Add a custom nickname for this friend</p>
                       </div>
                     </button>
 
@@ -2611,9 +2918,9 @@ export default function Profile() {
                         setShowFriendOptionsModal(false);
                         await handleFollow();
                       }}
-                      className="w-full py-3 px-4 rounded-2xl hover:bg-rose-50 active:bg-rose-100 flex items-center space-x-3 text-rose-600 font-semibold text-[14px] transition-colors text-left"
+                      className="w-full py-3 px-4 rounded-2xl hover:bg-rose-50 dark:hover:bg-rose-500/10 active:bg-rose-100 flex items-center space-x-3 text-rose-600 font-semibold text-[14px] transition-colors text-left"
                     >
-                      <div className="w-9 h-9 rounded-full bg-rose-100/70 flex items-center justify-center text-rose-600">
+                      <div className="w-9 h-9 rounded-full bg-rose-100/70 dark:bg-rose-500/15 flex items-center justify-center text-rose-600">
                         <UserMinus className="w-4 h-4" />
                       </div>
                       <div className="flex-1">
@@ -2625,7 +2932,7 @@ export default function Profile() {
 
                   <button
                     onClick={() => setShowFriendOptionsModal(false)}
-                    className="w-full py-3 rounded-2xl bg-neutral-100 hover:bg-neutral-200 active:bg-neutral-300 text-neutral-800 font-semibold text-[14px] transition-all mt-2"
+                    className="w-full py-3 rounded-2xl bg-neutral-100 dark:bg-white/10 hover:bg-neutral-200 dark:hover:bg-white/20 active:bg-neutral-300 text-neutral-800 dark:text-white font-semibold text-[14px] transition-all mt-2"
                   >
                     Cancel
                   </button>
@@ -2633,8 +2940,8 @@ export default function Profile() {
               ) : (
                 <div className="space-y-4 pt-1">
                   <div className="text-center">
-                    <h3 className="font-bold text-[16px] text-neutral-900">Custom Nickname</h3>
-                    <p className="text-xs text-neutral-500 mt-0.5">Only you can see this custom name</p>
+                    <h3 className="font-bold text-[16px] text-neutral-900 dark:text-white">Custom Nickname</h3>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">Only you can see this custom name</p>
                   </div>
 
                   <input
@@ -2642,14 +2949,14 @@ export default function Profile() {
                     value={tempNickname}
                     onChange={(e) => setTempNickname(e.target.value)}
                     placeholder="Enter custom nickname..."
-                    className="w-full px-4 py-3 rounded-2xl bg-neutral-100 border border-neutral-200 text-neutral-900 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all"
+                    className="w-full px-4 py-3 rounded-2xl bg-neutral-100 dark:bg-white/[0.06] border border-neutral-200 dark:border-white/10 text-neutral-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#0a84ff]/30 focus:border-[#0a84ff] transition-all"
                     autoFocus
                   />
 
                   <div className="flex space-x-2 pt-1">
                     <button
                       onClick={() => setShowNicknameModal(false)}
-                      className="flex-1 py-3 rounded-2xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-semibold text-sm transition-all"
+                      className="flex-1 py-3 rounded-2xl bg-neutral-100 dark:bg-white/10 hover:bg-neutral-200 dark:hover:bg-white/20 text-neutral-800 dark:text-white font-semibold text-sm transition-all"
                     >
                       Back
                     </button>
@@ -2673,7 +2980,7 @@ export default function Profile() {
                         setShowNicknameModal(false);
                         setShowFriendOptionsModal(false);
                       }}
-                      className="flex-1 py-3 rounded-2xl bg-neutral-900 hover:bg-neutral-800 text-white font-semibold text-sm transition-all"
+                      className="flex-1 py-3 rounded-2xl bg-neutral-900 dark:bg-[#0a84ff] hover:bg-neutral-800 text-white font-semibold text-sm transition-all"
                     >
                       Save
                     </button>
@@ -2714,10 +3021,10 @@ export default function Profile() {
         {/* Edit Highlight Title Modal - 2D Clean */}
         {editingHighlightIndex !== null && (
           <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/40 animate-in fade-in duration-150">
-            <div className="bg-white rounded-3xl p-5 max-w-xs w-full shadow-lg border border-neutral-100 space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="bg-white dark:bg-[#11151f] rounded-3xl p-5 max-w-xs w-full shadow-lg border border-neutral-100 dark:border-white/10 space-y-4 animate-in zoom-in-95 duration-150">
               <div className="text-center">
-                <h3 className="text-base font-medium text-neutral-900 tracking-tight">Edit Highlight Name</h3>
-                <p className="text-xs text-neutral-500 mt-0.5 font-normal">Customize the title of this highlight</p>
+                <h3 className="text-base font-medium text-neutral-900 dark:text-white tracking-tight">Edit Highlight Name</h3>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 font-normal">Customize the title of this highlight</p>
               </div>
 
               <input 
@@ -2727,14 +3034,14 @@ export default function Profile() {
                 placeholder="Highlight name"
                 maxLength={30}
                 autoFocus
-                className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-2xl text-[14px] text-neutral-900 focus:outline-none focus:border-[#0a84ff] transition-colors"
+                className="w-full px-3.5 py-2.5 bg-neutral-50 dark:bg-white/[0.06] border border-neutral-200 dark:border-white/10 rounded-2xl text-[14px] text-neutral-900 dark:text-white focus:outline-none focus:border-[#0a84ff] transition-colors"
               />
 
               <div className="flex space-x-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setEditingHighlightIndex(null)}
-                  className="flex-1 py-2.5 rounded-2xl border border-neutral-200 text-neutral-700 font-medium text-xs hover:bg-neutral-50 transition-all"
+                  className="flex-1 py-2.5 rounded-2xl border border-neutral-200 dark:border-white/10 text-neutral-700 dark:text-neutral-200 font-medium text-xs hover:bg-neutral-50 dark:hover:bg-white/10 transition-all"
                 >
                   Cancel
                 </button>

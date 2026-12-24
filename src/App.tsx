@@ -36,7 +36,12 @@ import {
   FacebookProfileSkeleton, 
   FacebookEditProfileSkeleton,
   FacebookMessageListSkeleton,
-  FacebookSearchSkeleton 
+  FacebookNotificationSkeleton,
+  FacebookSearchSkeleton,
+  SongLabSkeleton,
+  PhotoLabSkeleton,
+  CreatePageSkeleton,
+  SettingsSkeleton
 } from './components/Skeletons';
 import { setOnline } from './services/presenceService';
 import { deleteStory } from './services/storyService';
@@ -228,7 +233,7 @@ const InAppToaster = memo(() => {
           <div className="flex items-center justify-between px-0.5 mb-2 pointer-events-none">
             <div className="flex items-center space-x-1.5">
               <img 
-                src="/icon-192.png?v=5" 
+                src="/icon-192.png?v=8" 
                 alt="Ennvo" 
                 className="w-4 h-4 rounded-full object-cover ring-1 ring-sky-300/40 shadow-xs" 
               />
@@ -370,6 +375,8 @@ export default function App() {
     popPage,
     cachedReels,
     appTheme,
+    themePreference,
+    syncSystemTheme,
     reducedMotion,
     fontScale
   } = useAppStore(useShallow((s: any) => ({
@@ -401,6 +408,8 @@ export default function App() {
     popPage: s.popPage,
     cachedReels: s.cachedReels,
     appTheme: s.appTheme,
+    themePreference: s.themePreference,
+    syncSystemTheme: s.syncSystemTheme,
     reducedMotion: s.reducedMotion,
     fontScale: s.fontScale,
   })))
@@ -466,6 +475,20 @@ export default function App() {
       }
     }
   }, [currentUser, isAuthenticated]);
+
+  // Live OS / Browser dark-mode synchronization when preference is 'system'
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    syncSystemTheme(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => syncSystemTheme(e.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, [themePreference, syncSystemTheme]);
 
   // Meta theme-color synchronization for browsers
   useEffect(() => {
@@ -1040,19 +1063,33 @@ export default function App() {
               currentPage === 'home' ? (
                 <FacebookReelSkeleton />
               ) : currentPage === 'profile' ? (
-                <FacebookProfileSkeleton />
+                <FacebookProfileSkeleton dark={appTheme === 'dark'} />
               ) : currentPage === 'edit-profile' ? (
-                <FacebookEditProfileSkeleton />
+                <FacebookEditProfileSkeleton dark={appTheme === 'dark'} />
               ) : currentPage === 'messages' ? (
-                <div className="w-full h-full bg-white max-w-[480px]">
-                  <FacebookMessageListSkeleton />
+                <div className="w-full h-full bg-white dark:bg-black max-w-[480px]">
+                  <FacebookMessageListSkeleton dark={appTheme === 'dark'} />
                 </div>
               ) : currentPage === 'search' ? (
-                <FacebookSearchSkeleton />
+                <div className="w-full h-full bg-white dark:bg-[#080a0f] md:pl-24 lg:pl-28">
+                  <FacebookSearchSkeleton dark={appTheme === 'dark'} />
+                </div>
+              ) : currentPage === 'notifications' ? (
+                <div className="w-full h-full bg-[#F3F8FF] dark:bg-black md:pl-28 lg:pl-32 pt-4">
+                  <FacebookNotificationSkeleton dark={appTheme === 'dark'} />
+                </div>
+              ) : currentPage === 'song-lab' ? (
+                <SongLabSkeleton dark={appTheme === 'dark'} />
+              ) : currentPage === 'photo-lab' ? (
+                <PhotoLabSkeleton dark={appTheme === 'dark'} />
+              ) : currentPage === 'create' ? (
+                <CreatePageSkeleton dark={appTheme === 'dark'} />
+              ) : currentPage === 'settings' ? (
+                <SettingsSkeleton dark={appTheme === 'dark'} />
               ) : (
-                <div className="w-full h-full overflow-hidden bg-white max-w-[620px] mx-auto pt-2 px-3 space-y-4">
-                  <FacebookStorySkeleton />
-                  <FacebookPostSkeleton />
+                <div className="w-full h-full overflow-hidden bg-white dark:bg-black max-w-[620px] mx-auto pt-2 px-3 space-y-4">
+                  <FacebookStorySkeleton dark={appTheme === 'dark'} />
+                  <FacebookPostSkeleton dark={appTheme === 'dark'} />
                 </div>
               )
             }>

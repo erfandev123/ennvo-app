@@ -174,10 +174,10 @@ export const PushNotificationsPage: React.FC<{ lang: Language }> = ({ lang }) =>
           <div className="bg-white dark:bg-gray-900 p-5 rounded-3xl border border-gray-100 dark:border-white/5 shadow-xs space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center space-x-1.5">
               <Smartphone className="w-4 h-4 text-purple-600" />
-              <span>Android Notification Shade</span>
+              <span>Browser & Mobile Web Notification</span>
             </h3>
 
-            {/* Android Lockscreen / Status Shade Mock */}
+            {/* Browser / Mobile Web Lockscreen Mock */}
             <div className="w-full max-w-[280px] mx-auto bg-gray-900 rounded-[28px] p-4 text-white shadow-2xl border border-gray-800">
               <div className="flex items-center justify-between text-[10px] text-gray-400 mb-4 px-1">
                 <span>12:45</span>
@@ -194,7 +194,7 @@ export const PushNotificationsPage: React.FC<{ lang: Language }> = ({ lang }) =>
                   {title || 'Ennvo Notification Title'}
                 </div>
                 <div className="text-[11px] text-gray-300 line-clamp-2 leading-relaxed">
-                  {body || 'Your message preview will appear here inside the native Android notification shade.'}
+                  {body || 'Your message preview will appear here inside the browser notification card.'}
                 </div>
               </div>
             </div>

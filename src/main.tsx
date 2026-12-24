@@ -2,15 +2,18 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { initAppLinks } from './services/appLinks';
+import {
+  applyDocumentTheme,
+  getStoredThemePreference,
+  resolveEffectiveTheme,
+} from './utils/theme';
 
 /* ------------------------------------------------------------------ *
- * 1. Theme first, before anything paints (no white flash in dark mode)
+ * 1. Theme first, before anything paints (respects OS/Browser dark mode)
  * ------------------------------------------------------------------ */
 if (typeof window !== 'undefined') {
   try {
-    if (localStorage.getItem('ennvo_theme_mode') === 'dark') {
-      document.documentElement.classList.add('dark');
-    }
+    applyDocumentTheme(resolveEffectiveTheme(getStoredThemePreference()));
   } catch (e) {}
 }
 

@@ -334,7 +334,7 @@ export default function MiniChat() {
             <button
               type="button"
               onClick={() => setIsMinimized(false)}
-              className="w-13 h-13 rounded-full border-2 border-white bg-white flex items-center justify-center relative cursor-pointer overflow-hidden shadow-[0_6px_20px_rgba(15,23,42,0.14)]"
+              className="w-13 h-13 rounded-full border-2 border-white dark:border-neutral-800 bg-white dark:bg-[#0e1420] flex items-center justify-center relative cursor-pointer overflow-hidden shadow-[0_6px_20px_rgba(15,23,42,0.18)]"
               title={`Chat with ${miniChatUser.name}`}
             >
               <img
@@ -345,7 +345,7 @@ export default function MiniChat() {
               />
             </button>
 
-            <div className={`absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full border-2 border-white ${
+            <div className={`absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-neutral-900 ${
               isOnline ? 'bg-sky-500' : 'bg-neutral-400'
             }`} />
 
@@ -356,7 +356,7 @@ export default function MiniChat() {
                 setMiniChatUser(null);
               }}
               title="Close Chat"
-              className="absolute -top-1 -left-1 w-5 h-5 bg-neutral-900/80 hover:bg-neutral-900 text-white rounded-full flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+              className="absolute -top-1 -left-1 w-5 h-5 bg-neutral-900/85 hover:bg-neutral-900 text-white rounded-full flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
@@ -375,19 +375,20 @@ export default function MiniChat() {
           exit={{ y: 24, opacity: 0, scale: 0.96 }}
           transition={{ duration: 0.18, ease: 'easeOut' }}
           data-testid="floating-square-mini-chat"
-          className="chat-view-container fixed bottom-20 sm:bottom-6 right-5 sm:right-8 w-[calc(100%-40px)] sm:w-[360px] h-[380px] bg-white rounded-xl shadow-[0_12px_36px_rgba(15,23,42,0.14)] border border-neutral-200/90 z-[120] flex flex-col overflow-hidden font-sans select-none"
+          className="mini-chat-container fixed bottom-20 sm:bottom-6 right-5 sm:right-8 w-[calc(100%-40px)] sm:w-[360px] h-[390px] bg-white dark:bg-[#0b0f17] rounded-2xl shadow-[0_14px_40px_rgba(15,23,42,0.16)] dark:shadow-[0_18px_46px_rgba(0,0,0,0.65)] border border-neutral-200/90 dark:border-white/12 z-[120] flex flex-col overflow-hidden font-sans select-none"
         >
           {/* Real Chat Wallpaper Layer matching Messages.tsx */}
           <img
             src="/chat-background.jpg"
             alt=""
             loading="eager"
-            className="absolute inset-0 w-full h-full object-cover object-top pointer-events-none z-0 opacity-95"
+            className="absolute inset-0 w-full h-full object-cover object-top pointer-events-none z-0 opacity-95 dark:opacity-15"
           />
+          <div className="hidden dark:block absolute inset-0 bg-[#070b12]/75 pointer-events-none z-0" />
 
           {/* Real Chat Header */}
           <div 
-            className="relative z-20 px-3 py-2 bg-white/85 backdrop-blur-md border-b border-neutral-200/70 flex items-center justify-between cursor-pointer select-none"
+            className="relative z-20 px-3 py-2 bg-white/88 dark:bg-[#0e1420]/90 backdrop-blur-md border-b border-neutral-200/70 dark:border-white/10 flex items-center justify-between cursor-pointer select-none"
             onClick={() => setIsMinimized(!isMinimized)}
           >
             <div className="flex items-center space-x-2.5 min-w-0">
@@ -401,29 +402,29 @@ export default function MiniChat() {
               >
                 <img 
                   src={miniChatUser.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(miniChatUser.name)}&background=random`} 
-                  className="w-8.5 h-8.5 rounded-full object-cover border border-white/80" 
+                  className="w-8.5 h-8.5 rounded-full object-cover border border-white/80 dark:border-white/15" 
                   alt={miniChatUser.name} 
                   referrerPolicy="no-referrer"
                 />
                 {isOnline && (
-                  <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white bg-emerald-500" />
+                  <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-[#0e1420] bg-emerald-500" />
                 )}
               </div>
 
               <div className="truncate">
                 <div className="flex items-center space-x-1 truncate">
-                  <h4 className="font-medium text-[13.5px] text-neutral-900 truncate">
+                  <h4 className="font-medium text-[13.5px] text-neutral-900 dark:text-white truncate">
                     {miniChatUser.name}
                   </h4>
                   {miniChatUser.isVerified && <VerifiedBadge className="w-3 h-3" />}
                 </div>
                 <p className="text-[10.5px] font-normal leading-none mt-0.5 truncate">
                   {typingUsers.length > 0 ? (
-                    <span className="text-sky-600">typing...</span>
+                    <span className="text-sky-600 dark:text-sky-400">typing...</span>
                   ) : isOnline ? (
-                    <span className="text-emerald-600">Active now</span>
+                    <span className="text-emerald-600 dark:text-emerald-400">Active now</span>
                   ) : (
-                    <span className="text-neutral-500">
+                    <span className="text-neutral-500 dark:text-slate-400">
                       {lastSeen ? `Active ${formatTime({ toMillis: () => lastSeen } as any)}` : 'Tap profile'}
                     </span>
                   )}
@@ -431,7 +432,7 @@ export default function MiniChat() {
               </div>
             </div>
 
-            <div className="flex items-center space-x-0.5 shrink-0 text-neutral-700">
+            <div className="flex items-center space-x-0.5 shrink-0 text-neutral-700 dark:text-slate-300">
               <button 
                 type="button"
                 onClick={(e) => {
@@ -439,7 +440,7 @@ export default function MiniChat() {
                   handleStartCall('audio');
                 }}
                 title="Voice Call"
-                className="w-7.5 h-7.5 hover:bg-black/5 rounded-full transition-colors cursor-pointer flex items-center justify-center hover:text-[#0a84ff]"
+                className="w-7.5 h-7.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-full transition-colors cursor-pointer flex items-center justify-center hover:text-[#0a84ff]"
               >
                 <Phone className="w-3.5 h-3.5" strokeWidth={2} />
               </button>
@@ -451,7 +452,7 @@ export default function MiniChat() {
                   handleStartCall('video');
                 }}
                 title="Video Call"
-                className="w-7.5 h-7.5 hover:bg-black/5 rounded-full transition-colors cursor-pointer flex items-center justify-center hover:text-[#0a84ff]"
+                className="w-7.5 h-7.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-full transition-colors cursor-pointer flex items-center justify-center hover:text-[#0a84ff]"
               >
                 <Video className="w-3.5 h-3.5" strokeWidth={2} />
               </button>
@@ -465,7 +466,7 @@ export default function MiniChat() {
                   setMiniChatUser(null);
                 }}
                 title="Open full conversation"
-                className="w-7.5 h-7.5 hover:bg-black/5 rounded-full transition-colors cursor-pointer flex items-center justify-center hover:text-[#0a84ff]"
+                className="w-7.5 h-7.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-full transition-colors cursor-pointer flex items-center justify-center hover:text-[#0a84ff]"
               >
                 <ExternalLink className="w-3.5 h-3.5" strokeWidth={2} />
               </button>
@@ -477,7 +478,7 @@ export default function MiniChat() {
                   setIsMinimized(!isMinimized);
                 }} 
                 title="Minimize"
-                className="w-7.5 h-7.5 hover:bg-black/5 rounded-full transition-colors cursor-pointer flex items-center justify-center"
+                className="w-7.5 h-7.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-full transition-colors cursor-pointer flex items-center justify-center"
               >
                 {isMinimized ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
               </button>
@@ -489,7 +490,7 @@ export default function MiniChat() {
                   setMiniChatUser(null);
                 }} 
                 title="Close"
-                className="w-7.5 h-7.5 hover:bg-black/5 rounded-full transition-colors cursor-pointer flex items-center justify-center text-neutral-500 hover:text-neutral-900"
+                className="w-7.5 h-7.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-full transition-colors cursor-pointer flex items-center justify-center text-neutral-500 dark:text-slate-400 hover:text-neutral-900 dark:hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -510,17 +511,17 @@ export default function MiniChat() {
                   setViewingUser({ uid: miniChatUser.uid, name: miniChatUser.name, avatar: miniChatUser.avatar });
                   pushPage('profile');
                 }}
-                className="w-13 h-13 rounded-full object-cover border-2 border-white shadow-sm mb-1.5 cursor-pointer"
+                className="w-13 h-13 rounded-full object-cover border-2 border-white dark:border-white/15 shadow-sm mb-1.5 cursor-pointer"
                 referrerPolicy="no-referrer"
               />
-              <h4 className="font-normal text-[14px] text-neutral-900">{miniChatUser.name}</h4>
+              <h4 className="font-normal text-[14px] text-neutral-900 dark:text-white">{miniChatUser.name}</h4>
               <button
                 type="button"
                 onClick={() => {
                   setViewingUser({ uid: miniChatUser.uid, name: miniChatUser.name, avatar: miniChatUser.avatar });
                   pushPage('profile');
                 }}
-                className="mt-1.5 bg-black/5 hover:bg-black/10 text-neutral-900 font-normal px-3 py-1 rounded-lg transition-colors text-[11px] cursor-pointer"
+                className="mt-1.5 bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 text-neutral-900 dark:text-slate-200 font-normal px-3 py-1 rounded-lg transition-colors text-[11px] cursor-pointer"
               >
                 View Profile
               </button>
@@ -558,7 +559,7 @@ export default function MiniChat() {
                       className={`max-w-[82%] px-3 py-1.5 text-[13px] font-normal leading-relaxed break-words shadow-none ${
                         isMe 
                           ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white rounded-[18px] rounded-br-sm' 
-                          : 'bg-[#F2F4F7] text-neutral-900 rounded-[18px] rounded-bl-sm'
+                          : 'bg-[#F2F4F7] dark:bg-[#1e2633] text-neutral-900 dark:text-slate-100 border border-transparent dark:border-white/8 rounded-[18px] rounded-bl-sm'
                       }`}
                     >
                       {msg.type === 'voice' ? (
@@ -566,7 +567,7 @@ export default function MiniChat() {
                           <button 
                             type="button"
                             onClick={() => setPlayingVoiceId(playingVoiceId === msg.id ? null : (msg.id || 'voice'))}
-                            className={`p-1.5 rounded-full shrink-0 ${isMe ? 'bg-white/20 text-white' : 'bg-sky-50 text-[#0a84ff]'}`}
+                            className={`p-1.5 rounded-full shrink-0 ${isMe ? 'bg-white/20 text-white' : 'bg-sky-50 dark:bg-sky-500/20 text-[#0a84ff] dark:text-sky-400'}`}
                           >
                             {playingVoiceId === msg.id ? (
                               <Pause className="w-3 h-3 fill-current" />
@@ -575,10 +576,10 @@ export default function MiniChat() {
                             )}
                           </button>
                           <div className="flex-1 flex flex-col justify-center">
-                            <div className={`h-1.5 rounded-full overflow-hidden ${isMe ? 'bg-white/30' : 'bg-neutral-300'}`}>
+                            <div className={`h-1.5 rounded-full overflow-hidden ${isMe ? 'bg-white/30' : 'bg-neutral-300 dark:bg-white/15'}`}>
                               <div className={`h-full ${playingVoiceId === msg.id ? 'w-2/3 animate-pulse' : 'w-1/3'} ${isMe ? 'bg-white' : 'bg-[#0a84ff]'}`} />
                             </div>
-                            <span className={`text-[9.5px] mt-0.5 ${isMe ? 'text-sky-100' : 'text-neutral-500'}`}>
+                            <span className={`text-[9.5px] mt-0.5 ${isMe ? 'text-sky-100' : 'text-neutral-500 dark:text-slate-400'}`}>
                               0:{(msg as any).replyTo?.duration || (msg as any).duration || '04'}s
                             </span>
                           </div>
@@ -601,7 +602,7 @@ export default function MiniChat() {
                   )}
 
                   {isMe && isLastMsg && (
-                    <div className="flex items-center space-x-1 mt-0.5 mr-1 text-[10px] text-neutral-500">
+                    <div className="flex items-center space-x-1 mt-0.5 mr-1 text-[10px] text-neutral-500 dark:text-slate-400">
                       {msg.status === 'seen' ? (
                         <>
                           <CheckCheck className="w-3 h-3 text-[#0a84ff]" />
@@ -609,12 +610,12 @@ export default function MiniChat() {
                         </>
                       ) : msg.status === 'delivered' ? (
                         <>
-                          <CheckCheck className="w-3 h-3 text-neutral-400" />
+                          <CheckCheck className="w-3 h-3 text-neutral-400 dark:text-slate-500" />
                           <span>Delivered</span>
                         </>
                       ) : (
                         <>
-                          <Check className="w-3 h-3 text-neutral-400" />
+                          <Check className="w-3 h-3 text-neutral-400 dark:text-slate-500" />
                           <span>Sent</span>
                         </>
                       )}
@@ -626,18 +627,18 @@ export default function MiniChat() {
 
             {typingUsers.length > 0 && (
               <div className="flex justify-start">
-                <div className="bg-[#F2F4F7] rounded-[18px] rounded-bl-sm px-3 py-2 flex items-center space-x-1">
-                  <span className="w-1.5 h-1.5 bg-neutral-400 rounded-full animate-bounce" />
-                  <span className="w-1.5 h-1.5 bg-neutral-400 rounded-full animate-bounce" style={{ animationDelay: '0.15s' }} />
-                  <span className="w-1.5 h-1.5 bg-neutral-400 rounded-full animate-bounce" style={{ animationDelay: '0.3s' }} />
+                <div className="bg-[#F2F4F7] dark:bg-[#1e2633] rounded-[18px] rounded-bl-sm px-3 py-2 flex items-center space-x-1">
+                  <span className="w-1.5 h-1.5 bg-neutral-400 dark:bg-slate-400 rounded-full animate-bounce" />
+                  <span className="w-1.5 h-1.5 bg-neutral-400 dark:bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0.15s' }} />
+                  <span className="w-1.5 h-1.5 bg-neutral-400 dark:bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0.3s' }} />
                 </div>
               </div>
             )}
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Input Footer matching Messages.tsx (#f0f2f5 pill) */}
-          <div className="relative z-20 px-2.5 py-2 bg-white/85 backdrop-blur-md border-t border-neutral-200/70 flex items-center space-x-1.5">
+          {/* Input Footer matching Messages.tsx (#f0f2f5 pill & dark #161e2b pill) */}
+          <div className="relative z-20 px-2.5 py-2 bg-white/88 dark:bg-[#0e1420]/90 backdrop-blur-md border-t border-neutral-200/70 dark:border-white/10 flex items-center space-x-1.5">
             <input 
               type="file" 
               ref={fileInputRef} 
@@ -658,7 +659,7 @@ export default function MiniChat() {
                   <button 
                     type="button"
                     onClick={cancelRecording} 
-                    className="p-1.5 text-neutral-500 hover:text-rose-500 rounded-full transition-colors cursor-pointer"
+                    className="p-1.5 text-neutral-500 dark:text-slate-400 hover:text-rose-500 rounded-full transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -677,25 +678,25 @@ export default function MiniChat() {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   title="Send photo"
-                  className="w-8 h-8 rounded-full bg-sky-500/10 hover:bg-sky-500/15 text-[#0a84ff] transition-colors shrink-0 cursor-pointer flex items-center justify-center"
+                  className="w-8 h-8 rounded-full bg-sky-500/10 dark:bg-sky-500/15 hover:bg-sky-500/15 dark:hover:bg-sky-500/25 text-[#0a84ff] transition-colors shrink-0 cursor-pointer flex items-center justify-center"
                 >
                   <ImageIcon className="w-4 h-4" />
                 </button>
 
-                <div className="flex-1 bg-[#f0f2f5] rounded-full flex items-center pl-3 pr-1.5 py-1 border border-neutral-200/70 focus-within:border-[#0a84ff] transition-colors min-w-0">
+                <div className="flex-1 bg-[#f0f2f5] dark:bg-[#161e2b] rounded-full flex items-center pl-3 pr-1.5 py-1 border border-neutral-200/70 dark:border-white/10 focus-within:border-[#0a84ff] transition-colors min-w-0">
                   <input 
                     type="text" 
                     placeholder="Message..." 
                     value={inputText}
                     onChange={handleInputChange}
                     onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                    className="w-full bg-transparent outline-none text-[12.5px] font-normal text-neutral-900 placeholder-neutral-500 min-w-0"
+                    className="w-full bg-transparent outline-none text-[12.5px] font-normal text-neutral-900 dark:text-white placeholder-neutral-500 dark:placeholder-slate-400 min-w-0"
                   />
                   <button
                     type="button"
                     onClick={() => setShowStickerModal(true)}
                     title="Stickers"
-                    className="p-1 text-neutral-500 hover:text-[#0a84ff] transition-colors cursor-pointer shrink-0"
+                    className="p-1 text-neutral-500 dark:text-slate-400 hover:text-[#0a84ff] transition-colors cursor-pointer shrink-0"
                   >
                     <Smile className="w-4 h-4" />
                   </button>
@@ -714,7 +715,7 @@ export default function MiniChat() {
                     type="button"
                     onMouseDown={startRecording}
                     title="Hold to record voice"
-                    className="w-8 h-8 rounded-full bg-sky-500/10 hover:bg-sky-500/15 text-[#0a84ff] transition-colors cursor-pointer shrink-0 flex items-center justify-center"
+                    className="w-8 h-8 rounded-full bg-sky-500/10 dark:bg-sky-500/15 hover:bg-sky-500/15 dark:hover:bg-sky-500/25 text-[#0a84ff] transition-colors cursor-pointer shrink-0 flex items-center justify-center"
                   >
                     <Mic className="w-4 h-4" />
                   </button>

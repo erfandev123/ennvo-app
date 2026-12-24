@@ -1210,52 +1210,7 @@ html.dark .chat-view-container textarea::placeholder {
   color: #9ca3af !important;
 }
 
-/* ==========================================================================
-   STRICT EXCEPTION: PROFILE PAGE REMAINS IN LIGHT THEME
-   User Request: "profile page bade sob page dark hobe"
-   ========================================================================== */
-
-html.dark .profile-page-root {
-  background: linear-gradient(to bottom, #e9d5ff, #f3e8ff, #faf5ff) !important;
-  color: #111827 !important;
-}
-
-html.dark .profile-page-root * {
-  color-scheme: light;
-}
-
-html.dark .profile-page-root .text-gray-900,
-html.dark .profile-page-root h1,
-html.dark .profile-page-root h2,
-html.dark .profile-page-root h3,
-html.dark .profile-page-root p.text-gray-900 {
-  color: #111827 !important;
-}
-
-html.dark .profile-page-root .text-gray-500 {
-  color: #6b7280 !important;
-}
-
-html.dark .profile-page-root .text-gray-600 {
-  color: #4b5563 !important;
-}
-
-html.dark .profile-page-root .bg-white\/70 {
-  background-color: rgba(255, 255, 255, 0.7) !important;
-}
-
-html.dark .profile-page-root .bg-white {
-  background-color: #ffffff !important;
-}
-
-html.dark .profile-page-root .border-white\/90 {
-  border-color: rgba(255, 255, 255, 0.9) !important;
-}
-
-html.dark .profile-page-root .border-purple-200,
-html.dark .profile-page-root .border-purple-200\/80 {
-  border-color: rgba(233, 213, 255, 0.8) !important;
-}
+/* Profile uses its native Tailwind dark: theme tokens */
 
 /* ========================================================
    ACTIVITY & NOTIFICATIONS PAGE - ULTRA SOFT IOS EXPERIENCE

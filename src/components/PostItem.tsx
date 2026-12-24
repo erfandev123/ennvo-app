@@ -805,37 +805,37 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
             </div>
           )}
 
-          {/* 2. TWO PHOTOS (Separate squircle boxes with clean gap) */}
+          {/* 2. TWO PHOTOS (Bounded height with absolute object-cover so action row always stays visible) */}
           {post.media.length === 2 && (
-            <div className="grid grid-cols-2 gap-2.5 w-full h-[260px] sm:h-[300px]">
+            <div className="grid grid-cols-2 grid-rows-1 gap-2 w-full h-[250px] sm:h-[290px] max-h-[52dvh] min-h-0 overflow-hidden">
               {post.media.map((imgUrl, idx) => (
                 <div 
                   key={idx} 
-                  className="relative h-full rounded-[26px] sm:rounded-[30px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                  className="relative h-full min-h-0 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewingMedia({ type: 'post', url: imgUrl, user: { name: post.authorName, avatar: post.authorAvatar } });
                   }}
                 >
                   <img 
-                    src={imgUrl} 
+                    src={formatMediaUrl(imgUrl)} 
                     alt={`Photo ${idx + 1}`} 
                     loading="lazy" 
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-300"
+                    className="absolute inset-0 w-full h-full object-cover"
                   />
                 </div>
               ))}
             </div>
           )}
 
-          {/* 3. THREE PHOTOS (1 Big on left, 2 Smaller stacked on right, each in separate squircle box) */}
+          {/* 3. THREE PHOTOS (1 Big on left, 2 Smaller stacked on right — strictly bounded) */}
           {post.media.length === 3 && (
-            <div className="grid grid-cols-5 gap-2.5 w-full h-[320px] sm:h-[360px]">
+            <div className="grid grid-cols-5 grid-rows-1 gap-2 w-full h-[290px] sm:h-[340px] max-h-[54dvh] min-h-0 overflow-hidden">
               {/* Big Photo on left (takes 3 cols) */}
               <div 
-                className="col-span-3 h-full rounded-[28px] sm:rounded-[32px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                className="relative col-span-3 h-full min-h-0 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                 onClick={(e) => {
                   e.stopPropagation();
                   setViewingMedia({ type: 'post', url: post.media[0], user: { name: post.authorName, avatar: post.authorAvatar } });
@@ -847,54 +847,54 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
                   loading="lazy" 
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover transition-transform duration-300"
+                  className="absolute inset-0 w-full h-full object-cover"
                 />
               </div>
 
               {/* 2 Smaller photos stacked on right (takes 2 cols) */}
-              <div className="col-span-2 flex flex-col gap-2.5 h-full">
+              <div className="col-span-2 grid grid-rows-2 gap-2 h-full min-h-0 overflow-hidden">
                 <div 
-                  className="flex-1 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewingMedia({ type: 'post', url: post.media[1], user: { name: post.authorName, avatar: post.authorAvatar } });
                   }}
                 >
                   <img 
-                    src={post.media[1]} 
+                    src={formatMediaUrl(post.media[1])} 
                     alt="Photo 2" 
                     loading="lazy" 
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-300"
+                    className="absolute inset-0 w-full h-full object-cover"
                   />
                 </div>
                 <div 
-                  className="flex-1 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewingMedia({ type: 'post', url: post.media[2], user: { name: post.authorName, avatar: post.authorAvatar } });
                   }}
                 >
                   <img 
-                    src={post.media[2]} 
+                    src={formatMediaUrl(post.media[2])} 
                     alt="Photo 3" 
                     loading="lazy" 
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-300"
+                    className="absolute inset-0 w-full h-full object-cover"
                   />
                 </div>
               </div>
             </div>
           )}
 
-          {/* 4. FOUR OR MORE PHOTOS (Separate squircle boxes with +N badge) */}
+          {/* 4. FOUR OR MORE PHOTOS (2x2 clean grid, strictly bounded so action buttons always stay visible) */}
           {post.media.length >= 4 && (
-            <div className="grid grid-cols-5 gap-2.5 w-full h-[320px] sm:h-[360px]">
+            <div className="grid grid-cols-5 grid-rows-1 gap-2 w-full h-[290px] sm:h-[340px] max-h-[54dvh] min-h-0 overflow-hidden">
               {/* Big Photo on left */}
               <div 
-                className="col-span-3 h-full rounded-[28px] sm:rounded-[32px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                className="relative col-span-3 h-full min-h-0 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                 onClick={(e) => {
                   e.stopPropagation();
                   setViewingMedia({ type: 'post', url: post.media[0], user: { name: post.authorName, avatar: post.authorAvatar } });
@@ -906,47 +906,47 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
                   loading="lazy" 
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover transition-transform duration-300"
+                  className="absolute inset-0 w-full h-full object-cover"
                 />
               </div>
 
               {/* Smaller Photos stacked on right */}
-              <div className="col-span-2 flex flex-col gap-2.5 h-full">
+              <div className="col-span-2 grid grid-rows-2 gap-2 h-full min-h-0 overflow-hidden">
                 <div 
-                  className="flex-1 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewingMedia({ type: 'post', url: post.media[1], user: { name: post.authorName, avatar: post.authorAvatar } });
                   }}
                 >
                   <img 
-                    src={post.media[1]} 
+                    src={formatMediaUrl(post.media[1])} 
                     alt="Photo 2" 
                     loading="lazy" 
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-300"
+                    className="absolute inset-0 w-full h-full object-cover"
                   />
                 </div>
 
                 <div 
-                  className="relative flex-1 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewingMedia({ type: 'post', url: post.media[2], user: { name: post.authorName, avatar: post.authorAvatar } });
                   }}
                 >
                   <img 
-                    src={post.media[2]} 
+                    src={formatMediaUrl(post.media[2])} 
                     alt="Photo 3" 
                     loading="lazy" 
                     decoding="async"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-300"
+                    className="absolute inset-0 w-full h-full object-cover"
                   />
                   {post.media.length > 3 && (
-                    <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center text-white font-medium text-xl group-hover:bg-black/50 transition-colors">
-                      +{post.media.length - 2}
+                    <div className="absolute inset-0 bg-black/55 flex items-center justify-center text-white font-semibold text-xl group-hover:bg-black/45 transition-colors">
+                      +{post.media.length - 3}
                     </div>
                   )}
                 </div>

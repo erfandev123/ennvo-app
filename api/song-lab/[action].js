@@ -1,7 +1,7 @@
 /**
  * Ennvo Song Lab Vercel Serverless Proxy
  * Handles /api/song-lab/featured and /api/song-lab/search on Vercel deployment.
- * Returns full-length Bangla, Hindi & Global tracks with BD storefront defaults.
+ * Multi-provider live pipeline (Saavn full-length -> Deezer -> iTunes BD) with pagination.
  */
 
 const MUSIC_LAB_UPSTREAM = (
@@ -20,6 +20,21 @@ const CATEGORY_PRESETS = {
   acoustic: { query: 'coke studio bangla', cat: 'acoustic' },
   pop: { query: 'the weeknd', cat: 'pop' },
 };
+
+const POPULAR_DISCOVERY_ROTATION = [
+  { query: 'tahsan', cat: 'bangla' },
+  { query: 'arijit singh', cat: 'hindi' },
+  { query: 'pritom hasan', cat: 'trending' },
+  { query: 'habib wahid', cat: 'bangla' },
+  { query: 'atif aslam', cat: 'hindi' },
+  { query: 'anuv jain', cat: 'lofi' },
+  { query: 'minar rahman', cat: 'bangla' },
+  { query: 'shreya ghoshal', cat: 'hindi' },
+  { query: 'coke studio bangla', cat: 'acoustic' },
+  { query: 'the weeknd', cat: 'pop' },
+  { query: 'arnob', cat: 'bangla' },
+  { query: 'imran mahmudul', cat: 'bangla' },
+];
 
 function decodeHtmlEntities(input) {
   return String(input || '')
@@ -44,6 +59,12 @@ function normalizeCategory(raw) {
   const val = String(raw ?? '').trim().toLowerCase();
   if (val in CATEGORY_PRESETS || val === 'saved' || val === 'studio') return val;
   return 'all';
+}
+
+function normalizePage(raw) {
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 1) return 1;
+  return Math.min(25, Math.floor(parsed));
 }
 
 function pickAccent(seed) {
@@ -103,6 +124,29 @@ function mapSaavnTrack(raw, fallbackCategory = 'bangla') {
   };
 }
 
+function mapDeezerTrack(raw, fallbackCategory = 'trending') {
+  if (!raw?.id || !raw?.title || !raw?.preview) return null;
+  const cover =
+    raw.album?.cover_xl ||
+    raw.album?.cover_big ||
+    raw.album?.cover_medium ||
+    '/images/photo-lab/studio-audio.jpg';
+  return {
+    id: `dz-${raw.id}`,
+    title: decodeHtmlEntities(raw.title),
+    artist: decodeHtmlEntities(raw.artist?.name || 'Featured Artist'),
+    album: raw.album?.title ? decodeHtmlEntities(raw.album.title) : 'Single',
+    duration: Math.max(1, Math.round(Number(raw.duration) || 30)),
+    category: fallbackCategory,
+    coverUrl: cover,
+    audioUrl: raw.preview,
+    accentColor: pickAccent(String(raw.id)),
+    genre: 'Music',
+    isFullLength: false,
+    source: 'live',
+  };
+}
+
 function mapItunesTrack(raw, fallbackCategory = 'trending') {
   if (!raw?.trackId || !raw?.trackName || !raw?.previewUrl) return null;
   const art = raw.artworkUrl100 || raw.artworkUrl60 || '/images/photo-lab/studio-audio.jpg';
@@ -122,47 +166,62 @@ function mapItunesTrack(raw, fallbackCategory = 'trending') {
   };
 }
 
-async function fetchFullLengthSongs(term, fallbackCategory, limit = 22) {
+async function fetchJsonWithTimeout(url, timeoutMs = 6500) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 7000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const saavnUrl = `${MUSIC_LAB_UPSTREAM}/search/songs?query=${encodeURIComponent(term)}&limit=${Math.min(
-      30,
-      Math.max(8, limit)
-    )}`;
-    const resp = await fetch(saavnUrl, { signal: controller.signal });
-    if (resp.ok) {
-      const json = await resp.json();
-      const rawResults = json?.data?.results || [];
-      const items = rawResults.map((r) => mapSaavnTrack(r, fallbackCategory)).filter(Boolean);
-      if (items.length > 0) {
-        return { items, source: 'live' };
-      }
-    }
+    const resp = await fetch(url, { signal: controller.signal });
+    if (!resp.ok) return null;
+    return await resp.json();
   } catch {
-    // fallback below
+    return null;
   } finally {
     clearTimeout(timeout);
   }
+}
 
-  try {
-    const itunesUrl = `https://itunes.apple.com/search?media=music&entity=song&country=BD&limit=${Math.min(
-      24,
-      limit
-    )}&term=${encodeURIComponent(term)}`;
-    const resp = await fetch(itunesUrl);
-    if (resp.ok) {
-      const data = await resp.json();
-      const items = (data.results || []).map((r) => mapItunesTrack(r, fallbackCategory)).filter(Boolean);
-      if (items.length > 0) {
-        return { items, source: 'live' };
-      }
+async function fetchFullLengthSongs(term, fallbackCategory, limit = 22, page = 1) {
+  const safeLimit = Math.min(30, Math.max(8, limit));
+  const safePage = normalizePage(page);
+
+  // 1. Primary: Saavn full-length (320kbps) with real pagination + 1 quick retry
+  const saavnUrl = `${MUSIC_LAB_UPSTREAM}/search/songs?query=${encodeURIComponent(term)}&limit=${safeLimit}&page=${safePage}`;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const json = await fetchJsonWithTimeout(saavnUrl, 7000);
+    const rawResults = json?.data?.results || [];
+    const items = rawResults.map((r) => mapSaavnTrack(r, fallbackCategory)).filter(Boolean);
+    if (items.length > 0) {
+      const total = Number(json?.data?.total || 0);
+      const hasMore = total > safePage * safeLimit || items.length >= Math.min(10, safeLimit);
+      return { items, source: 'live', hasMore };
     }
-  } catch {
-    // return empty for client fallback
   }
 
-  return { items: [], source: 'curated' };
+  // 2. Secondary: Deezer live catalog with offset index
+  const dzIndex = (safePage - 1) * safeLimit;
+  const dzUrl = `https://api.deezer.com/search?q=${encodeURIComponent(term)}&index=${dzIndex}&limit=${Math.min(25, safeLimit)}`;
+  const dzJson = await fetchJsonWithTimeout(dzUrl, 6000);
+  if (Array.isArray(dzJson?.data)) {
+    const items = dzJson.data.map((r) => mapDeezerTrack(r, fallbackCategory)).filter(Boolean);
+    if (items.length > 0) {
+      return { items, source: 'live', hasMore: Boolean(dzJson.next) || items.length >= 12 };
+    }
+  }
+
+  // 3. Tertiary: iTunes BD + US fallback
+  for (const country of ['BD', 'US']) {
+    const offset = (safePage - 1) * safeLimit;
+    const itunesUrl = `https://itunes.apple.com/search?media=music&entity=song&country=${country}&offset=${offset}&limit=${Math.min(24, safeLimit)}&term=${encodeURIComponent(term)}`;
+    const data = await fetchJsonWithTimeout(itunesUrl, 5500);
+    if (Array.isArray(data?.results)) {
+      const items = data.results.map((r) => mapItunesTrack(r, fallbackCategory)).filter(Boolean);
+      if (items.length > 0) {
+        return { items, source: 'live', hasMore: items.length >= 12 };
+      }
+    }
+  }
+
+  return { items: [], source: 'empty', hasMore: false };
 }
 
 export default async function handler(req, res) {
@@ -175,6 +234,7 @@ export default async function handler(req, res) {
   const action = String(
     req.query?.action || parsedUrl.pathname.split('/').filter(Boolean).pop() || 'featured'
   ).toLowerCase();
+  const page = normalizePage(req.query?.page ?? parsedUrl.searchParams.get('page'));
 
   try {
     if (action === 'featured') {
@@ -183,16 +243,23 @@ export default async function handler(req, res) {
       const category = rawCat === 'all' || rawCat === 'saved' || rawCat === 'studio' ? 'bangla' : rawCat;
 
       if (rawCat === 'all') {
-        const [bangla, hindi, pritom] = await Promise.all([
-          fetchFullLengthSongs('tahsan', 'bangla', 10),
-          fetchFullLengthSongs('arijit singh', 'hindi', 12),
-          fetchFullLengthSongs('pritom hasan', 'bangla', 10),
-        ]);
+        const startIdx = ((page - 1) * 3) % POPULAR_DISCOVERY_ROTATION.length;
+        const picks = [
+          POPULAR_DISCOVERY_ROTATION[startIdx % POPULAR_DISCOVERY_ROTATION.length],
+          POPULAR_DISCOVERY_ROTATION[(startIdx + 1) % POPULAR_DISCOVERY_ROTATION.length],
+          POPULAR_DISCOVERY_ROTATION[(startIdx + 2) % POPULAR_DISCOVERY_ROTATION.length],
+        ];
+        const subPage = Math.max(1, Math.ceil((page * 3) / POPULAR_DISCOVERY_ROTATION.length));
+
+        const results = await Promise.all(
+          picks.map((p) => fetchFullLengthSongs(p.query, p.cat, 10, subPage))
+        );
         const merged = [];
         const seen = new Set();
-        const maxLen = Math.max(bangla.items.length, hindi.items.length, pritom.items.length);
+        const maxLen = Math.max(...results.map((r) => r.items.length), 0);
         for (let i = 0; i < maxLen; i += 1) {
-          for (const candidate of [bangla.items[i], hindi.items[i], pritom.items[i]]) {
+          for (const resGroup of results) {
+            const candidate = resGroup.items[i];
             if (candidate && !seen.has(candidate.id)) {
               seen.add(candidate.id);
               merged.push(candidate);
@@ -201,19 +268,23 @@ export default async function handler(req, res) {
         }
         return res.status(200).json({
           items: merged,
-          source: merged.length > 0 ? 'live' : 'curated',
+          source: merged.length > 0 ? 'live' : 'empty',
           region: DEFAULT_REGION,
           category: rawCat,
+          page,
+          hasMore: page < 12 && merged.length > 0,
         });
       }
 
       const preset = CATEGORY_PRESETS[rawCat] || CATEGORY_PRESETS.bangla;
-      const result = await fetchFullLengthSongs(preset.query, category, 24);
+      const result = await fetchFullLengthSongs(preset.query, category, 24, page);
       return res.status(200).json({
         items: result.items,
         source: result.source,
         region: DEFAULT_REGION,
         category: rawCat,
+        page,
+        hasMore: result.hasMore && page < 15,
       });
     }
 
@@ -224,12 +295,23 @@ export default async function handler(req, res) {
       const category = rawCat === 'all' || rawCat === 'saved' || rawCat === 'studio' ? 'bangla' : rawCat;
       const preset = CATEGORY_PRESETS[rawCat] || CATEGORY_PRESETS.bangla;
       const term = query || preset.query || 'tahsan';
-      const result = await fetchFullLengthSongs(term, category, 24);
+      let result = await fetchFullLengthSongs(term, category, 24, page);
+
+      // Broaden query slightly on page 1 if a multi-word search was overly narrow
+      if (result.items.length === 0 && page === 1 && term.includes(' ')) {
+        const shortTerm = term.split(' ').slice(0, 2).join(' ');
+        if (shortTerm && shortTerm !== term) {
+          result = await fetchFullLengthSongs(shortTerm, category, 24, 1);
+        }
+      }
+
       return res.status(200).json({
         items: result.items,
         source: result.source,
         region: DEFAULT_REGION,
         query,
+        page,
+        hasMore: result.hasMore && page < 15,
       });
     }
 

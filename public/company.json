@@ -1,7 +1,6 @@
 {
-  "name": "Ennvo App",
+  "name": "Ennvo",
   "alternateName": [
-    "Ennvo",
     "Ennvo App",
     "Ennvoapp",
     "Ennvo Social",
@@ -21,7 +20,7 @@
     "Ennuo"
   ],
   "url": "https://ennvo.vercel.app/",
-  "logo": "https://ennvo.vercel.app/icon-512.png?v=5",
+  "logo": "https://ennvo.vercel.app/icon-512.png?v=8",
   "description": "Ennvo is an independent social platform owned and led by founder & CEO Erfan Sarker, with a team of 10 people. It brings short video reels, stories, instant messaging, and HD audio and video calls into one fast, simple experience.",
   "slogan": "Connect. Share. Explore.",
   "foundingDate": "2026",
@@ -75,6 +74,8 @@
     "Block and report",
     "Bookmarks",
     "Trending content",
+    "Song Lab",
+    "Photo Lab",
     "Web app"
   ],
   "pages": {
@@ -83,6 +84,8 @@
     "about": "https://ennvo.vercel.app/about",
     "team": "https://ennvo.vercel.app/about#team",
     "apply": "https://ennvo.vercel.app/apply",
+    "songLab": "https://ennvo.vercel.app/song-lab",
+    "photoLab": "https://ennvo.vercel.app/photo-lab",
     "blog": "https://ennvo.vercel.app/blog",
     "help": "https://ennvo.vercel.app/help",
     "support": "https://ennvo.vercel.app/support",

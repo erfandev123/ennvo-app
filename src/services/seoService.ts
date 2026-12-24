@@ -72,7 +72,10 @@ export function updatePageSEO(config: Partial<PageSEOConfig>) {
   const canonicalLink = getOrCreateCanonicalLink();
   canonicalLink.setAttribute('href', canonical);
 
-  // 4. Update OpenGraph Tags
+  // 4. Update OpenGraph Tags & Brand Site Name
+  getOrCreateMeta('name', 'application-name').setAttribute('content', 'Ennvo');
+  getOrCreateMeta('name', 'apple-mobile-web-app-title').setAttribute('content', 'Ennvo');
+  getOrCreateMeta('property', 'og:site_name').setAttribute('content', 'Ennvo');
   getOrCreateMeta('property', 'og:title').setAttribute('content', ogTitle);
   getOrCreateMeta('property', 'og:description').setAttribute('content', ogDescription);
   getOrCreateMeta('property', 'og:url').setAttribute('content', ogUrl);
@@ -106,8 +109,8 @@ export function applyRouteSEO(page: string, params?: { userName?: string; isAuth
 
     case 'reels':
       updatePageSEO({
-        title: 'Short Video Reels • Ennvo',
-        description: 'Watch, create, and share trending short video reels with HD music and creative effects on Ennvo.',
+        title: 'Feed • Ennvo',
+        description: 'Scroll photos, stories, posts, and updates from friends and creators on Ennvo.',
         canonical: 'https://ennvo.vercel.app/feed',
         robots: 'index, follow',
       });
@@ -165,9 +168,27 @@ export function applyRouteSEO(page: string, params?: { userName?: string; isAuth
       });
       break;
 
+    case 'song-lab':
+      updatePageSEO({
+        title: 'Song Lab — Ennvo',
+        description: 'Preview audio tracks, craft quick beats, and attach music to your posts and reels on Ennvo.',
+        canonical: 'https://ennvo.vercel.app/song-lab',
+        robots: 'index, follow',
+      });
+      break;
+
+    case 'photo-lab':
+      updatePageSEO({
+        title: 'Photo Lab — Ennvo',
+        description: 'Browse curated photos, tweak color presets and aspect ratios, and share directly to Ennvo.',
+        canonical: 'https://ennvo.vercel.app/photo-lab',
+        robots: 'index, follow',
+      });
+      break;
+
     case 'admin':
       updatePageSEO({
-        title: 'Admin Console • Ennvo Platform',
+        title: 'Admin Console • Ennvo',
         robots: 'noindex, nofollow',
       });
       break;

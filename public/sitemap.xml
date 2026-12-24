@@ -106,14 +106,26 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://ennvo.vercel.app/song-lab</loc>
+    <lastmod>2026-12-24</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://ennvo.vercel.app/photo-lab</loc>
+    <lastmod>2026-12-24</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
     <loc>https://ennvo.vercel.app/privacy</loc>
-    <lastmod>2026-11-11</lastmod>
+    <lastmod>2026-12-24</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
     <loc>https://ennvo.vercel.app/terms</loc>
-    <lastmod>2026-11-11</lastmod>
+    <lastmod>2026-12-24</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.5</priority>
   </url>

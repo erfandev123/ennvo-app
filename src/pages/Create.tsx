@@ -48,12 +48,16 @@ export default function Create() {
     setUploadTask,
     selectedCreateSong, 
     setSelectedCreateSong,
+    selectedCreatePhoto,
+    setSelectedCreatePhoto,
   } = useAppStore(useShallow((s: any) => ({
     popPage: s.popPage,
     currentUser: s.currentUser,
     setUploadTask: s.setUploadTask,
     selectedCreateSong: s.selectedCreateSong,
     setSelectedCreateSong: s.setSelectedCreateSong,
+    selectedCreatePhoto: s.selectedCreatePhoto,
+    setSelectedCreatePhoto: s.setSelectedCreatePhoto,
   })))
 
   const [caption, setCaption] = useState('');
@@ -94,6 +98,35 @@ export default function Create() {
       setSelectedCreateSong(null);
     }
   }, [selectedCreateSong, setSelectedCreateSong]);
+
+  useEffect(() => {
+    if (!selectedCreatePhoto?.url) return;
+    const photo = selectedCreatePhoto;
+    setSelectedCreatePhoto(null);
+    let cancelled = false;
+    fetch(photo.url)
+      .then((res) => res.blob())
+      .then((blob) => {
+        if (cancelled) return;
+        const safeName = (photo.title || 'ennvo-photo')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'ennvo-photo';
+        const file = new File([blob], `${safeName}.jpg`, { type: blob.type || 'image/jpeg' });
+        const objectUrl = URL.createObjectURL(file);
+        setFiles((prev) => [...prev, file]);
+        setPreviewUrls((prev) => [...prev, objectUrl]);
+        setSelectedBg(null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPreviewUrls((prev) => [...prev, photo.url]);
+        setSelectedBg(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCreatePhoto, setSelectedCreatePhoto]);
 
   // Handle file select
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {

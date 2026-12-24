@@ -57,8 +57,8 @@ class DeviceNotificationService {
 
     const title = options.title || 'Ennvo';
     const body = options.body || '';
-    const hasAvatar = !!options.icon && options.icon !== '/icon-192.png?v=5';
-    const icon = hasAvatar ? formatMediaUrl(options.icon) : (options.icon || '/icon-192.png?v=5');
+    const hasAvatar = !!options.icon && options.icon !== '/icon-192.png?v=8';
+    const icon = hasAvatar ? formatMediaUrl(options.icon) : (options.icon || '/icon-192.png?v=8');
     const tag = options.tag || `ennvo-${Date.now()}`;
     const type = options.type || 'activity';
     const isCall = tag.startsWith('call-') || type === ('call' as any);
@@ -86,7 +86,7 @@ class DeviceNotificationService {
         const notifOptions: any = {
           body,
           icon,
-          badge: '/icon-192.png?v=5',
+          badge: '/icon-192.png?v=8',
           tag,
           renotify: true,
           silent: false,
@@ -121,7 +121,7 @@ class DeviceNotificationService {
             const swOptions: any = {
               body,
               icon,
-              badge: '/icon-192.png?v=5',
+              badge: '/icon-192.png?v=8',
               tag,
               requireInteraction: isCall,
               vibrate: isCall ? [300, 150, 300, 150, 450] : [100, 50, 100],

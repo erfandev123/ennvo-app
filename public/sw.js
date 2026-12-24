@@ -1,12 +1,12 @@
 // Ennvo Background Service Worker for Real-Time Push & Desktop Notifications
 // Also caches the app shell so repeat opens are instant on slow networks.
-const STATIC_CACHE = 'ennvo-static-v17';
-const RUNTIME_CACHE = 'ennvo-runtime-v17';
+const STATIC_CACHE = 'ennvo-static-v18';
+const RUNTIME_CACHE = 'ennvo-runtime-v18';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(STATIC_CACHE)
-      .then((cache) => cache.addAll(['/', '/icon-192.png?v=5', '/icon-96.png?v=5', '/manifest.json', '/favicon.ico?v=6', '/favicon-32.png?v=6', '/favicon-white-32.png?v=6']))
+      .then((cache) => cache.addAll(['/', '/icon-192.png?v=8', '/icon-96.png?v=8', '/images/ennvo-circle-64.png?v=8', '/manifest.json', '/favicon.ico?v=8', '/favicon-32.png?v=8', '/favicon-48.png?v=8']))
       .catch(() => {})
       .then(() => self.skipWaiting())
   );
@@ -146,8 +146,8 @@ self.addEventListener('push', (event) => {
 
     const options = {
       body: data.body || '',
-      icon: data.icon || '/icon-192.png?v=5',
-      badge: '/icon-96.png?v=5',
+      icon: data.icon || '/icon-192.png?v=8',
+      badge: '/icon-96.png?v=8',
       tag: data.tag || `ennvo-${Date.now()}`,
       data: data.data || {},
       renotify: true,
@@ -163,8 +163,8 @@ self.addEventListener('push', (event) => {
     event.waitUntil(
       self.registration.showNotification('Ennvo', {
         body: text,
-        icon: '/icon-192.png?v=5',
-        badge: '/icon-96.png?v=5'
+        icon: '/icon-192.png?v=8',
+        badge: '/icon-96.png?v=8'
       })
     );
   }

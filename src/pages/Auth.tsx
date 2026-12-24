@@ -434,7 +434,7 @@ export default function Auth() {
 
   // Perfect Smooth Organic Header Wave for Mobile (Matching Reference Image)
   const HeaderWave = ({ subtitle, title }: { subtitle: string; title: string }) => (
-    <div className="relative w-full overflow-hidden select-none bg-white">
+    <div className="relative w-full overflow-hidden select-none bg-white dark:bg-[#080a0f]">
       {/* Background SVG wave rendered with seamless royal blue gradient */}
       <svg 
         viewBox="0 0 375 185" 
@@ -460,7 +460,7 @@ export default function Auth() {
           <h1 className="text-white text-3xl font-medium tracking-tight mt-0.5">{title}</h1>
         </div>
         <img
-          src="/icon-192.png?v=5"
+          src="/icon-192.png?v=8"
           alt="Ennvo logo"
           className="w-11 h-11 rounded-full object-cover ring-2 ring-white/70 shadow-[0_8px_24px_rgba(0,0,0,0.28)] mt-0.5 shrink-0"
         />
@@ -469,7 +469,7 @@ export default function Auth() {
   );
 
   return (
-    <div className="min-h-[100dvh] w-full bg-white text-slate-900 font-sans flex flex-col md:flex-row relative overflow-x-hidden">
+    <div className="min-h-[100dvh] w-full bg-white dark:bg-[#080a0f] text-slate-900 dark:text-white font-sans flex flex-col md:flex-row relative overflow-x-hidden transition-colors duration-200">
       
       {/* ===================================================================== */}
       {/* PC / DESKTOP LEFT SHOWCASE PANEL (Reference Image: 360_F_480130925)    */}
@@ -482,7 +482,7 @@ export default function Auth() {
 
         {/* Decorative Cloud/Liquid Right Wave Divider for Desktop */}
         <div className="absolute top-0 bottom-0 right-0 w-20 pointer-events-none hidden lg:block overflow-hidden">
-          <svg viewBox="0 0 100 1000" preserveAspectRatio="none" className="w-full h-full text-white fill-current">
+          <svg viewBox="0 0 100 1000" preserveAspectRatio="none" className="w-full h-full text-white dark:text-[#080a0f] fill-current">
             <path d="M100,0 L0,0 C60,180 80,320 40,500 C0,680 70,820 10,1000 L100,1000 Z" />
           </svg>
         </div>
@@ -491,7 +491,7 @@ export default function Auth() {
         <div className="relative z-10 my-auto py-8">
           <p className="text-white/80 text-xl font-light tracking-wide mb-3">Welcome to</p>
           <div className="w-24 h-24 rounded-full bg-white shadow-[0_20px_50px_rgba(0,0,0,0.25)] overflow-hidden flex items-center justify-center mb-5 border border-white/20">
-            <img src="/icon-192.png?v=5" alt="Ennvo Logo" className="w-full h-full object-cover rounded-full" />
+            <img src="/icon-192.png?v=8" alt="Ennvo Logo" className="w-full h-full object-cover rounded-full" />
           </div>
           <h2 className="text-4xl lg:text-5xl font-medium tracking-tight text-white mb-3">Ennvo</h2>
           <p className="text-white/80 text-sm max-w-sm leading-relaxed">
@@ -512,7 +512,7 @@ export default function Auth() {
       {/* ===================================================================== */}
       {/* MAIN AUTH SECTION (Mobile & PC Form)                                  */}
       {/* ===================================================================== */}
-      <div className="flex-1 min-h-[100dvh] w-full bg-white flex flex-col justify-between relative overflow-y-auto">
+      <div className="flex-1 min-h-[100dvh] w-full bg-white dark:bg-[#080a0f] flex flex-col justify-between relative overflow-y-auto transition-colors duration-200">
 
         {/* ------------------------------------------------------------------- */}
         {/* SCREEN 1: LOG IN (Matching Reference Image: Left Phone Screen)       */}
@@ -528,21 +528,21 @@ export default function Auth() {
             <div className="w-full max-w-md mx-auto px-6 md:px-8 py-6 flex-1 flex flex-col justify-center">
               {/* PC Title Header */}
               <div className="hidden md:block mb-7">
-                <h2 className="text-3xl font-medium text-slate-900 tracking-tight">Log In to Ennvo</h2>
-                <p className="text-slate-500 text-sm mt-1.5">Welcome back! Please enter your details.</p>
+                <h2 className="text-3xl font-medium text-slate-900 dark:text-white tracking-tight">Log In to Ennvo</h2>
+                <p className="text-slate-500 dark:text-slate-400 text-sm mt-1.5">Welcome back! Please enter your details.</p>
               </div>
               
               {/* Error / Success Notifications */}
               {error && (
-                <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
                   <span className="flex-1 font-medium">{error}</span>
                 </div>
               )}
 
               {successMsg && (
-                <div className="mb-4 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2">
-                  <Check className="w-4 h-4 shrink-0 text-emerald-600" />
+                <div className="mb-4 p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2">
+                  <Check className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <span className="flex-1 font-medium">{successMsg}</span>
                 </div>
               )}
@@ -550,7 +550,7 @@ export default function Auth() {
               <form onSubmit={handleLogin} className="space-y-4">
                 {/* Email Address Pill Input */}
                 <div>
-                  <label className="text-[11px] font-medium tracking-wider text-slate-500 uppercase block pl-3 mb-1">
+                  <label className="text-[11px] font-medium tracking-wider text-slate-500 dark:text-slate-400 uppercase block pl-3 mb-1">
                     EMAIL ADDRESS
                   </label>
                   <input
@@ -560,13 +560,13 @@ export default function Auth() {
                     placeholder="Jacob@gmail.com"
                     autoComplete="username"
                     required
-                    className="w-full rounded-full border border-slate-300 bg-white px-5 py-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+                    className="w-full rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] px-5 py-3.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 transition-all"
                   />
                 </div>
 
                 {/* Password Pill Input */}
                 <div>
-                  <label className="text-[11px] font-medium tracking-wider text-slate-500 uppercase block pl-3 mb-1">
+                  <label className="text-[11px] font-medium tracking-wider text-slate-500 dark:text-slate-400 uppercase block pl-3 mb-1">
                     PASSWORD
                   </label>
                   <div className="relative">
@@ -577,7 +577,7 @@ export default function Auth() {
                       placeholder="••••••••"
                       autoComplete="current-password"
                       required
-                      className="w-full rounded-full border border-slate-300 bg-white px-5 py-3.5 pr-12 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+                      className="w-full rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] px-5 py-3.5 pr-12 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 transition-all"
                     />
                     <button
                       type="button"
@@ -585,7 +585,7 @@ export default function Auth() {
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
                       aria-pressed={showPassword}
                       title={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10 hover:text-slate-700 dark:hover:text-white transition-colors"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -594,7 +594,7 @@ export default function Auth() {
 
                 {/* Remember Me & Forgot Password Row */}
                 <div className="flex items-center justify-between text-xs pt-1 px-1">
-                  <label className="flex items-center gap-2 cursor-pointer select-none text-slate-600">
+                  <label className="flex items-center gap-2 cursor-pointer select-none text-slate-600 dark:text-slate-300">
                     <input
                       type="checkbox"
                       checked={rememberMe}
@@ -606,7 +606,7 @@ export default function Auth() {
                   <button
                     type="button"
                     onClick={() => navigateAuth('forgot')}
-                    className="text-slate-500 hover:text-[#2563EB] transition-colors font-medium"
+                    className="text-slate-500 dark:text-slate-400 hover:text-[#2563EB] dark:hover:text-sky-400 transition-colors font-medium"
                   >
                     Forgot password?
                   </button>
@@ -629,7 +629,7 @@ export default function Auth() {
                     type="button"
                     onClick={handleGoogleAuth}
                     disabled={isLoading}
-                    className="w-full py-3 rounded-full border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium text-xs shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer"
+                    className="w-full py-3 rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] hover:bg-slate-50 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 font-medium text-xs shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer"
                   >
                     <GoogleIcon className="w-4 h-4" />
                     <span>Continue with Google</span>
@@ -638,34 +638,34 @@ export default function Auth() {
               </form>
 
               {/* Bottom Switch Link */}
-              <div className="text-center mt-6 text-xs text-slate-500">
+              <div className="text-center mt-6 text-xs text-slate-500 dark:text-slate-400">
                 <span>Don't have an account? </span>
                 <button
                   type="button"
                   onClick={() => navigateAuth('landing')}
-                  className="font-medium text-[#2563EB] hover:underline cursor-pointer"
+                  className="font-medium text-[#2563EB] dark:text-sky-400 hover:underline cursor-pointer"
                 >
                   Sign Up
                 </button>
               </div>
 
               {/* Public SEO / brand page link */}
-              <div className="text-center mt-3 text-[11px] font-medium text-slate-500">
-                <a href="/landing" className="hover:text-slate-600 hover:underline">Landing</a>
+              <div className="text-center mt-3 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <a href="/landing" className="hover:text-slate-700 dark:hover:text-slate-200 hover:underline">Landing</a>
                 <span aria-hidden="true"> · </span>
-                <a href="/about" className="hover:text-slate-600 hover:underline">About Ennvo &amp; team</a>
+                <a href="/about" className="hover:text-slate-700 dark:hover:text-slate-200 hover:underline">About Ennvo &amp; team</a>
                 <span aria-hidden="true"> · </span>
-                <a href="/apply" className="hover:text-slate-600 hover:underline">Partner &amp; Work</a>
+                <a href="/apply" className="hover:text-slate-700 dark:hover:text-slate-200 hover:underline">Partner &amp; Work</a>
                 <span aria-hidden="true"> · </span>
-                <a href="/blog" className="hover:text-slate-600 hover:underline">Journal</a>
+                <a href="/blog" className="hover:text-slate-700 dark:hover:text-slate-200 hover:underline">Journal</a>
                 <span aria-hidden="true"> · </span>
-                <a href="/help" className="hover:text-slate-600 hover:underline">Help</a>
+                <a href="/help" className="hover:text-slate-700 dark:hover:text-slate-200 hover:underline">Help</a>
                 <span aria-hidden="true"> · </span>
-                <a href="/support" className="hover:text-slate-600 hover:underline">Support</a>
+                <a href="/support" className="hover:text-slate-700 dark:hover:text-slate-200 hover:underline">Support</a>
                 <span aria-hidden="true"> · </span>
-                <a href="/privacy" className="hover:text-slate-600 hover:underline">Privacy</a>
+                <a href="/privacy" className="hover:text-slate-700 dark:hover:text-slate-200 hover:underline">Privacy</a>
                 <span aria-hidden="true"> · </span>
-                <a href="/terms" className="hover:text-slate-600 hover:underline">Terms</a>
+                <a href="/terms" className="hover:text-slate-700 dark:hover:text-slate-200 hover:underline">Terms</a>
               </div>
             </div>
 
@@ -681,21 +681,21 @@ export default function Auth() {
           <div className="w-full flex-1 flex flex-col justify-between py-10 px-6 md:px-12 lg:px-20 max-w-md mx-auto">
             {/* Top Logo Emblem */}
             <div className="flex flex-col items-center justify-center pt-4 md:pt-8 select-none">
-              <div className="w-24 h-24 rounded-full bg-white shadow-[0_12px_30px_rgba(37,99,235,0.22)] border border-slate-100 flex items-center justify-center overflow-hidden p-0">
-                <img src="/icon-192.png?v=5" alt="Ennvo Emblem" className="w-full h-full object-cover rounded-full" />
+              <div className="w-24 h-24 rounded-full bg-white dark:bg-[#11141b] shadow-[0_12px_30px_rgba(37,99,235,0.22)] border border-slate-100 dark:border-white/15 flex items-center justify-center overflow-hidden p-0">
+                <img src="/icon-192.png?v=8" alt="Ennvo Emblem" className="w-full h-full object-cover rounded-full" />
               </div>
-              <h2 className="text-base font-medium tracking-widest text-[#2563EB] uppercase mt-3">ENNVO</h2>
+              <h2 className="text-base font-medium tracking-widest text-[#2563EB] dark:text-sky-400 uppercase mt-3">ENNVO</h2>
             </div>
 
             {/* Center Content */}
             <div className="my-auto py-6 text-center">
-              <h1 className="text-2xl md:text-3xl font-medium text-slate-900 tracking-tight">Sign Up</h1>
-              <p className="text-slate-500 text-xs md:text-sm mt-1 mb-8">it's easier to sign up now</p>
+              <h1 className="text-2xl md:text-3xl font-medium text-slate-900 dark:text-white tracking-tight">Sign Up</h1>
+              <p className="text-slate-500 dark:text-slate-400 text-xs md:text-sm mt-1 mb-8">it's easier to sign up now</p>
 
               {/* Error Message */}
               {error && (
-                <div className="mb-4 p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2 text-left">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <div className="mb-4 p-3 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2 text-left">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
                   <span className="flex-1 font-medium">{error}</span>
                 </div>
               )}
@@ -718,7 +718,7 @@ export default function Auth() {
                   type="button"
                   onClick={handleGoogleAuth}
                   disabled={isLoading}
-                  className="w-full py-3.5 px-6 rounded-full border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium text-xs md:text-sm shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer"
+                  className="w-full py-3.5 px-6 rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] hover:bg-slate-50 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 font-medium text-xs md:text-sm shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer"
                 >
                   <GoogleIcon className="w-4 h-4" />
                   <span>Continue with Google</span>
@@ -728,7 +728,7 @@ export default function Auth() {
                 <button
                   type="button"
                   onClick={() => navigateAuth('signup')}
-                  className="w-full py-3.5 px-6 rounded-full border border-slate-300 hover:border-[#2563EB] hover:text-[#2563EB] text-slate-600 font-medium text-xs md:text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3.5 px-6 rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] hover:border-[#2563EB] hover:text-[#2563EB] dark:hover:text-sky-400 text-slate-600 dark:text-slate-200 font-medium text-xs md:text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Mail className="w-4 h-4" />
                   <span>I'll use email or username</span>
@@ -740,7 +740,7 @@ export default function Auth() {
                 <button 
                   type="button" 
                   onClick={handleGoogleAuth}
-                  className="w-10 h-10 rounded-full border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center shadow-xs text-slate-600 transition-all"
+                  className="w-10 h-10 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#11141b] hover:bg-slate-50 dark:hover:bg-white/10 flex items-center justify-center shadow-xs text-slate-600 dark:text-slate-200 transition-all"
                   title="Google"
                 >
                   <GoogleIcon className="w-4 h-4" />
@@ -748,7 +748,7 @@ export default function Auth() {
                 <button 
                   type="button" 
                   onClick={handleFacebookAuth}
-                  className="w-10 h-10 rounded-full border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center shadow-xs text-[#1877F2] transition-all cursor-pointer"
+                  className="w-10 h-10 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#11141b] hover:bg-slate-50 dark:hover:bg-white/10 flex items-center justify-center shadow-xs text-[#1877F2] transition-all cursor-pointer"
                   aria-label="Continue with Facebook"
                   title="Facebook"
                 >
@@ -758,12 +758,12 @@ export default function Auth() {
             </div>
 
             {/* Bottom Login Link */}
-            <div className="text-center text-xs text-slate-500 pt-4">
+            <div className="text-center text-xs text-slate-500 dark:text-slate-400 pt-4">
               <span>Already have account? </span>
               <button
                 type="button"
                 onClick={() => navigateAuth('signin')}
-                className="font-medium text-[#2563EB] hover:underline cursor-pointer"
+                className="font-medium text-[#2563EB] dark:text-sky-400 hover:underline cursor-pointer"
               >
                 Login
               </button>
@@ -785,14 +785,14 @@ export default function Auth() {
             <div className="w-full max-w-md mx-auto px-6 md:px-8 py-6 flex-1 flex flex-col justify-center">
               {/* PC Title Header */}
               <div className="hidden md:block mb-6">
-                <h2 className="text-3xl font-medium text-slate-900 tracking-tight">Create your account</h2>
-                <p className="text-slate-500 text-sm mt-1.5">Join the community on Ennvo today.</p>
+                <h2 className="text-3xl font-medium text-slate-900 dark:text-white tracking-tight">Create your account</h2>
+                <p className="text-slate-500 dark:text-slate-400 text-sm mt-1.5">Join the community on Ennvo today.</p>
               </div>
               
               {/* Error Message */}
               {error && (
-                <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
                   <span className="flex-1 font-medium">{error}</span>
                 </div>
               )}
@@ -800,7 +800,7 @@ export default function Auth() {
               <form onSubmit={handleSignUp} className="space-y-3.5">
                 {/* User Name Pill Input */}
                 <div>
-                  <label className="text-[11px] font-medium tracking-wider text-slate-500 uppercase block pl-3 mb-1">
+                  <label className="text-[11px] font-medium tracking-wider text-slate-500 dark:text-slate-400 uppercase block pl-3 mb-1">
                     USER NAME
                   </label>
                   <input
@@ -810,13 +810,13 @@ export default function Auth() {
                     placeholder="Jacob josef"
                     autoComplete="name"
                     required
-                    className="w-full rounded-full border border-slate-300 bg-white px-5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+                    className="w-full rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] px-5 py-3 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 transition-all"
                   />
                 </div>
 
                 {/* Email Address Pill Input */}
                 <div>
-                  <label className="text-[11px] font-medium tracking-wider text-slate-500 uppercase block pl-3 mb-1">
+                  <label className="text-[11px] font-medium tracking-wider text-slate-500 dark:text-slate-400 uppercase block pl-3 mb-1">
                     EMAIL ADDRESS
                   </label>
                   <input
@@ -826,13 +826,13 @@ export default function Auth() {
                     placeholder="Jacob@gmail.com"
                     autoComplete="email"
                     required
-                    className="w-full rounded-full border border-slate-300 bg-white px-5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+                    className="w-full rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] px-5 py-3 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 transition-all"
                   />
                 </div>
 
                 {/* Password Pill Input */}
                 <div>
-                  <label className="text-[11px] font-medium tracking-wider text-slate-500 uppercase block pl-3 mb-1">
+                  <label className="text-[11px] font-medium tracking-wider text-slate-500 dark:text-slate-400 uppercase block pl-3 mb-1">
                     PASSWORD
                   </label>
                   <div className="relative">
@@ -843,7 +843,7 @@ export default function Auth() {
                       placeholder="Enter password"
                       autoComplete="new-password"
                       required
-                      className="w-full rounded-full border border-slate-300 bg-white px-5 py-3 pr-12 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+                      className="w-full rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] px-5 py-3 pr-12 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 transition-all"
                     />
                     <button
                       type="button"
@@ -851,7 +851,7 @@ export default function Auth() {
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
                       aria-pressed={showPassword}
                       title={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10 hover:text-slate-700 dark:hover:text-white transition-colors"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -860,11 +860,11 @@ export default function Auth() {
 
                 {/* City / Location Input with GPS Auto-Detect */}
                 <div>
-                  <label className="text-[11px] font-medium tracking-wider text-slate-500 uppercase block pl-3 mb-1">
+                  <label className="text-[11px] font-medium tracking-wider text-slate-500 dark:text-slate-400 uppercase block pl-3 mb-1">
                     LOCATION
                   </label>
                   <div className="relative flex items-center">
-                    <MapPin className="w-4 h-4 text-[#2563EB] absolute left-4 pointer-events-none" />
+                    <MapPin className="w-4 h-4 text-[#2563EB] dark:text-sky-400 absolute left-4 pointer-events-none" />
                     <input
                       type="text"
                       value={locationText}
@@ -875,13 +875,13 @@ export default function Auth() {
                         setLocationCoords(resolved.locationCoords);
                       }}
                       placeholder="City, Country (e.g. Dhaka, Bangladesh)"
-                      className="w-full rounded-full border border-slate-300 bg-white pl-10 pr-24 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+                      className="w-full rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] pl-10 pr-24 py-3 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 transition-all"
                     />
                     <button
                       type="button"
                       onClick={handleDetectLocation}
                       disabled={detectingLocation}
-                      className="absolute right-1.5 px-3 py-1.5 rounded-full bg-sky-50 hover:bg-sky-100 text-[#2563EB] text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                      className="absolute right-1.5 px-3 py-1.5 rounded-full bg-sky-50 dark:bg-[#0a84ff]/15 hover:bg-sky-100 dark:hover:bg-[#0a84ff]/25 text-[#2563EB] dark:text-sky-400 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
                       title="Detect current city"
                     >
                       {detectingLocation ? (
@@ -903,7 +903,7 @@ export default function Auth() {
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-normal whitespace-nowrap transition-colors cursor-pointer ${
                             active
                               ? 'bg-[#2563EB] text-white'
-                              : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                              : 'bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 text-slate-600 dark:text-slate-300'
                           }`}
                         >
                           {preset.city}
@@ -915,7 +915,7 @@ export default function Auth() {
 
                 {/* Accept Policy & Terms Checkbox */}
                 <div className="pt-1 px-1">
-                  <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-600">
+                  <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-600 dark:text-slate-300">
                     <input
                       type="checkbox"
                       checked={agreeTerms}
@@ -930,7 +930,7 @@ export default function Auth() {
                           e.preventDefault();
                           setShowPrivacyModal(true);
                         }}
-                        className="text-[#2563EB] font-medium hover:underline"
+                        className="text-[#2563EB] dark:text-sky-400 font-medium hover:underline"
                       >
                         policy and terms
                       </button>
@@ -954,7 +954,7 @@ export default function Auth() {
                   <button 
                     type="button" 
                     onClick={handleGoogleAuth}
-                    className="w-10 h-10 rounded-full border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center shadow-xs text-slate-600 transition-all"
+                    className="w-10 h-10 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#11141b] hover:bg-slate-50 dark:hover:bg-white/10 flex items-center justify-center shadow-xs text-slate-600 dark:text-slate-200 transition-all"
                     title="Google"
                   >
                     <GoogleIcon className="w-4 h-4" />
@@ -962,7 +962,7 @@ export default function Auth() {
                   <button 
                     type="button" 
                     onClick={handleFacebookAuth}
-                    className="w-10 h-10 rounded-full border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center shadow-xs text-[#1877F2] transition-all cursor-pointer"
+                    className="w-10 h-10 rounded-full border border-slate-200 dark:border-white/15 bg-white dark:bg-[#11141b] hover:bg-slate-50 dark:hover:bg-white/10 flex items-center justify-center shadow-xs text-[#1877F2] transition-all cursor-pointer"
                     aria-label="Continue with Facebook"
                     title="Facebook"
                   >
@@ -972,12 +972,12 @@ export default function Auth() {
               </form>
 
               {/* Bottom Login Link */}
-              <div className="text-center mt-6 text-xs text-slate-500">
+              <div className="text-center mt-6 text-xs text-slate-500 dark:text-slate-400">
                 <span>Already have account? </span>
                 <button
                   type="button"
                   onClick={() => navigateAuth('signin')}
-                  className="font-medium text-[#2563EB] hover:underline cursor-pointer"
+                  className="font-medium text-[#2563EB] dark:text-sky-400 hover:underline cursor-pointer"
                 >
                   Login
                 </button>
@@ -1003,31 +1003,31 @@ export default function Auth() {
                 <button
                   type="button"
                   onClick={() => navigateAuth('signin')}
-                  className="text-slate-500 hover:text-slate-800 text-xs font-semibold flex items-center gap-1.5 mb-4 cursor-pointer"
+                  className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white text-xs font-semibold flex items-center gap-1.5 mb-4 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Back to Login</span>
                 </button>
-                <h2 className="text-3xl font-medium text-slate-900 tracking-tight">Reset your password</h2>
-                <p className="text-slate-500 text-sm mt-1.5">We'll email you instructions to reset it.</p>
+                <h2 className="text-3xl font-medium text-slate-900 dark:text-white tracking-tight">Reset your password</h2>
+                <p className="text-slate-500 dark:text-slate-400 text-sm mt-1.5">We'll email you instructions to reset it.</p>
               </div>
               {error && (
-                <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
                   <span className="flex-1 font-medium">{error}</span>
                 </div>
               )}
 
               {successMsg && (
-                <div className="mb-4 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2">
-                  <Check className="w-4 h-4 shrink-0 text-emerald-600" />
+                <div className="mb-4 p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2">
+                  <Check className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <span className="flex-1 font-medium">{successMsg}</span>
                 </div>
               )}
 
               <form onSubmit={handleSendPasswordReset} className="space-y-4">
                 <div>
-                  <label className="text-[11px] font-medium tracking-wider text-slate-500 uppercase block pl-3 mb-1">
+                  <label className="text-[11px] font-medium tracking-wider text-slate-500 dark:text-slate-400 uppercase block pl-3 mb-1">
                     YOUR EMAIL
                   </label>
                   <input
@@ -1037,7 +1037,7 @@ export default function Auth() {
                     placeholder="Jacob@gmail.com"
                     autoComplete="email"
                     required
-                    className="w-full rounded-full border border-slate-300 bg-white px-5 py-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+                    className="w-full rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] px-5 py-3.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 transition-all"
                   />
                 </div>
 
@@ -1052,11 +1052,11 @@ export default function Auth() {
                 </div>
               </form>
 
-              <div className="text-center mt-6 text-xs text-slate-500">
+              <div className="text-center mt-6 text-xs text-slate-500 dark:text-slate-400">
                 <button
                   type="button"
                   onClick={() => navigateAuth('signin')}
-                  className="font-medium text-[#2563EB] hover:underline cursor-pointer"
+                  className="font-medium text-[#2563EB] dark:text-sky-400 hover:underline cursor-pointer"
                 >
                   Return to login
                 </button>
@@ -1080,42 +1080,42 @@ export default function Auth() {
                   className="w-full h-full rounded-full object-cover" 
                 />
               </div>
-              <h1 className="text-2xl font-medium text-slate-900 mt-3">Welcome to Ennvo!</h1>
-              <p className="text-slate-500 text-xs mt-1">Choose your unique username to complete setup.</p>
+              <h1 className="text-2xl font-medium text-slate-900 dark:text-white mt-3">Welcome to Ennvo!</h1>
+              <p className="text-slate-500 dark:text-slate-400 text-xs mt-1">Choose your unique username to complete setup.</p>
             </div>
 
             <div className="my-auto py-6">
               {error && (
-                <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
                   <span className="flex-1 font-medium">{error}</span>
                 </div>
               )}
 
               <form onSubmit={handleCompleteGoogleSignUp} className="space-y-4">
                 <div>
-                  <label className="text-[11px] font-medium tracking-wider text-slate-500 uppercase block pl-3 mb-1">
+                  <label className="text-[11px] font-medium tracking-wider text-slate-500 dark:text-slate-400 uppercase block pl-3 mb-1">
                     CHOOSE USERNAME
                   </label>
                   <div className="relative">
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium text-sm">@</span>
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 font-medium text-sm">@</span>
                     <input
                       type="text"
                       value={googleUsername}
                       onChange={(e) => setGoogleUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
                       placeholder="username"
                       required
-                      className="w-full rounded-full border border-slate-300 bg-white pl-8 pr-4 py-3.5 text-sm text-slate-900 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+                      className="w-full rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] pl-8 pr-4 py-3.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 transition-all"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-medium tracking-wider text-slate-500 uppercase block pl-3 mb-1">
+                  <label className="text-[11px] font-medium tracking-wider text-slate-500 dark:text-slate-400 uppercase block pl-3 mb-1">
                     YOUR LOCATION
                   </label>
                   <div className="relative flex items-center">
-                    <MapPin className="w-4 h-4 text-[#2563EB] absolute left-4 pointer-events-none" />
+                    <MapPin className="w-4 h-4 text-[#2563EB] dark:text-sky-400 absolute left-4 pointer-events-none" />
                     <input
                       type="text"
                       value={locationText}
@@ -1126,13 +1126,13 @@ export default function Auth() {
                         setLocationCoords(resolved.locationCoords);
                       }}
                       placeholder="City, Country"
-                      className="w-full rounded-full border border-slate-300 bg-white pl-10 pr-24 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+                      className="w-full rounded-full border border-slate-300 dark:border-white/15 bg-white dark:bg-[#11141b] pl-10 pr-24 py-3 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 transition-all"
                     />
                     <button
                       type="button"
                       onClick={handleDetectLocation}
                       disabled={detectingLocation}
-                      className="absolute right-1.5 px-3 py-1.5 rounded-full bg-sky-50 hover:bg-sky-100 text-[#2563EB] text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                      className="absolute right-1.5 px-3 py-1.5 rounded-full bg-sky-50 dark:bg-[#0a84ff]/15 hover:bg-sky-100 dark:hover:bg-[#0a84ff]/25 text-[#2563EB] dark:text-sky-400 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
                     >
                       {detectingLocation ? <Loader2 className="w-3 h-3 animate-spin" /> : <Crosshair className="w-3 h-3" />}
                       <span>{detectingLocation ? 'Locating' : 'Detect'}</span>

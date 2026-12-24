@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -16,6 +16,7 @@ import {
   Pause,
   Play,
   Plus,
+  RefreshCw,
   Repeat,
   Search,
   Send,
@@ -33,8 +34,10 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store';
 import { useSongPlayerStore } from '../stores/songPlayerStore';
+import { SongLabSkeleton } from '../components/Skeletons';
+import { LabUploadModal } from '../components/LabUploadModal';
+import { fetchCommunitySongLabTracks } from '../services/labService';
 import {
-  LOCAL_CURATED_TRACKS,
   SONG_LAB_CATEGORIES,
   SYNTH_LOOP_PRESETS,
   clampBpm,
@@ -47,9 +50,10 @@ import {
 const QUICK_SEARCH_CHIPS = ['Tahsan', 'Arijit Singh', 'Anuv Jain', 'Minar', 'Pritom Hasan', 'Coke Studio'];
 
 export default function SongLab() {
-  const { backPage, pushPage, currentUser, setSelectedCreateSong, setSelectedCreateMode, setShowReelCamera } =
+  const { appTheme, backPage, pushPage, currentUser, setSelectedCreateSong, setSelectedCreateMode, setShowReelCamera } =
     useAppStore(
       useShallow((s: any) => ({
+        appTheme: s.appTheme,
         backPage: s.backPage,
         pushPage: s.pushPage,
         currentUser: s.currentUser,
@@ -120,15 +124,23 @@ export default function SongLab() {
   const [category, setCategory] = useState<SongLabCategory>('all');
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
-  const [tracks, setTracks] = useState<SongLabTrack[]>(LOCAL_CURATED_TRACKS);
+  const [tracks, setTracks] = useState<SongLabTrack[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [localTracks, setLocalTracks] = useState<SongLabTrack[]>([]);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadVideoMode, setUploadVideoMode] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [commentInput, setCommentInput] = useState('');
   const [fsPanel, setFsPanel] = useState<'queue' | 'comments'>('queue');
   const [mobileFsDrawer, setMobileFsDrawer] = useState<'none' | 'queue' | 'comments'>('none');
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const loadingMoreRef = useRef(false);
   const commentInputRef = useRef<HTMLInputElement | null>(null);
 
   // Beat pad state
@@ -160,37 +172,104 @@ export default function SongLab() {
     window.setTimeout(() => setToast(null), 2200);
   };
 
-  // Load Bangladesh-default modern Bangla + Hindi full-length songs
+  // Load community-uploaded Song Lab tracks once
   useEffect(() => {
-    if (category === 'saved' || category === 'studio') return;
     let cancelled = false;
-    setLoading(true);
-    const endpoint = submittedQuery
-      ? `/api/song-lab/search?q=${encodeURIComponent(submittedQuery)}&category=${encodeURIComponent(category)}`
-      : `/api/song-lab/featured?category=${encodeURIComponent(category)}`;
-
-    fetch(endpoint)
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('load'))))
-      .then((data) => {
-        if (cancelled) return;
-        const items: SongLabTrack[] = Array.isArray(data?.items) && data.items.length > 0 ? data.items : LOCAL_CURATED_TRACKS;
-        setTracks(items);
-        setQueue(items);
-        if (items[0]) primeTrack(items[0]);
+    fetchCommunitySongLabTracks()
+      .then((uploaded) => {
+        if (cancelled || !uploaded.length) return;
+        setLocalTracks((prev) => {
+          const seen = new Set(prev.map((t) => t.id));
+          return [...prev, ...uploaded.filter((t) => !seen.has(t.id))];
+        });
       })
-      .catch(() => {
-        if (cancelled) return;
-        setTracks(LOCAL_CURATED_TRACKS);
-        setQueue(LOCAL_CURATED_TRACKS);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [category, submittedQuery, setQueue, primeTrack]);
+  }, []);
+
+  // Load live full-length songs with pagination & zero demo fallback
+  const fetchLiveSongs = useCallback(
+    async (pageToLoad: number, reset: boolean) => {
+      if (category === 'saved' || category === 'studio') return;
+      if (!reset && loadingMoreRef.current) return;
+
+      if (reset) {
+        setLoading(true);
+        setLoadFailed(false);
+      } else {
+        loadingMoreRef.current = true;
+        setLoadingMore(true);
+      }
+
+      const endpoint = submittedQuery
+        ? `/api/song-lab/search?q=${encodeURIComponent(submittedQuery)}&category=${encodeURIComponent(category)}&page=${pageToLoad}`
+        : `/api/song-lab/featured?category=${encodeURIComponent(category)}&page=${pageToLoad}`;
+
+      try {
+        const res = await fetch(endpoint);
+        if (!res.ok) throw new Error('load');
+        const data = await res.json();
+        const incoming: SongLabTrack[] = Array.isArray(data?.items) ? data.items : [];
+
+        if (reset) {
+          setTracks(incoming);
+          setQueue(incoming);
+          if (incoming[0]) primeTrack(incoming[0]);
+          setLoadFailed(incoming.length === 0 && Boolean(data?.source === 'empty'));
+        } else {
+          setTracks((prev) => {
+            const seen = new Set(prev.map((t) => t.id));
+            const unique = incoming.filter((t) => !seen.has(t.id));
+            const merged = unique.length > 0 ? [...prev, ...unique] : prev;
+            setQueue(merged);
+            return merged;
+          });
+        }
+        setPage(pageToLoad);
+        setHasMore(Boolean(data?.hasMore && incoming.length > 0));
+      } catch {
+        if (reset) {
+          setTracks([]);
+          setLoadFailed(true);
+        }
+        setHasMore(false);
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+        loadingMoreRef.current = false;
+      }
+    },
+    [category, submittedQuery, setQueue, primeTrack]
+  );
+
+  useEffect(() => {
+    if (category === 'saved' || category === 'studio') {
+      setLoading(false);
+      return;
+    }
+    fetchLiveSongs(1, true);
+  }, [category, submittedQuery, fetchLiveSongs]);
+
+  // Infinite scroll observer for loading more live tracks seamlessly
+  useEffect(() => {
+    if (category === 'saved' || category === 'studio' || !hasMore || loading) return;
+    const sentinel = loadMoreSentinelRef.current;
+    const root = scrollContainerRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !loadingMoreRef.current) {
+          fetchLiveSongs(page + 1, false);
+        }
+      },
+      { root, rootMargin: '420px 0px', threshold: 0.01 }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [category, hasMore, loading, page, fetchLiveSongs]);
 
   // Close full-screen player on Escape
   useEffect(() => {
@@ -209,8 +288,16 @@ export default function SongLab() {
         (t) => !q || t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)
       );
     }
-    return [...localTracks, ...tracks];
-  }, [category, query, savedTracks, localTracks, tracks]);
+    const q = submittedQuery.trim().toLowerCase();
+    const filteredUploads = localTracks.filter((t) => {
+      const matchesCat = category === 'all' || category === 'trending' || t.category === category;
+      const matchesQuery =
+        !q || t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q);
+      return matchesCat && matchesQuery;
+    });
+    const seen = new Set(filteredUploads.map((t) => t.id));
+    return [...filteredUploads, ...tracks.filter((t) => !seen.has(t.id))];
+  }, [category, query, submittedQuery, savedTracks, localTracks, tracks]);
 
   const stopBeatPad = () => {
     if (timerRef.current !== null) {
@@ -237,32 +324,6 @@ export default function SongLab() {
     e.preventDefault();
     if (category === 'studio') setCategory('all');
     setSubmittedQuery(query.trim());
-  };
-
-  const handleUploadLocal = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const objUrl = URL.createObjectURL(file);
-    const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
-    const item: SongLabTrack = {
-      id: `local-${Date.now()}`,
-      title: cleanName || 'My Audio',
-      artist: 'Local Upload',
-      album: 'Your Device',
-      duration: 180,
-      category: 'bangla',
-      coverUrl: '/images/photo-lab/studio-audio.jpg',
-      audioUrl: objUrl,
-      accentColor: '#0ea5e9',
-      genre: 'Upload',
-      isFullLength: true,
-      source: 'local',
-    };
-    const nextList = [item, ...localTracks, ...tracks];
-    setLocalTracks((prev) => [item, ...prev]);
-    setCategory('all');
-    playTrack(item, true, nextList);
-    e.target.value = '';
   };
 
   const useInApp = (track: SongLabTrack, mode: 'reel' | 'post') => {
@@ -400,10 +461,15 @@ export default function SongLab() {
   const activeLiked = activeTrack ? likedSet.has(activeTrack.id) : false;
   const activeSaved = activeTrack ? savedIds.has(activeTrack.id) : false;
 
-  return (
-    <div className="relative h-full w-full overflow-y-auto bg-[#f6f8fc] dark:bg-[#060b14] text-slate-900 dark:text-white pb-28 md:pl-[104px]">
-      <input ref={fileInputRef} type="file" accept="audio/*" className="hidden" onChange={handleUploadLocal} />
+  if (loading && category !== 'studio' && category !== 'saved' && tracks.length === 0) {
+    return <SongLabSkeleton dark={appTheme === 'dark'} />;
+  }
 
+  return (
+    <div
+      ref={scrollContainerRef}
+      className="relative h-full w-full overflow-y-auto bg-[#f6f8fc] dark:bg-[#060b14] text-slate-900 dark:text-white pb-28 md:pl-[104px]"
+    >
       <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 pt-4 space-y-5">
         {/* Compact Headerless Top Row: Left controls + Right-aligned flat search bar */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -425,7 +491,7 @@ export default function SongLab() {
               </h1>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -435,7 +501,7 @@ export default function SongLab() {
                 }}
                 aria-pressed={bgPlayEnabled}
                 title="Keep music playing while browsing other pages (auto-pauses on videos)"
-                className={`h-8.5 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`h-8.5 px-2.5 sm:px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                   bgPlayEnabled
                     ? 'bg-[#0a84ff]/14 text-[#0a84ff] dark:text-sky-300 border border-[#0a84ff]/35'
                     : 'bg-white dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-white/10'
@@ -448,11 +514,28 @@ export default function SongLab() {
 
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="h-8.5 px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                onClick={() => {
+                  setUploadVideoMode(true);
+                  setUploadOpen(true);
+                }}
+                title="Extract audio from a video file and publish to Song Lab"
+                className="h-8.5 px-2.5 sm:px-3 rounded-full bg-white dark:bg-white/[0.07] hover:bg-slate-100 dark:hover:bg-white/[0.12] border border-slate-200 dark:border-white/12 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <Film className="w-3.5 h-3.5 text-[#0a84ff]" />
+                <span className="hidden sm:inline">Extract Audio</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setUploadVideoMode(false);
+                  setUploadOpen(true);
+                }}
+                data-testid="song-lab-upload-btn"
+                className="h-8.5 px-3 sm:px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">Upload</span>
+                <span>Upload</span>
               </button>
             </div>
           </div>
@@ -768,8 +851,38 @@ export default function SongLab() {
                   ))}
                 </div>
               ) : visibleTracks.length === 0 ? (
-                <div className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">
-                  No songs found. Try searching for Tahsan, Arijit Singh, or any favorite artist.
+                <div className="py-16 px-4 text-center space-y-3 text-sm text-slate-500 dark:text-slate-400">
+                  <p>
+                    {loadFailed
+                      ? 'Could not reach the music catalog right now.'
+                      : category === 'saved'
+                      ? 'No saved songs yet. Tap Bookmark on any track to save it here.'
+                      : 'No songs matched your search. Try another artist or tap Retry.'}
+                  </p>
+                  {category !== 'saved' && (
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fetchLiveSongs(1, true)}
+                        className="h-9 px-4 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Retry</span>
+                      </button>
+                      {submittedQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuery('');
+                            setSubmittedQuery('');
+                          }}
+                          className="h-9 px-4 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
+                        >
+                          Reset search
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100/80 dark:divide-white/[0.05]">
@@ -892,6 +1005,26 @@ export default function SongLab() {
                 </div>
               )}
             </section>
+
+            {/* Infinite Scroll Sentinel + Manual Load More */}
+            {category !== 'saved' && hasMore && !loading && (
+              <div ref={loadMoreSentinelRef} className="flex flex-col items-center justify-center py-4 gap-2">
+                {loadingMore ? (
+                  <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-sky-500/12 text-sky-600 dark:text-sky-300 text-xs font-semibold">
+                    <span className="w-2 h-2 rounded-full bg-sky-400 animate-ping" />
+                    <span>Loading more songs...</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => fetchLiveSongs(page + 1, false)}
+                    className="h-9 px-5 rounded-full bg-white dark:bg-white/10 hover:bg-sky-50 dark:hover:bg-white/15 border border-slate-200 dark:border-white/15 text-xs font-semibold cursor-pointer"
+                  >
+                    Load more songs
+                  </button>
+                )}
+              </div>
+            )}
           </>
         )}
 
@@ -1443,6 +1576,19 @@ export default function SongLab() {
           </div>,
           document.body
         )}
+
+      <LabUploadModal
+        isOpen={uploadOpen}
+        mode="song"
+        initialVideoExtract={uploadVideoMode}
+        onClose={() => setUploadOpen(false)}
+        onPublishedSong={(track) => {
+          setLocalTracks((prev) => [track, ...prev.filter((t) => t.id !== track.id)]);
+          setCategory('all');
+          handlePlay(track, true);
+          showToast(track.extractedFromVideo ? 'Audio extracted & published' : 'Track published to Song Lab');
+        }}
+      />
 
       {toast &&
         typeof document !== 'undefined' &&

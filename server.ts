@@ -12,10 +12,8 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { GoogleGenAI } from "@google/genai";
 import { validateApplySubmission, generateApplicationId } from "./src/utils/applyValidation";
 import {
-  CURATED_PHOTO_LAB_ITEMS,
   PHOTO_CATEGORIES,
   PHOTO_LAB_DEFAULT_REGION,
-  filterCuratedPhotos,
   sanitizePhotoQuery,
   normalizePhotoCategory,
   normalizePhotoMediaFilter,
@@ -24,10 +22,10 @@ import {
   type PhotoLabItem,
 } from "./src/utils/photoLab";
 import {
-  LOCAL_CURATED_TRACKS,
   SONG_LAB_CATEGORIES,
   SONG_LAB_DEFAULT_REGION,
   mapSaavnTrack,
+  mapDeezerTrack,
   mapItunesTrack,
   normalizeSongLabCategory,
   normalizeSongLabQuery,
@@ -911,23 +909,28 @@ interface RawEnnvoPin {
 
 async function fetchPhotoLabUpstream(
   endpointPath: string,
-  timeoutMs = 7000
+  timeoutMs = 7500
 ): Promise<Record<string, unknown> | null> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const resp = await fetch(`${PHOTO_LAB_UPSTREAM}${endpointPath}`, {
-      headers: { "Accept": "application/json", "X-Region": PHOTO_LAB_DEFAULT_REGION },
-      signal: controller.signal,
-    });
-    if (!resp.ok) return null;
-    return (await resp.json()) as Record<string, unknown>;
-  } catch (err) {
-    console.warn("Photo Lab upstream notice:", err instanceof Error ? err.message : "timeout");
-    return null;
-  } finally {
-    clearTimeout(timeout);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(`${PHOTO_LAB_UPSTREAM}${endpointPath}`, {
+        headers: { "Accept": "application/json", "X-Region": PHOTO_LAB_DEFAULT_REGION },
+        signal: controller.signal,
+      });
+      if (resp.ok) {
+        return (await resp.json()) as Record<string, unknown>;
+      }
+    } catch (err) {
+      if (attempt === 1) {
+        console.warn("Photo Lab upstream notice:", err instanceof Error ? err.message : "timeout");
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+  return null;
 }
 
 function mapPinList(rawItems: unknown, fallbackCat: Exclude<PhotoLabItem["category"], never>): PhotoLabItem[] {
@@ -959,8 +962,6 @@ app.get("/api/photo-lab/featured", async (req: Request, res: Response) => {
   const effectiveMedia = media !== "all" ? media : preset?.media || "all";
   const fallbackCat = category === "all" || category === "saved" ? "bangladesh" : category;
 
-  // Bangladesh-default discovery mix: combine curated BD aesthetic search with home feed on first load
-  let endpoint = "";
   if (category === "all" && effectiveMedia === "all" && !cursor) {
     const [bdRes, homeRes] = await Promise.all([
       fetchPhotoLabUpstream(`/search?q=${encodeURIComponent("bangladesh aesthetic photography")}&limit=24&media=all`),
@@ -979,40 +980,43 @@ app.get("/api/photo-lab/featured", async (req: Request, res: Response) => {
         }
       }
     }
-    if (merged.length > 0) {
-      const payload = {
-        items: merged,
-        source: "live",
-        region: PHOTO_LAB_DEFAULT_REGION,
-        cursor: String(homeRes?.cursor || "1"),
-        hasMore: Boolean(homeRes?.hasMore ?? true),
-      };
-      setPhotoLabCache(cacheKey, payload);
-      return res.json(payload);
-    }
-  } else {
-    const q = preset?.query || "bangladesh aesthetic photography";
-    endpoint = category === "all" && effectiveMedia === "all"
-      ? `/home?limit=24&cursor=${encodeURIComponent(cursor || "1")}`
-      : `/search?q=${encodeURIComponent(q)}&limit=24&media=${effectiveMedia}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-
-    const data = await fetchPhotoLabUpstream(endpoint);
-    const items = mapPinList(data?.items, fallbackCat);
-    if (items.length > 0) {
-      const payload = {
-        items,
-        source: "live",
-        region: PHOTO_LAB_DEFAULT_REGION,
-        cursor: data?.cursor ? String(data.cursor) : "",
-        hasMore: Boolean(data?.hasMore ?? Boolean(data?.cursor)),
-      };
-      setPhotoLabCache(cacheKey, payload);
-      return res.json(payload);
-    }
+    const payload = {
+      items: merged,
+      source: merged.length > 0 ? "live" : "empty",
+      region: PHOTO_LAB_DEFAULT_REGION,
+      cursor: merged.length > 0 ? String(homeRes?.cursor || "1") : "",
+      hasMore: merged.length > 0 ? Boolean(homeRes?.hasMore ?? true) : false,
+    };
+    if (merged.length > 0) setPhotoLabCache(cacheKey, payload);
+    return res.json(payload);
   }
 
-  const items = filterCuratedPhotos(CURATED_PHOTO_LAB_ITEMS, "", category, effectiveMedia);
-  return res.json({ items, source: "curated", region: PHOTO_LAB_DEFAULT_REGION, cursor: "", hasMore: false });
+  const q = preset?.query || "bangladesh aesthetic photography";
+  const isHomeFeed = category === "all" && effectiveMedia === "all";
+  const endpoint = isHomeFeed
+    ? `/home?limit=24&cursor=${encodeURIComponent(cursor || "1")}`
+    : `/search?q=${encodeURIComponent(q)}&limit=24&media=${effectiveMedia}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+
+  let data = await fetchPhotoLabUpstream(endpoint);
+  let items = mapPinList(data?.items, fallbackCat);
+  if (items.length === 0 && !cursor && effectiveMedia === "all") {
+    data = await fetchPhotoLabUpstream("/home?limit=24&cursor=0");
+    items = mapPinList(data?.items, fallbackCat);
+  }
+  const nextCursor = data?.cursor
+    ? String(data.cursor)
+    : isHomeFeed && items.length > 0
+      ? String((Number(cursor || 0) || 0) + 1)
+      : "";
+  const payload = {
+    items,
+    source: items.length > 0 ? "live" : "empty",
+    region: PHOTO_LAB_DEFAULT_REGION,
+    cursor: nextCursor,
+    hasMore: items.length > 0 ? Boolean(data?.hasMore ?? Boolean(nextCursor)) : false,
+  };
+  if (items.length > 0) setPhotoLabCache(cacheKey, payload);
+  return res.json(payload);
 });
 
 app.get("/api/photo-lab/search", async (req: Request, res: Response) => {
@@ -1033,23 +1037,27 @@ app.get("/api/photo-lab/search", async (req: Request, res: Response) => {
   }
 
   const endpoint = `/search?q=${encodeURIComponent(effectiveQuery)}&limit=24&media=${effectiveMedia}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-  const data = await fetchPhotoLabUpstream(endpoint);
-  const items = mapPinList(data?.items, fallbackCat);
-  if (items.length > 0) {
-    const payload = {
-      items,
-      source: "live",
-      region: PHOTO_LAB_DEFAULT_REGION,
-      query,
-      cursor: data?.cursor ? String(data.cursor) : "",
-      hasMore: Boolean(data?.hasMore ?? Boolean(data?.cursor)),
-    };
-    setPhotoLabCache(cacheKey, payload);
-    return res.json(payload);
+  let data = await fetchPhotoLabUpstream(endpoint);
+  let items = mapPinList(data?.items, fallbackCat);
+
+  if (items.length === 0 && !cursor && effectiveQuery.includes(" ")) {
+    const broadQuery = effectiveQuery.split(" ").slice(0, 2).join(" ");
+    if (broadQuery && broadQuery !== effectiveQuery) {
+      data = await fetchPhotoLabUpstream(`/search?q=${encodeURIComponent(broadQuery)}&limit=24&media=${effectiveMedia}`);
+      items = mapPinList(data?.items, fallbackCat);
+    }
   }
 
-  const fallbackItems = filterCuratedPhotos(CURATED_PHOTO_LAB_ITEMS, query, category, effectiveMedia);
-  return res.json({ items: fallbackItems, source: "curated", region: PHOTO_LAB_DEFAULT_REGION, query, cursor: "", hasMore: false });
+  const payload = {
+    items,
+    source: items.length > 0 ? "live" : "empty",
+    region: PHOTO_LAB_DEFAULT_REGION,
+    query,
+    cursor: data?.cursor ? String(data.cursor) : "",
+    hasMore: items.length > 0 ? Boolean(data?.hasMore ?? Boolean(data?.cursor)) : false,
+  };
+  if (items.length > 0) setPhotoLabCache(cacheKey, payload);
+  return res.json(payload);
 });
 
 app.get("/api/photo-lab/suggest", async (req: Request, res: Response) => {
@@ -1222,86 +1230,141 @@ app.get("/api/photo-lab/video", async (req: Request, res: Response) => {
 });
 
 // =========================================================================
-// Secret Song Lab Full-Length Music Proxy (BD default: Bangla & Hindi 320kbps)
+// Secret Song Lab Full-Length Music Proxy (BD default + pagination + multi-provider fallback)
 // =========================================================================
 const MUSIC_LAB_UPSTREAM = (process.env.MUSIC_LAB_UPSTREAM_URL || "https://saavn.sumit.co/api").replace(/\/+$/, "");
-const songLabCache = new Map<string, { expiresAt: number; items: SongLabTrack[]; source: "live" | "curated" }>();
+const songLabCache = new Map<string, { expiresAt: number; items: SongLabTrack[]; source: "live" | "empty"; hasMore: boolean }>();
 const SONG_LAB_CACHE_TTL_MS = 10 * 60 * 1000;
+
+const SONG_LAB_ROTATION: Array<{ query: string; cat: Exclude<SongLabCategory, "all" | "saved" | "studio"> }> = [
+  { query: "tahsan", cat: "bangla" },
+  { query: "arijit singh", cat: "hindi" },
+  { query: "pritom hasan", cat: "trending" },
+  { query: "habib wahid", cat: "bangla" },
+  { query: "atif aslam", cat: "hindi" },
+  { query: "anuv jain", cat: "lofi" },
+  { query: "minar rahman", cat: "bangla" },
+  { query: "shreya ghoshal", cat: "hindi" },
+  { query: "coke studio bangla", cat: "acoustic" },
+  { query: "the weeknd", cat: "pop" },
+  { query: "arnob", cat: "bangla" },
+  { query: "imran mahmudul", cat: "bangla" },
+];
+
+function normalizeSongPage(raw: unknown): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 1) return 1;
+  return Math.min(25, Math.floor(num));
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 6500): Promise<Record<string, unknown> | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, { signal: controller.signal });
+    if (!resp.ok) return null;
+    return (await resp.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 async function fetchFullLengthSongs(
   term: string,
   fallbackCategory: Exclude<SongLabCategory, "all" | "saved" | "studio">,
-  limit = 22
-): Promise<{ items: SongLabTrack[]; source: "live" | "curated" }> {
-  const cacheKey = `full:${SONG_LAB_DEFAULT_REGION}:${fallbackCategory}:${term.toLowerCase()}:${limit}`;
+  limit = 22,
+  page = 1
+): Promise<{ items: SongLabTrack[]; source: "live" | "empty"; hasMore: boolean }> {
+  const safeLimit = Math.min(30, Math.max(8, limit));
+  const safePage = normalizeSongPage(page);
+  const cacheKey = `full:${SONG_LAB_DEFAULT_REGION}:${fallbackCategory}:${term.toLowerCase()}:${safeLimit}:p${safePage}`;
   const cached = songLabCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
-    return { items: cached.items, source: cached.source };
+    return { items: cached.items, source: cached.source, hasMore: cached.hasMore };
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6500);
-  try {
-    // 1. Primary: Full-length 320kbps Bangla/Hindi/Global tracks
-    const saavnUrl = `${MUSIC_LAB_UPSTREAM}/search/songs?query=${encodeURIComponent(term)}&limit=${Math.min(30, Math.max(8, limit))}`;
-    const resp = await fetch(saavnUrl, { signal: controller.signal });
-    if (resp.ok) {
-      const json = (await resp.json()) as { data?: { results?: Array<Record<string, unknown>> } };
-      const rawResults = json?.data?.results || [];
-      const items = rawResults
-        .map((r) => mapSaavnTrack(r as Parameters<typeof mapSaavnTrack>[0], fallbackCategory))
-        .filter((t): t is SongLabTrack => t !== null);
-      if (items.length > 0) {
-        if (songLabCache.size > 60) {
-          const firstKey = songLabCache.keys().next().value;
-          if (firstKey) songLabCache.delete(firstKey);
-        }
-        songLabCache.set(cacheKey, { expiresAt: Date.now() + SONG_LAB_CACHE_TTL_MS, items, source: "live" });
-        return { items, source: "live" };
+  // 1. Primary: Saavn full-length (320kbps) with 1 retry
+  const saavnUrl = `${MUSIC_LAB_UPSTREAM}/search/songs?query=${encodeURIComponent(term)}&limit=${safeLimit}&page=${safePage}`;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const json = (await fetchJsonWithTimeout(saavnUrl, 7000)) as { data?: { total?: number; results?: Array<Record<string, unknown>> } } | null;
+    const rawResults = json?.data?.results || [];
+    const items = rawResults
+      .map((r) => mapSaavnTrack(r as Parameters<typeof mapSaavnTrack>[0], fallbackCategory))
+      .filter((t): t is SongLabTrack => t !== null);
+    if (items.length > 0) {
+      const total = Number(json?.data?.total || 0);
+      const hasMore = total > safePage * safeLimit || items.length >= Math.min(10, safeLimit);
+      if (songLabCache.size > 90) {
+        const firstKey = songLabCache.keys().next().value;
+        if (firstKey) songLabCache.delete(firstKey);
       }
+      songLabCache.set(cacheKey, { expiresAt: Date.now() + SONG_LAB_CACHE_TTL_MS, items, source: "live", hasMore });
+      return { items, source: "live", hasMore };
     }
-  } catch (err) {
-    console.warn("Song Lab primary upstream unavailable, trying fallback:", err instanceof Error ? err.message : "timeout");
-  } finally {
-    clearTimeout(timeout);
   }
 
-  // 2. Fallback: iTunes BD storefront
-  try {
-    const itunesUrl = `https://itunes.apple.com/search?media=music&entity=song&country=BD&limit=${Math.min(24, limit)}&term=${encodeURIComponent(term)}`;
-    const resp = await fetch(itunesUrl);
-    if (resp.ok) {
-      const data = (await resp.json()) as { results?: Array<Record<string, unknown>> };
-      const items = (data.results || [])
+  // 2. Secondary: Deezer live catalog with offset pagination
+  const dzIndex = (safePage - 1) * safeLimit;
+  const dzJson = (await fetchJsonWithTimeout(
+    `https://api.deezer.com/search?q=${encodeURIComponent(term)}&index=${dzIndex}&limit=${Math.min(25, safeLimit)}`,
+    6000
+  )) as { data?: Array<Record<string, unknown>>; next?: string } | null;
+  if (Array.isArray(dzJson?.data)) {
+    const items = dzJson.data
+      .map((r) => mapDeezerTrack(r as Parameters<typeof mapDeezerTrack>[0], fallbackCategory))
+      .filter((t): t is SongLabTrack => t !== null);
+    if (items.length > 0) {
+      const hasMore = Boolean(dzJson.next) || items.length >= 12;
+      songLabCache.set(cacheKey, { expiresAt: Date.now() + SONG_LAB_CACHE_TTL_MS, items, source: "live", hasMore });
+      return { items, source: "live", hasMore };
+    }
+  }
+
+  // 3. Tertiary: iTunes BD + US fallback
+  for (const country of ["BD", "US"]) {
+    const offset = (safePage - 1) * safeLimit;
+    const itunesUrl = `https://itunes.apple.com/search?media=music&entity=song&country=${country}&offset=${offset}&limit=${Math.min(24, safeLimit)}&term=${encodeURIComponent(term)}`;
+    const data = (await fetchJsonWithTimeout(itunesUrl, 5500)) as { results?: Array<Record<string, unknown>> } | null;
+    if (Array.isArray(data?.results)) {
+      const items = data.results
         .map((r) => mapItunesTrack(r as Parameters<typeof mapItunesTrack>[0], fallbackCategory))
         .filter((t): t is SongLabTrack => t !== null);
       if (items.length > 0) {
-        songLabCache.set(cacheKey, { expiresAt: Date.now() + SONG_LAB_CACHE_TTL_MS, items, source: "live" });
-        return { items, source: "live" };
+        const hasMore = items.length >= 12;
+        songLabCache.set(cacheKey, { expiresAt: Date.now() + SONG_LAB_CACHE_TTL_MS, items, source: "live", hasMore });
+        return { items, source: "live", hasMore };
       }
     }
-  } catch {}
+  }
 
-  return { items: LOCAL_CURATED_TRACKS, source: "curated" };
+  return { items: [], source: "empty", hasMore: false };
 }
 
 app.get("/api/song-lab/featured", async (req: Request, res: Response) => {
   res.setHeader("Cache-Control", "public, max-age=180");
   const rawCat = normalizeSongLabCategory(req.query.category);
   const category = rawCat === "all" || rawCat === "saved" || rawCat === "studio" ? "bangla" : rawCat;
+  const page = normalizeSongPage(req.query.page);
 
   if (rawCat === "all") {
-    // Mix crisp modern Bangla + Hindi trending artists for default Bangladesh experience
-    const [bangla, hindi, pritom] = await Promise.all([
-      fetchFullLengthSongs("tahsan", "bangla", 10),
-      fetchFullLengthSongs("arijit singh", "hindi", 12),
-      fetchFullLengthSongs("pritom hasan", "bangla", 10),
-    ]);
+    const startIdx = ((page - 1) * 3) % SONG_LAB_ROTATION.length;
+    const picks = [
+      SONG_LAB_ROTATION[startIdx % SONG_LAB_ROTATION.length],
+      SONG_LAB_ROTATION[(startIdx + 1) % SONG_LAB_ROTATION.length],
+      SONG_LAB_ROTATION[(startIdx + 2) % SONG_LAB_ROTATION.length],
+    ];
+    const subPage = Math.max(1, Math.ceil((page * 3) / SONG_LAB_ROTATION.length));
+    const results = await Promise.all(
+      picks.map((p) => fetchFullLengthSongs(p.query, p.cat, 10, subPage))
+    );
     const merged: SongLabTrack[] = [];
     const seen = new Set<string>();
-    const maxLen = Math.max(bangla.items.length, hindi.items.length, pritom.items.length);
+    const maxLen = Math.max(...results.map((r) => r.items.length), 0);
     for (let i = 0; i < maxLen; i += 1) {
-      for (const candidate of [bangla.items[i], hindi.items[i], pritom.items[i]]) {
+      for (const group of results) {
+        const candidate = group.items[i];
         if (candidate && !seen.has(candidate.id)) {
           seen.add(candidate.id);
           merged.push(candidate);
@@ -1309,17 +1372,26 @@ app.get("/api/song-lab/featured", async (req: Request, res: Response) => {
       }
     }
     return res.json({
-      items: merged.length > 0 ? merged : LOCAL_CURATED_TRACKS,
-      source: merged.length > 0 ? "live" : "curated",
+      items: merged,
+      source: merged.length > 0 ? "live" : "empty",
       region: SONG_LAB_DEFAULT_REGION,
       category: rawCat,
+      page,
+      hasMore: page < 12 && merged.length > 0,
     });
   }
 
   const preset = SONG_LAB_CATEGORIES.find((c) => c.id === rawCat);
   const term = preset?.query || "tahsan";
-  const result = await fetchFullLengthSongs(term, category, 24);
-  return res.json({ items: result.items, source: result.source, region: SONG_LAB_DEFAULT_REGION, category: rawCat });
+  const result = await fetchFullLengthSongs(term, category, 24, page);
+  return res.json({
+    items: result.items,
+    source: result.source,
+    region: SONG_LAB_DEFAULT_REGION,
+    category: rawCat,
+    page,
+    hasMore: result.hasMore && page < 15,
+  });
 });
 
 app.get("/api/song-lab/search", async (req: Request, res: Response) => {
@@ -1327,13 +1399,24 @@ app.get("/api/song-lab/search", async (req: Request, res: Response) => {
   const query = normalizeSongLabQuery(req.query.q);
   const rawCat = normalizeSongLabCategory(req.query.category);
   const category = rawCat === "all" || rawCat === "saved" || rawCat === "studio" ? "bangla" : rawCat;
-  if (!query) {
-    const preset = SONG_LAB_CATEGORIES.find((c) => c.id === rawCat);
-    const result = await fetchFullLengthSongs(preset?.query || "bangla romantic hit songs", category, 22);
-    return res.json({ items: result.items, source: result.source, region: SONG_LAB_DEFAULT_REGION, query: "" });
+  const page = normalizeSongPage(req.query.page);
+  const preset = SONG_LAB_CATEGORIES.find((c) => c.id === rawCat);
+  const term = query || preset?.query || "tahsan";
+  let result = await fetchFullLengthSongs(term, category, 24, page);
+  if (result.items.length === 0 && page === 1 && term.includes(" ")) {
+    const shortTerm = term.split(" ").slice(0, 2).join(" ");
+    if (shortTerm && shortTerm !== term) {
+      result = await fetchFullLengthSongs(shortTerm, category, 24, 1);
+    }
   }
-  const result = await fetchFullLengthSongs(query, category, 24);
-  return res.json({ items: result.items, source: result.source, region: SONG_LAB_DEFAULT_REGION, query });
+  return res.json({
+    items: result.items,
+    source: result.source,
+    region: SONG_LAB_DEFAULT_REGION,
+    query,
+    page,
+    hasMore: result.hasMore && page < 15,
+  });
 });
 
 // Static content pages (/about, /landing, /help, /apply, /privacy, /blog/...)

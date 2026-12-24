@@ -1,43 +1,31 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Smartphone, 
-  Download, 
-  Upload, 
-  Hammer, 
-  RotateCcw, 
-  CheckCircle, 
-  AlertTriangle, 
-  Globe, 
-  Wifi, 
-  ShieldCheck, 
-  ExternalLink,
-  Sparkles
+import {
+  Globe,
+  Upload,
+  Hammer,
+  CheckCircle,
+  Sparkles,
+  Wifi,
+  Server
 } from 'lucide-react';
-import { fetchAppConfig, updateAppConfigAction } from '../services/adminService';
+import { fetchAppConfig, updateAppConfigAction, fetchR2Status } from '../services/adminService';
 import { Language, i18n } from '../i18n';
 
 export const AppVersionsPage: React.FC<{ lang: Language }> = ({ lang }) => {
   const [config, setConfig] = useState({
-    latestVersionCode: 2,
-    latestVersionName: '1.1.0',
-    minVersionCode: 1,
+    latestVersionName: '2.1.0',
+    latestVersionCode: 21,
+    minSupportedVersionCode: 1,
     forceUpdate: false,
-    apkUrl: 'https://ennvo.app/download/ennvo-latest.apk',
-    storeUrl: 'https://play.google.com/store/apps/details?id=com.ennvo.app',
+    apkDownloadUrl: '',
+    apiBaseUrl: typeof window !== 'undefined' ? window.location.origin : 'https://ennvo.vercel.app',
     releaseNotes: {
-      en: 'Major performance update! Instant reels playback, HD video calls, and memory optimizations for 2 GB devices.',
-      bn: 'নতুন আপডেট! আল্ট্রা-ফাস্ট রিলস প্লেব্যাক, এইচডি ভিডিও কলিং এবং লো-এন্ড ফোনে সর্বোচ্চ পারফরম্যান্স।'
+      en: 'Unified Web & Android update! Faster Cloudflare R2 uploads, instant stories/comments sync, borderless lightweight chat box, and 2-finger pinch zoom on Reels.',
+      bn: 'নতুন ওয়েব ও অ্যান্ড্রয়েড আপডেট! দ্রুতগতির Cloudflare R2 মিডিয়া, ফাস্ট স্টোরি ও কমেন্ট সিঙ্ক, বর্ডারলেস চ্যাট ইনপুট এবং রিলসে ২-ফিঙ্গার জুম।'
     },
     maintenance: {
       enabled: false,
       message: 'Ennvo is undergoing scheduled infrastructure upgrades. We will be back online shortly!'
-    },
-    ota: {
-      enabled: true,
-      version: '1.1.0-web',
-      bundleUrl: 'https://ennvo.app/bundles/web-bundle-v1.1.0.zip',
-      minNativeVersionCode: 1,
-      rolloutPercent: 100
     },
     rtc: {
       iceServers: [
@@ -47,18 +35,18 @@ export const AppVersionsPage: React.FC<{ lang: Language }> = ({ lang }) => {
     }
   });
 
+  const [r2Status, setR2Status] = useState<{ r2Configured: boolean; bucket?: string } | null>(null);
   const [reason, setReason] = useState('');
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const t = i18n[lang];
 
   useEffect(() => {
     loadConfig();
+    fetchR2Status().then(setR2Status);
   }, []);
 
   const loadConfig = async () => {
-    setLoading(true);
     const remote = await fetchAppConfig();
     if (remote) {
       setConfig((prev: any) => ({
@@ -66,10 +54,9 @@ export const AppVersionsPage: React.FC<{ lang: Language }> = ({ lang }) => {
         ...remote,
         releaseNotes: { ...prev.releaseNotes, ...(remote.releaseNotes || {}) },
         maintenance: { ...prev.maintenance, ...(remote.maintenance || {}) },
-        ota: { ...prev.ota, ...(remote.ota || {}) }
+        rtc: remote.rtc?.iceServers ? remote.rtc : prev.rtc
       }));
     }
-    setLoading(false);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -101,45 +88,43 @@ export const AppVersionsPage: React.FC<{ lang: Language }> = ({ lang }) => {
               {t.appVersions}
             </h1>
             <span className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 rounded-full">
-              appConfig/android
+              Web + Android Config
             </span>
           </div>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-            Manage remote Android app updates, forced update thresholds, OTA web bundles, and maintenance switch.
+            Control shared API Base URL (for Cloudflare R2 uploads), Android APK releases, maintenance switch, and WebRTC signaling.
           </p>
         </div>
 
-        {saveSuccess && (
-          <div className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 rounded-xl text-xs font-semibold">
-            <CheckCircle className="w-4 h-4" />
-            <span>Config Published to Firestore!</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          {r2Status && (
+            <span className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-1.5 ${r2Status.r2Configured ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}`}>
+              <Server className="w-3.5 h-3.5" />
+              <span>{r2Status.r2Configured ? `R2 Ready (${r2Status.bucket})` : 'R2 Local Fallback Mode'}</span>
+            </span>
+          )}
+          {saveSuccess && (
+            <div className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 rounded-xl text-xs font-semibold">
+              <CheckCircle className="w-4 h-4" />
+              <span>Config Published to Firestore!</span>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Editor Form */}
         <form onSubmit={handleSave} className="lg:col-span-2 space-y-6">
-          {/* Version Numbers Card */}
+          {/* Web + Android Config Card */}
           <div className="bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-100 dark:border-white/5 shadow-xs space-y-4">
             <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center space-x-2">
-              <Smartphone className="w-5 h-5 text-purple-600" />
-              <span>Android APK Release Information</span>
+              <Globe className="w-5 h-5 text-purple-600" />
+              <span>Unified Backend &amp; Release Information</span>
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs font-semibold">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-semibold">
               <div>
-                <label className="text-gray-500 block mb-1">Latest Version Code:</label>
-                <input
-                  type="number"
-                  value={config.latestVersionCode}
-                  onChange={(e) => setConfig({ ...config, latestVersionCode: Number(e.target.value) })}
-                  className="w-full p-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="text-gray-500 block mb-1">Latest Version Name:</label>
+                <label className="text-gray-500 block mb-1">Active Version Name:</label>
                 <input
                   type="text"
                   value={config.latestVersionName}
@@ -147,55 +132,26 @@ export const AppVersionsPage: React.FC<{ lang: Language }> = ({ lang }) => {
                   className="w-full p-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white"
                 />
               </div>
-
               <div>
-                <label className="text-gray-500 block mb-1">Minimum Version Code (Blocked below):</label>
+                <label className="text-gray-500 block mb-1">Android Version Code:</label>
                 <input
                   type="number"
-                  value={config.minVersionCode}
-                  onChange={(e) => setConfig({ ...config, minVersionCode: Number(e.target.value) })}
+                  value={config.latestVersionCode}
+                  onChange={(e) => setConfig({ ...config, latestVersionCode: Number(e.target.value || 1) })}
                   className="w-full p-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white"
                 />
               </div>
             </div>
 
-            {/* Force Update Toggle */}
-            <div className="flex items-center justify-between p-3.5 bg-purple-50 dark:bg-purple-950/30 rounded-2xl border border-purple-100 dark:border-purple-900/40">
-              <div>
-                <span className="font-bold text-xs text-purple-900 dark:text-purple-200 block">
-                  Force Update Required
-                </span>
-                <span className="text-[11px] text-purple-700 dark:text-purple-300">
-                  Blocks users on older versions with a non-dismissible full-screen modal
-                </span>
-              </div>
+            <div className="text-xs font-semibold">
+              <label className="text-gray-500 block mb-1">Shared API Base URL (Web &amp; APK R2 Media Proxy):</label>
               <input
-                type="checkbox"
-                checked={config.forceUpdate}
-                onChange={(e) => setConfig({ ...config, forceUpdate: e.target.checked })}
-                className="w-5 h-5 accent-purple-600 rounded cursor-pointer"
+                type="url"
+                value={config.apiBaseUrl}
+                onChange={(e) => setConfig({ ...config, apiBaseUrl: e.target.value })}
+                placeholder="https://your-ennvo-server.com"
+                className="w-full p-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white"
               />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-semibold">
-              <div>
-                <label className="text-gray-500 block mb-1">Play Store URL:</label>
-                <input
-                  type="text"
-                  value={config.storeUrl}
-                  onChange={(e) => setConfig({ ...config, storeUrl: e.target.value })}
-                  className="w-full p-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-white/10"
-                />
-              </div>
-              <div>
-                <label className="text-gray-500 block mb-1">Direct APK Download URL:</label>
-                <input
-                  type="text"
-                  value={config.apkUrl}
-                  onChange={(e) => setConfig({ ...config, apkUrl: e.target.value })}
-                  className="w-full p-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-white/10"
-                />
-              </div>
             </div>
 
             {/* Bilingual Release Notes */}
@@ -273,77 +229,15 @@ export const AppVersionsPage: React.FC<{ lang: Language }> = ({ lang }) => {
             </div>
           </div>
 
-          {/* OTA Web Updates Card */}
-          <div className="bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-100 dark:border-white/5 shadow-xs space-y-4">
+          {/* WebRTC ICE Servers Summary */}
+          <div className="bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-100 dark:border-white/5 shadow-xs space-y-3">
             <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center space-x-2">
               <Wifi className="w-5 h-5 text-blue-500" />
-              <span>Over-The-Air (OTA) Instant Web Updates</span>
+              <span>WebRTC STUN/TURN Servers</span>
             </h3>
-
-            <div className="flex items-center justify-between p-3.5 bg-blue-50 dark:bg-blue-950/30 rounded-2xl border border-blue-200 dark:border-blue-900/40">
-              <div>
-                <span className="font-bold text-xs text-blue-900 dark:text-blue-200 block">
-                  OTA Enabled (@capgo/capacitor-updater)
-                </span>
-                <span className="text-[11px] text-blue-700 dark:text-blue-300">
-                  Instantly updates web bundle in background without reinstalling APK
-                </span>
-              </div>
-              <input
-                type="checkbox"
-                checked={config.ota.enabled}
-                onChange={(e) => setConfig({
-                  ...config,
-                  ota: { ...config.ota, enabled: e.target.checked }
-                })}
-                className="w-5 h-5 accent-blue-600 rounded cursor-pointer"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-semibold">
-              <div>
-                <label className="text-gray-500 block mb-1">OTA Version Tag:</label>
-                <input
-                  type="text"
-                  value={config.ota.version}
-                  onChange={(e) => setConfig({
-                    ...config,
-                    ota: { ...config.ota, version: e.target.value }
-                  })}
-                  className="w-full p-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-white/10"
-                />
-              </div>
-
-              <div>
-                <label className="text-gray-500 block mb-1">Rollout Percentage (0-100%):</label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={config.ota.rolloutPercent}
-                  onChange={(e) => setConfig({
-                    ...config,
-                    ota: { ...config.ota, rolloutPercent: Number(e.target.value) }
-                  })}
-                  className="w-full p-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-white/10"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-gray-500 block mb-1 font-semibold text-xs">
-                Web Bundle Zip URL (Firebase Storage / R2 CDN):
-              </label>
-              <input
-                type="text"
-                value={config.ota.bundleUrl}
-                onChange={(e) => setConfig({
-                  ...config,
-                  ota: { ...config.ota, bundleUrl: e.target.value }
-                })}
-                className="w-full p-2.5 bg-gray-50 dark:bg-gray-800 rounded-xl text-xs border border-gray-200 dark:border-white/10 font-mono"
-              />
-            </div>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Configured ICE servers for browser-to-browser audio &amp; video calls ({config.rtc?.iceServers?.length || 0} entries active).
+            </p>
           </div>
 
           {/* Audit Reason & Submit */}
@@ -355,7 +249,7 @@ export const AppVersionsPage: React.FC<{ lang: Language }> = ({ lang }) => {
               required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Bumped release to v1.1.0 with WebRTC fixes; rolled out 50% OTA..."
+              placeholder="e.g. Updated web release notes and verified WebRTC configuration..."
               className="w-full p-3 bg-gray-50 dark:bg-gray-800 rounded-xl text-xs border border-gray-200 dark:border-white/10 h-20 resize-none focus:ring-2 focus:ring-purple-500"
             />
 
@@ -365,22 +259,21 @@ export const AppVersionsPage: React.FC<{ lang: Language }> = ({ lang }) => {
               className="w-full py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs shadow-md transition-all cursor-pointer flex items-center justify-center space-x-2"
             >
               <Upload className="w-4 h-4" />
-              <span>{saving ? 'Publishing Changes...' : 'Publish Configuration to Live App'}</span>
+              <span>{saving ? 'Publishing Changes...' : 'Publish Configuration to Web App'}</span>
             </button>
           </div>
         </form>
 
-        {/* Live Phone Preview Card */}
+        {/* Live Web Status Preview Card */}
         <div className="space-y-4">
           <div className="bg-white dark:bg-gray-900 p-5 rounded-3xl border border-gray-100 dark:border-white/5 shadow-xs">
             <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-3 flex items-center space-x-1.5">
               <Sparkles className="w-4 h-4 text-purple-600" />
-              <span>User Experience Preview</span>
+              <span>Web Status Preview</span>
             </h3>
 
-            {/* Mobile Mock Container */}
             <div className="w-full max-w-[280px] mx-auto bg-black rounded-[36px] p-3 shadow-2xl border-4 border-gray-800">
-              <div className="w-full aspect-[9/18] bg-white dark:bg-gray-950 rounded-[26px] p-4 flex flex-col justify-between text-center overflow-hidden">
+              <div className="w-full aspect-[9/16] bg-white dark:bg-gray-950 rounded-[26px] p-4 flex flex-col justify-between text-center overflow-hidden">
                 <div className="w-16 h-1 bg-gray-300 dark:bg-gray-700 rounded-full mx-auto mb-4" />
 
                 {config.maintenance.enabled ? (
@@ -398,10 +291,10 @@ export const AppVersionsPage: React.FC<{ lang: Language }> = ({ lang }) => {
                 ) : (
                   <div>
                     <div className="w-12 h-12 rounded-2xl bg-purple-100 text-purple-600 mx-auto flex items-center justify-center mb-3">
-                      <Download className="w-6 h-6" />
+                      <Globe className="w-6 h-6" />
                     </div>
                     <h4 className="font-bold text-xs text-gray-900 dark:text-white mb-1">
-                      {config.forceUpdate ? 'Update Required' : 'Update Available'}
+                      Ennvo Web Live
                     </h4>
                     <p className="text-[10px] text-purple-600 font-semibold mb-2">
                       Version {config.latestVersionName}
@@ -413,7 +306,7 @@ export const AppVersionsPage: React.FC<{ lang: Language }> = ({ lang }) => {
                 )}
 
                 <div className="w-full py-2 bg-purple-600 text-white rounded-xl text-[10px] font-bold">
-                  {config.maintenance.enabled ? 'Check Again Later' : 'Update Ennvo'}
+                  {config.maintenance.enabled ? 'Check Again Later' : 'Online & Ready'}
                 </div>
               </div>
             </div>

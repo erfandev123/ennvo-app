@@ -28,10 +28,15 @@ export interface PhotoLabItem {
   aspect: string;
   isVideo?: boolean;
   videoHlsUrl?: string;
+  videoUrl?: string;
   durationMs?: number;
   sourceUrl?: string;
   pinUrl?: string;
   domain?: string;
+  source?: 'live' | 'curated' | 'uploaded';
+  uploadedByUid?: string;
+  uploadedByName?: string;
+  uploadedAt?: number;
 }
 
 export const PHOTO_LAB_DEFAULT_REGION = 'BD';

@@ -228,7 +228,7 @@ export const FacebookProfileSkeleton: React.FC<{ dark?: boolean; hasBanner?: boo
         {/* Avatar + Stats Counters */}
         <div className="flex items-center justify-between py-2">
           <div className="relative">
-            <ShimmerBox dark={dark} className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border-2 border-gray-100" />
+            <ShimmerBox dark={dark} className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full border-2 ${dark ? 'border-zinc-800' : 'border-gray-100'}`} />
           </div>
           <div className="flex items-center space-x-6 sm:space-x-8 pr-4">
             <div className="flex flex-col items-center space-y-1.5">
@@ -264,7 +264,7 @@ export const FacebookProfileSkeleton: React.FC<{ dark?: boolean; hasBanner?: boo
         <div className="flex items-center space-x-3.5 pt-2 overflow-x-hidden">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="flex flex-col items-center space-y-1.5">
-              <ShimmerBox dark={dark} className="w-14 h-14 rounded-full border-2 border-gray-100" />
+              <ShimmerBox dark={dark} className={`w-14 h-14 rounded-full border-2 ${dark ? 'border-zinc-800' : 'border-gray-100'}`} />
               <ShimmerBox dark={dark} className="w-10 h-2 rounded-full" />
             </div>
           ))}
@@ -294,7 +294,7 @@ export const FacebookGridSkeleton: React.FC<{ count?: number; dark?: boolean }> 
   return (
     <div className="grid grid-cols-3 gap-1 px-1 select-none pointer-events-none">
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="aspect-square relative overflow-hidden bg-gray-100">
+        <div key={i} className={`aspect-square relative overflow-hidden ${dark ? 'bg-zinc-900' : 'bg-gray-100'}`}>
           <ShimmerBox dark={dark} className="w-full h-full" />
         </div>
       ))}
@@ -305,7 +305,10 @@ export const FacebookGridSkeleton: React.FC<{ count?: number; dark?: boolean }> 
 /**
  * Facebook Message List Skeleton
  */
-export const FacebookMessageListSkeleton: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
+export const FacebookMessageListSkeleton: React.FC<{ count?: number; dark?: boolean }> = ({
+  count = 7,
+  dark = false,
+}) => {
   return (
     <div className="p-3.5 space-y-4 select-none pointer-events-none">
       {/* Search Bar Skeleton */}
@@ -325,7 +328,7 @@ export const FacebookMessageListSkeleton: React.FC<{ dark?: boolean }> = ({ dark
       </div>
 
       {/* Conversation items matching Messages.tsx rows */}
-      {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+      {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="flex items-center space-x-3.5 p-2 rounded-2xl">
           <div className="relative shrink-0">
             <ShimmerBox dark={dark} className="w-13 h-13 rounded-full" />
@@ -431,6 +434,181 @@ export const FacebookEditProfileSkeleton: React.FC<{ dark?: boolean }> = ({ dark
               <ShimmerBox key={i} dark={dark} className="w-14 h-14 rounded-2xl shrink-0" />
             ))}
           </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Song Lab Page Skeleton (Search + Chips + Featured Stage + Track Rows)
+ */
+export const SongLabSkeleton: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
+  return (
+    <div className={`w-full h-full overflow-hidden ${dark ? 'bg-[#060b14] text-white' : 'bg-[#f4f8ff] text-slate-900'} select-none pointer-events-none`}>
+      <div className="max-w-5xl mx-auto px-4 md:pl-28 lg:pl-32 pt-4 space-y-5">
+        {/* Top Header */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <ShimmerBox dark={dark} className="w-9 h-9 rounded-full" />
+            <div className="space-y-1.5">
+              <ShimmerBox dark={dark} className="w-24 h-4 rounded-full" />
+              <ShimmerBox dark={dark} className="w-16 h-2.5 rounded-full" />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <ShimmerBox dark={dark} className="w-40 sm:w-56 h-9 rounded-full" />
+            <ShimmerBox dark={dark} className="w-9 h-9 rounded-full" />
+          </div>
+        </div>
+
+        {/* Category Pills */}
+        <div className="flex items-center gap-2 overflow-hidden">
+          {[72, 68, 60, 88, 56, 74].map((w, idx) => (
+            <ShimmerBox key={idx} dark={dark} className="h-8 rounded-full shrink-0" style={{ width: w }} />
+          ))}
+        </div>
+
+        {/* Hero Featured Track Card */}
+        <div className={`rounded-3xl p-4 sm:p-5 border ${dark ? 'bg-[#0c1424] border-white/10' : 'bg-white border-sky-100'} flex flex-col sm:flex-row gap-4 items-center`}>
+          <ShimmerBox dark={dark} className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl shrink-0" />
+          <div className="flex-1 w-full space-y-3">
+            <ShimmerBox dark={dark} className="w-24 h-3 rounded-full" />
+            <ShimmerBox dark={dark} className="w-3/4 h-6 rounded-full" />
+            <ShimmerBox dark={dark} className="w-1/2 h-3.5 rounded-full" />
+            <div className="flex items-center gap-2 pt-1">
+              <ShimmerBox dark={dark} className="w-24 h-9 rounded-full" />
+              <ShimmerBox dark={dark} className="w-9 h-9 rounded-full" />
+              <ShimmerBox dark={dark} className="w-9 h-9 rounded-full" />
+            </div>
+          </div>
+        </div>
+
+        {/* Track List Rows */}
+        <div className="space-y-2.5">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div
+              key={i}
+              className={`flex items-center justify-between p-2.5 rounded-2xl border ${
+                dark ? 'bg-[#0b1220] border-white/8' : 'bg-white border-slate-100'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <ShimmerBox dark={dark} className="w-12 h-12 rounded-xl shrink-0" />
+                <div className="space-y-1.5 flex-1 max-w-[240px]">
+                  <ShimmerBox dark={dark} className="w-4/5 h-3.5 rounded-full" />
+                  <ShimmerBox dark={dark} className="w-1/2 h-2.5 rounded-full" />
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <ShimmerBox dark={dark} className="w-10 h-3 rounded-full" />
+                <ShimmerBox dark={dark} className="w-8 h-8 rounded-full" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Photo Lab Page Skeleton (Header + Category Strip + Masonry Cards)
+ */
+export const PhotoLabSkeleton: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
+  const heights = [210, 270, 185, 250, 225, 280, 195, 240, 215, 260];
+  return (
+    <div className={`w-full h-full overflow-hidden ${dark ? 'bg-[#06090f] text-white' : 'bg-[#f8fbff] text-slate-900'} select-none pointer-events-none`}>
+      <div className="max-w-6xl mx-auto px-3.5 sm:px-6 md:pl-28 lg:pl-32 pt-4 space-y-4">
+        {/* Top Bar */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <ShimmerBox dark={dark} className="w-9 h-9 rounded-full" />
+            <ShimmerBox dark={dark} className="w-24 h-4 rounded-full" />
+          </div>
+          <div className="flex items-center gap-2">
+            <ShimmerBox dark={dark} className="w-36 sm:w-56 h-9 rounded-full" />
+            <ShimmerBox dark={dark} className="w-20 h-9 rounded-full hidden sm:block" />
+            <ShimmerBox dark={dark} className="w-9 h-9 rounded-full" />
+          </div>
+        </div>
+
+        {/* Category Pills */}
+        <div className="flex items-center gap-2 overflow-hidden">
+          {[68, 76, 80, 66, 84, 62, 72].map((w, idx) => (
+            <ShimmerBox key={idx} dark={dark} className="h-8 rounded-full shrink-0" style={{ width: w }} />
+          ))}
+        </div>
+
+        {/* Masonry Skeleton Grid */}
+        <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-3 space-y-3">
+          {heights.map((h, idx) => (
+            <div
+              key={idx}
+              className={`break-inside-avoid rounded-2xl overflow-hidden border ${
+                dark ? 'border-white/10 bg-[#0d1320]' : 'border-slate-100 bg-white'
+              }`}
+            >
+              <ShimmerBox dark={dark} className="w-full" style={{ height: h }} />
+              <div className="p-2.5 flex items-center justify-between gap-2">
+                <ShimmerBox dark={dark} className="w-2/3 h-2.5 rounded-full" />
+                <ShimmerBox dark={dark} className="w-5 h-5 rounded-full shrink-0" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Create Post Page Skeleton
+ */
+export const CreatePageSkeleton: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
+  return (
+    <div className={`w-full h-full ${dark ? 'bg-black text-white' : 'bg-white text-neutral-900'} select-none pointer-events-none`}>
+      <div className="max-w-xl mx-auto px-4 pt-5 space-y-5">
+        <div className={`flex items-center justify-between pb-3 border-b ${dark ? 'border-white/10' : 'border-slate-100'}`}>
+          <ShimmerBox dark={dark} className="w-9 h-9 rounded-full" />
+          <ShimmerBox dark={dark} className="w-24 h-4 rounded-full" />
+          <ShimmerBox dark={dark} className="w-16 h-8 rounded-full" />
+        </div>
+        <div className="flex items-center gap-3">
+          <ShimmerBox dark={dark} className="w-11 h-11 rounded-full shrink-0" />
+          <div className="space-y-1.5">
+            <ShimmerBox dark={dark} className="w-28 h-3.5 rounded-full" />
+            <ShimmerBox dark={dark} className="w-20 h-2.5 rounded-full" />
+          </div>
+        </div>
+        <ShimmerBox dark={dark} className="w-full h-36 rounded-2xl" />
+        <div className="grid grid-cols-2 gap-3">
+          <ShimmerBox dark={dark} className="h-12 rounded-2xl" />
+          <ShimmerBox dark={dark} className="h-12 rounded-2xl" />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Settings Page Skeleton
+ */
+export const SettingsSkeleton: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
+  return (
+    <div className={`w-full h-full ${dark ? 'bg-[#0b0d11] text-white' : 'bg-[#f4f7fb] text-slate-900'} select-none pointer-events-none`}>
+      <div className="max-w-5xl mx-auto px-4 md:pl-28 lg:pl-32 pt-6 flex gap-6">
+        <div className="w-full md:w-72 space-y-3 shrink-0">
+          <ShimmerBox dark={dark} className="w-36 h-6 rounded-full mb-4" />
+          <ShimmerBox dark={dark} className="w-full h-10 rounded-full" />
+          {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <ShimmerBox key={i} dark={dark} className="w-full h-12 rounded-xl" />
+          ))}
+        </div>
+        <div className="hidden md:block flex-1 space-y-4 pt-2">
+          <ShimmerBox dark={dark} className="w-48 h-6 rounded-full" />
+          <ShimmerBox dark={dark} className="w-full h-24 rounded-2xl" />
+          <ShimmerBox dark={dark} className="w-full h-44 rounded-2xl" />
         </div>
       </div>
     </div>

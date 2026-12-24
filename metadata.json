@@ -1,6 +1,11 @@
 {
-  "name": "Ennvo",
+  "name": "Remix Remix Remix Ennvo",
   "description": "Ennvo is a fast social platform for reels, stories, messaging and HD video calls.",
-  "requestFramePermissions": ["camera", "microphone"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

@@ -15,19 +15,29 @@ import {
   RefreshCw,
   Rocket
 } from 'lucide-react';
-import { fetchContentList, moderateContentAction } from '../services/adminService';
+import {
+  fetchContentList,
+  moderateContentAction,
+  fetchStoriesAdminList,
+  deleteStoryAdminAction,
+  fetchCommentsAdminList,
+  deleteCommentAdminAction,
+} from '../services/adminService';
 import { Language, i18n } from '../i18n';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../../../src/firebase';
 
 export const ContentPage: React.FC<{ lang: Language }> = ({ lang }) => {
-  const [activeTab, setActiveTab] = useState<'all' | 'reels' | 'posts' | 'ranking'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'reels' | 'posts' | 'stories' | 'comments' | 'ranking'>('all');
   const [items, setItems] = useState<any[]>([]);
+  const [stories, setStories] = useState<any[]>([]);
+  const [comments, setComments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [previewMedia, setPreviewMedia] = useState<string | null>(null);
   const [actionReason, setActionReason] = useState('');
   const [targetAction, setTargetAction] = useState<{
     id: string;
+    postId?: string;
+    kind?: 'post' | 'story' | 'comment';
     action: 'hide' | 'restore' | 'delete' | 'pin' | 'feature' | 'sensitive' | 'promote';
   } | null>(null);
 
@@ -45,9 +55,17 @@ export const ContentPage: React.FC<{ lang: Language }> = ({ lang }) => {
 
   const loadContent = async () => {
     setLoading(true);
-    const filter = activeTab === 'reels' ? 'reel' : activeTab === 'posts' ? 'post' : 'all';
-    const data = await fetchContentList(filter as any);
-    setItems(data);
+    if (activeTab === 'stories') {
+      const data = await fetchStoriesAdminList();
+      setStories(data);
+    } else if (activeTab === 'comments') {
+      const data = await fetchCommentsAdminList();
+      setComments(data);
+    } else {
+      const filter = activeTab === 'reels' ? 'reel' : activeTab === 'posts' ? 'post' : 'all';
+      const data = await fetchContentList(filter as any);
+      setItems(data);
+    }
     setLoading(false);
   };
 
@@ -78,7 +96,13 @@ export const ContentPage: React.FC<{ lang: Language }> = ({ lang }) => {
   const handleExecuteAction = async () => {
     if (!targetAction || !actionReason.trim()) return;
     try {
-      await moderateContentAction(targetAction.id, targetAction.action, actionReason);
+      if (targetAction.kind === 'story') {
+        await deleteStoryAdminAction(targetAction.id, actionReason);
+      } else if (targetAction.kind === 'comment' && targetAction.postId) {
+        await deleteCommentAdminAction(targetAction.postId, targetAction.id, actionReason);
+      } else {
+        await moderateContentAction(targetAction.id, targetAction.action, actionReason);
+      }
       setTargetAction(null);
       setActionReason('');
       await loadContent();
@@ -124,34 +148,21 @@ export const ContentPage: React.FC<{ lang: Language }> = ({ lang }) => {
   return (
     <div className="space-y-6">
       {/* Navigation Tabs */}
-      <div className="flex bg-white dark:bg-gray-900 p-2 rounded-2xl border border-gray-100 dark:border-white/5 shadow-xs max-w-md">
-        <button
-          onClick={() => setActiveTab('all')}
-          className={`flex-1 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer ${
-            activeTab === 'all' ? 'bg-purple-600 text-white' : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
-          }`}
-        >
-          All Feed
-        </button>
-        <button
-          onClick={() => setActiveTab('reels')}
-          className={`flex-1 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer ${
-            activeTab === 'reels' ? 'bg-purple-600 text-white' : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
-          }`}
-        >
-          Reels
-        </button>
-        <button
-          onClick={() => setActiveTab('posts')}
-          className={`flex-1 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer ${
-            activeTab === 'posts' ? 'bg-purple-600 text-white' : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
-          }`}
-        >
-          Posts
-        </button>
+      <div className="flex flex-wrap bg-white dark:bg-gray-900 p-2 rounded-2xl border border-gray-100 dark:border-white/5 shadow-xs max-w-2xl gap-1">
+        {(['all', 'reels', 'posts', 'stories', 'comments'] as const).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`flex-1 min-w-[78px] py-2 px-3 text-xs font-bold rounded-xl transition-colors cursor-pointer capitalize ${
+              activeTab === tab ? 'bg-purple-600 text-white' : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
+            }`}
+          >
+            {tab === 'all' ? 'All Feed' : tab}
+          </button>
+        ))}
         <button
           onClick={() => setActiveTab('ranking')}
-          className={`flex-1 py-2 text-xs font-bold rounded-xl transition-colors cursor-pointer flex items-center justify-center space-x-1 ${
+          className={`flex-1 min-w-[90px] py-2 px-3 text-xs font-bold rounded-xl transition-colors cursor-pointer flex items-center justify-center space-x-1 ${
             activeTab === 'ranking' ? 'bg-purple-600 text-white' : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
           }`}
         >
@@ -160,7 +171,78 @@ export const ContentPage: React.FC<{ lang: Language }> = ({ lang }) => {
         </button>
       </div>
 
-      {activeTab === 'ranking' ? (
+      {activeTab === 'stories' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {loading ? (
+            <div className="col-span-full py-12 text-center text-gray-400">Loading stories...</div>
+          ) : stories.length === 0 ? (
+            <div className="col-span-full py-12 text-center text-gray-400">No active stories found</div>
+          ) : (
+            stories.map((story) => (
+              <div key={story.id} className="bg-white dark:bg-gray-900 rounded-3xl border border-gray-100 dark:border-white/5 p-4 shadow-xs flex flex-col justify-between space-y-3">
+                <div className="relative aspect-video bg-black rounded-2xl overflow-hidden flex items-center justify-center">
+                  {story.mediaUrl ? (
+                    story.mediaType === 'video' ? (
+                      <video src={story.mediaUrl} className="w-full h-full object-cover" />
+                    ) : (
+                      <img src={story.mediaUrl} alt="" className="w-full h-full object-cover" />
+                    )
+                  ) : (
+                    <div className="text-white text-xs p-3 text-center">{story.caption || 'Text Story'}</div>
+                  )}
+                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-black/60 text-white">
+                    {story.mediaType || 'story'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-1">
+                  <div className="flex items-center space-x-2 min-w-0">
+                    <img
+                      src={story.authorAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(story.authorName || 'User')}`}
+                      alt=""
+                      className="w-6 h-6 rounded-full object-cover shrink-0"
+                    />
+                    <span className="font-bold text-xs text-gray-900 dark:text-white truncate">{story.authorName || 'Unknown'}</span>
+                  </div>
+                  <button
+                    onClick={() => setTargetAction({ id: story.id, kind: 'story', action: 'delete' })}
+                    className="p-1.5 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg text-red-500 cursor-pointer"
+                    title="Delete Story"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : activeTab === 'comments' ? (
+        <div className="bg-white dark:bg-gray-900 rounded-3xl border border-gray-100 dark:border-white/5 shadow-xs divide-y divide-gray-100 dark:divide-white/5">
+          {loading ? (
+            <div className="py-12 text-center text-gray-400 text-xs">Loading comments...</div>
+          ) : comments.length === 0 ? (
+            <div className="py-12 text-center text-gray-400 text-xs">No comments found</div>
+          ) : (
+            comments.map((c) => (
+              <div key={`${c.postId}-${c.id}`} className="p-4 flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="flex items-center space-x-2">
+                    <span className="font-bold text-xs text-gray-900 dark:text-white">{c.authorName || c.authorId || 'User'}</span>
+                    <span className="text-[10px] text-gray-400">on {c.postId}</span>
+                  </div>
+                  <p className="text-xs text-gray-600 dark:text-gray-300 mt-1 break-words">{c.text || '(Media/Sticker comment)'}</p>
+                </div>
+                <button
+                  onClick={() => setTargetAction({ id: c.id, postId: c.postId, kind: 'comment', action: 'delete' })}
+                  className="p-2 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl text-red-500 cursor-pointer shrink-0"
+                  title="Delete Comment"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      ) : activeTab === 'ranking' ? (
         /* Ranking Algorithm Settings */
         <div className="bg-white dark:bg-gray-900 p-6 rounded-3xl border border-gray-100 dark:border-white/5 shadow-sm max-w-xl space-y-5">
           <div>

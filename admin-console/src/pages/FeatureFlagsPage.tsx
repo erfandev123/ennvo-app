@@ -60,7 +60,7 @@ export const FeatureFlagsPage: React.FC<{ lang: Language }> = ({ lang }) => {
   };
 
   const flagItems = [
-    { key: 'callsEnabled' as const, label: 'Realtime Audio & Video Calling', desc: 'Allows users to initiate WebRTC calls across Android and Web.' },
+    { key: 'callsEnabled' as const, label: 'Realtime Audio & Video Calling', desc: 'Allows users to initiate WebRTC calls across desktop and mobile browsers.' },
     { key: 'reelsUploadEnabled' as const, label: 'Reels Video Uploads', desc: 'Allows publishing of short video reels to the feed.' },
     { key: 'aiChatEnabled' as const, label: 'Ennvo Jarvis AI Companion', desc: 'Enables real-time companion chat powered by Gemini.' },
     { key: 'storiesEnabled' as const, label: 'Ephemeral 24h Stories', desc: 'Enables posting stories on top of the home screen.' },

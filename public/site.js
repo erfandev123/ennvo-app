@@ -1,38 +1,126 @@
-/* Ennvo public pages – shared, dependency-free interactions. */
+/* Ennvo public pages – ultra-lightweight, zero-reflow shared interactions. */
 (() => {
   const root = document.documentElement;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const finePointer = window.matchMedia('(pointer: fine)').matches;
 
+  // Theme toggle (syncs with the main Ennvo web app via ennvo_theme_mode)
+  const applyTheme = (isDark, persist) => {
+    root.classList.toggle('dark', isDark);
+    root.style.colorScheme = isDark ? 'dark' : 'light';
+    root.style.backgroundColor = isDark ? '#07090d' : '#f7f9fc';
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#07090d' : '#0ea5e9');
+    }
+    document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+      btn.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+      btn.setAttribute('title', isDark ? 'Light mode' : 'Dark mode');
+    });
+    if (persist) {
+      try {
+        localStorage.setItem('ennvo_theme_mode', isDark ? 'dark' : 'light');
+      } catch (e) {}
+    }
+  };
+
+  const mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  const resolveStoredOrSystemDark = () => {
+    try {
+      const stored = localStorage.getItem('ennvo_theme_mode');
+      if (stored === 'dark') return true;
+      if (stored === 'light') return false;
+    } catch (e) {}
+    return Boolean(mediaQuery && mediaQuery.matches);
+  };
+
+  applyTheme(resolveStoredOrSystemDark(), false);
+
+  if (mediaQuery) {
+    const onSystemThemeChange = (ev) => {
+      try {
+        const stored = localStorage.getItem('ennvo_theme_mode');
+        if (stored === 'dark' || stored === 'light') return;
+      } catch (e) {}
+      applyTheme(Boolean(ev.matches), false);
+    };
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', onSystemThemeChange);
+    } else if (typeof mediaQuery.addListener === 'function') {
+      mediaQuery.addListener(onSystemThemeChange);
+    }
+  }
+
+  document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyTheme(!root.classList.contains('dark'), true);
+    });
+  });
+
+  window.addEventListener('storage', (event) => {
+    if (event.key === 'ennvo_theme_mode') {
+      applyTheme(resolveStoredOrSystemDark(), false);
+    }
+  });
+
   // Header elevation on scroll
   const header = document.querySelector('.site-header');
   if (header) {
-    const syncHeader = () => header.classList.toggle('is-scrolled', window.scrollY > 10);
+    let headerTick = false;
+    const syncHeader = () => {
+      headerTick = false;
+      header.classList.toggle('is-scrolled', window.scrollY > 10);
+    };
     syncHeader();
-    window.addEventListener('scroll', syncHeader, { passive: true });
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (!headerTick) {
+          headerTick = true;
+          requestAnimationFrame(syncHeader);
+        }
+      },
+      { passive: true }
+    );
   }
 
-  // Mobile navigation
+  // Highlight active route in the unified navigation bar
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  document.querySelectorAll('.nav-links a[href]').forEach((link) => {
+    const href = (link.getAttribute('href') || '').replace(/\/+$/, '') || '/';
+    if (href === path || (href === '/blog' && path.startsWith('/blog'))) {
+      link.classList.add('is-active');
+      link.setAttribute('aria-current', 'page');
+    }
+  });
+
+  // Mobile navigation drawer
   const navToggle = document.querySelector('[data-nav-toggle]');
-  const navLinks = document.querySelector('[data-nav-links]');
-  if (navToggle && navLinks) {
+  const navMenu = document.querySelector('[data-nav-links]');
+  if (navToggle && navMenu) {
     const closeNav = () => {
-      navLinks.classList.remove('is-open');
+      navMenu.classList.remove('is-open');
       navToggle.setAttribute('aria-expanded', 'false');
     };
     navToggle.addEventListener('click', () => {
-      const open = navLinks.classList.toggle('is-open');
+      const open = navMenu.classList.toggle('is-open');
       navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
-    navLinks.addEventListener('click', (event) => {
+    navMenu.addEventListener('click', (event) => {
       if (event.target.closest('a')) closeNav();
+    });
+    document.addEventListener('click', (event) => {
+      if (!event.target.closest('.nav') && navMenu.classList.contains('is-open')) {
+        closeNav();
+      }
     });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') closeNav();
     });
   }
 
-  // Reveal content as it enters the viewport
+  // Scroll reveal (never leaves content stuck invisible)
   const revealItems = Array.from(document.querySelectorAll('.reveal'));
   if (revealItems.length) {
     if (reduceMotion || !('IntersectionObserver' in window)) {
@@ -47,15 +135,14 @@
             }
           });
         },
-        { rootMargin: '0px 0px -8% 0px', threshold: 0.08 }
+        { rootMargin: '0px 0px -6% 0px', threshold: 0.06 }
       );
       revealItems.forEach((item) => observer.observe(item));
-      // Safety net: never leave content invisible if something goes wrong.
-      window.setTimeout(() => revealItems.forEach((item) => item.classList.add('is-visible')), 2600);
+      window.setTimeout(() => revealItems.forEach((item) => item.classList.add('is-visible')), 1800);
     }
   }
 
-  // Count-up numbers, e.g. <span data-count="6">6</span>
+  // Crisp tabular count-up numbers
   const counters = Array.from(document.querySelectorAll('[data-count]'));
   if (counters.length && !reduceMotion && 'IntersectionObserver' in window) {
     const counterObserver = new IntersectionObserver(
@@ -66,7 +153,7 @@
           const target = Number(el.getAttribute('data-count'));
           const suffix = el.getAttribute('data-suffix') || '';
           if (!Number.isFinite(target)) return;
-          const duration = 1100;
+          const duration = 760;
           const started = performance.now();
           const tick = (now) => {
             const progress = Math.min((now - started) / duration, 1);
@@ -78,164 +165,108 @@
           counterObserver.unobserve(el);
         });
       },
-      { threshold: 0.5 }
+      { threshold: 0.4 }
     );
     counters.forEach((counter) => counterObserver.observe(counter));
   }
 
-  // Cursor: vibrant social spotlight + precision dot + trailing ring + optional social reaction sparks
+  // Zero-reflow, GPU-composited mouse tracking spotlight (keeps native cursor for usability)
   if (finePointer && !reduceMotion) {
     const glow = document.querySelector('[data-cursor-glow]');
-    const dot = document.querySelector('.cursor-dot');
-    const ring = document.querySelector('.cursor-ring');
-    const socialMode = document.body.hasAttribute('data-social-cursor') || !!(glow && glow.hasAttribute('data-social-cursor'));
-
-    if (glow || dot || ring) {
-      let mouseX = window.innerWidth / 2;
-      let mouseY = window.innerHeight / 2;
-      let ringX = mouseX;
-      let ringY = mouseY;
-      let cursorActive = false;
-      let lastSparkAt = 0;
-      let lastSparkX = mouseX;
-      let lastSparkY = mouseY;
-
-      // Fixed 12-node social reaction spark pool (heart, reel-play, bubble, star)
-      let sparkPool = [];
-      let sparkIndex = 0;
-      if (socialMode) {
-        const layer = document.createElement('div');
-        layer.className = 'social-spark-layer';
-        layer.setAttribute('aria-hidden', 'true');
-        const icons = [
-          { color: '#ec4899', svg: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 20.5 4.2 13a5.2 5.2 0 0 1 7.4-7.4l.4.5.4-.5A5.2 5.2 0 0 1 19.8 13L12 20.5Z"/></svg>' },
-          { color: '#0ea5e9', svg: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5.5v13l10.5-6.5L8 5.5Z"/></svg>' },
-          { color: '#6366f1', svg: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.7A8.5 8.5 0 1 1 21 11.5Z"/></svg>' },
-          { color: '#10b981', svg: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="m12 2.5 2.4 6.1 6.1 2.4-6.1 2.4L12 19.5l-2.4-6.1-6.1-2.4 6.1-2.4L12 2.5Z"/></svg>' },
-        ];
-        for (let i = 0; i < 12; i += 1) {
-          const item = icons[i % icons.length];
-          const node = document.createElement('span');
-          node.className = 'social-spark';
-          node.style.color = item.color;
-          node.innerHTML = item.svg;
-          layer.appendChild(node);
-          sparkPool.push(node);
-        }
-        document.body.appendChild(layer);
-      }
-
-      const emitSpark = (x, y, forceBurst) => {
-        if (!sparkPool.length) return;
-        const count = forceBurst ? 3 : 1;
-        for (let i = 0; i < count; i += 1) {
-          const node = sparkPool[sparkIndex % sparkPool.length];
-          sparkIndex += 1;
-          const dx = (Math.random() - 0.5) * (forceBurst ? 56 : 30);
-          const sr = (Math.random() - 0.5) * 24;
-          node.style.setProperty('--sx', `${x + (forceBurst ? (Math.random() - 0.5) * 16 : 0)}px`);
-          node.style.setProperty('--sy', `${y + (forceBurst ? (Math.random() - 0.5) * 12 : 0)}px`);
-          node.style.setProperty('--dx', `${dx.toFixed(1)}px`);
-          node.style.setProperty('--sr', `${sr.toFixed(1)}deg`);
-          node.classList.remove('is-popping');
-          void node.offsetWidth;
-          node.classList.add('is-popping');
-        }
+    if (glow) {
+      let mx = 0;
+      let my = 0;
+      let glowTick = false;
+      const paintGlow = () => {
+        glowTick = false;
+        glow.style.transform = `translate3d(${mx}px, ${my}px, 0)`;
       };
-
-      const activateCursor = () => {
-        if (cursorActive) return;
-        cursorActive = true;
-        root.classList.add('has-cursor');
-        if (dot) dot.style.transform = `translate3d(${mouseX}px, ${mouseY}px, 0)`;
-        if (ring) ring.style.transform = `translate3d(${mouseX}px, ${mouseY}px, 0)`;
-      };
-
       window.addEventListener(
         'pointermove',
         (event) => {
-          mouseX = event.clientX;
-          mouseY = event.clientY;
-          if (!cursorActive) {
-            ringX = mouseX;
-            ringY = mouseY;
-            activateCursor();
+          mx = event.clientX;
+          my = event.clientY;
+          if (!glow.classList.contains('is-active')) {
+            glow.classList.add('is-active');
           }
-          if (glow) {
-            glow.style.setProperty('--mx', `${mouseX}px`);
-            glow.style.setProperty('--my', `${mouseY}px`);
-          }
-          if (dot) dot.style.transform = `translate3d(${mouseX}px, ${mouseY}px, 0)`;
-
-          if (socialMode) {
-            const now = performance.now();
-            const dist = Math.hypot(mouseX - lastSparkX, mouseY - lastSparkY);
-            if (now - lastSparkAt > 95 && dist > 38) {
-              lastSparkAt = now;
-              lastSparkX = mouseX;
-              lastSparkY = mouseY;
-              emitSpark(mouseX, mouseY, false);
-            }
+          if (!glowTick) {
+            glowTick = true;
+            requestAnimationFrame(paintGlow);
           }
         },
         { passive: true }
       );
-
-      if (socialMode) {
-        window.addEventListener(
-          'pointerdown',
-          (event) => {
-            if (event.button === 0) emitSpark(event.clientX, event.clientY, true);
-          },
-          { passive: true }
-        );
-      }
-
-      const deactivateCursor = () => {
-        cursorActive = false;
-        root.classList.remove('has-cursor');
-      };
-      window.addEventListener('blur', deactivateCursor);
-      document.documentElement.addEventListener('mouseleave', deactivateCursor);
-
-      if (ring) {
-        let rafPending = true;
-        const animateRing = () => {
-          if (cursorActive) {
-            ringX += (mouseX - ringX) * 0.22;
-            ringY += (mouseY - ringY) * 0.22;
-            ring.style.transform = `translate3d(${ringX.toFixed(1)}px, ${ringY.toFixed(1)}px, 0)`;
-          }
-          if (rafPending) requestAnimationFrame(animateRing);
-        };
-        requestAnimationFrame(animateRing);
-
-        const interactive = 'a, button, summary, input, textarea, select, [data-cursor-hover]';
-        document.querySelectorAll(interactive).forEach((el) => {
-          el.addEventListener('mouseenter', () => ring.classList.add('is-hover'));
-          el.addEventListener('mouseleave', () => ring.classList.remove('is-hover'));
-        });
-      }
+      document.documentElement.addEventListener('mouseleave', () => {
+        glow.classList.remove('is-active');
+      });
     }
+
+    // Subtle card spotlight via cached bounds on pointerenter (zero reflow during pointermove)
+    document.querySelectorAll('.spotlight-card').forEach((card) => {
+      let rect = null;
+      let cardTick = false;
+      let cx = 0;
+      let cy = 0;
+      card.addEventListener('pointerenter', () => {
+        rect = card.getBoundingClientRect();
+      });
+      card.addEventListener(
+        'pointermove',
+        (event) => {
+          if (!rect) rect = card.getBoundingClientRect();
+          cx = event.clientX - rect.left;
+          cy = event.clientY - rect.top;
+          if (!cardTick) {
+            cardTick = true;
+            requestAnimationFrame(() => {
+              cardTick = false;
+              card.style.setProperty('--card-x', `${cx.toFixed(0)}px`);
+              card.style.setProperty('--card-y', `${cy.toFixed(0)}px`);
+            });
+          }
+        },
+        { passive: true }
+      );
+      card.addEventListener('pointerleave', () => {
+        rect = null;
+      });
+    });
+
+    // Subtle GPU-accelerated 3D tilt for the hero stage (cached rect on pointerenter)
+    document.querySelectorAll('[data-tilt]').forEach((card) => {
+      const strength = Number(card.getAttribute('data-tilt')) || 4;
+      let rect = null;
+      let tiltTick = false;
+      let px = 0;
+      let py = 0;
+      card.addEventListener('pointerenter', () => {
+        rect = card.getBoundingClientRect();
+      });
+      card.addEventListener(
+        'pointermove',
+        (event) => {
+          if (!rect) rect = card.getBoundingClientRect();
+          px = (event.clientX - rect.left) / rect.width - 0.5;
+          py = (event.clientY - rect.top) / rect.height - 0.5;
+          if (!tiltTick) {
+            tiltTick = true;
+            requestAnimationFrame(() => {
+              tiltTick = false;
+              card.style.transform = `perspective(1200px) rotateX(${(-py * strength).toFixed(2)}deg) rotateY(${(px * strength).toFixed(2)}deg)`;
+            });
+          }
+        },
+        { passive: true }
+      );
+      card.addEventListener('pointerleave', () => {
+        rect = null;
+        card.style.transform = 'perspective(1200px) rotateX(0deg) rotateY(0deg)';
+      });
+    });
   }
 
-  // Subtle pointer tilt for hero product cards
-  document.querySelectorAll('[data-tilt]').forEach((card) => {
-    if (!finePointer || reduceMotion) return;
-    const strength = Number(card.getAttribute('data-tilt')) || 6;
-    card.addEventListener('pointermove', (event) => {
-      const rect = card.getBoundingClientRect();
-      const px = (event.clientX - rect.left) / rect.width - 0.5;
-      const py = (event.clientY - rect.top) / rect.height - 0.5;
-      card.style.transform = `perspective(1100px) rotateX(${(-py * strength).toFixed(2)}deg) rotateY(${(px * strength).toFixed(2)}deg) translateY(-2px)`;
-    });
-    card.addEventListener('pointerleave', () => {
-      card.style.transform = 'perspective(1100px) rotateX(0deg) rotateY(0deg) translateY(0)';
-    });
-  });
-
-  // Fixed GPU-composited scroll progress indicator
-  if (!reduceMotion && document.body && document.documentElement.scrollHeight > window.innerHeight * 1.25) {
+  // GPU-composited scroll progress hairline
+  if (!reduceMotion && document.body && document.documentElement.scrollHeight > window.innerHeight * 1.2) {
     let progressEl = document.querySelector('.scroll-progress');
     if (!progressEl) {
       progressEl = document.createElement('div');
@@ -248,18 +279,22 @@
       ticking = false;
       const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
       const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
-      progressEl.style.setProperty('--scroll-progress', ratio.toFixed(4));
+      progressEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
     };
     updateProgress();
-    window.addEventListener('scroll', () => {
-      if (!ticking) {
-        ticking = true;
-        requestAnimationFrame(updateProgress);
-      }
-    }, { passive: true });
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (!ticking) {
+          ticking = true;
+          requestAnimationFrame(updateProgress);
+        }
+      },
+      { passive: true }
+    );
   }
 
-  // Interactive category filters (used on Ennvo Journal & guides)
+  // Category filters (Journal)
   document.querySelectorAll('[data-filter-group]').forEach((group) => {
     const tabs = Array.from(group.querySelectorAll('[data-filter-btn]'));
     const items = Array.from(group.querySelectorAll('[data-filter-item]'));
@@ -294,7 +329,7 @@
     });
   });
 
-  // Interactive founding & build timeline steps
+  // Interactive timeline steps
   document.querySelectorAll('[data-timeline-track]').forEach((track) => {
     const steps = Array.from(track.querySelectorAll('[data-timeline-step]'));
     if (!steps.length) return;
@@ -316,7 +351,7 @@
     });
   });
 
-  // Keep copyright years current
+  // Keep copyright year current
   document.querySelectorAll('[data-year]').forEach((el) => {
     el.textContent = String(new Date().getFullYear());
   });

@@ -1,6 +1,16 @@
 import { create } from 'zustand';
 import { User as AppUser } from './types';
 import { persist, trimChatCache, trimReelsCache } from './utils/persist';
+import {
+  ThemePreference,
+  EffectiveTheme,
+  THEME_STORAGE_KEY,
+  applyDocumentTheme,
+  getStoredThemePreference,
+  getSystemPrefersDark,
+  normalizeThemePreference,
+  resolveEffectiveTheme,
+} from './utils/theme';
 
 export type PageType = 'home' | 'search' | 'reels' | 'messages' | 'notifications' | 'create' | 'profile' | 'settings' | 'edit-profile' | 'admin' | 'song-lab' | 'photo-lab';
 
@@ -141,8 +151,11 @@ type AppState = {
   setReelsStyle: (style: 'design1' | 'design2' | 'tiktok') => void;
   showAccountSwitcherModal: boolean;
   setShowAccountSwitcherModal: (show: boolean) => void;
-  appTheme: 'light' | 'dark';
-  setAppTheme: (theme: 'light' | 'dark') => void;
+  themePreference: ThemePreference;
+  setThemePreference: (pref: ThemePreference) => void;
+  appTheme: EffectiveTheme;
+  setAppTheme: (theme: ThemePreference) => void;
+  syncSystemTheme: (prefersDark?: boolean) => void;
   reducedMotion: boolean;
   setReducedMotion: (val: boolean) => void;
   fontScale: 'compact' | 'standard' | 'comfortable';
@@ -625,15 +638,33 @@ export const useAppStore = create<AppState>((set) => ({
   },
   showAccountSwitcherModal: false,
   setShowAccountSwitcherModal: (show) => set({ showAccountSwitcherModal: show }),
-  appTheme: (typeof window !== 'undefined' && localStorage.getItem('ennvo_theme_mode') === 'dark') ? 'dark' : 'light',
-  setAppTheme: (theme) => {
+  themePreference: getStoredThemePreference(),
+  setThemePreference: (pref) => {
+    const normalized = normalizeThemePreference(pref);
+    const effective = resolveEffectiveTheme(normalized, getSystemPrefersDark());
     try {
-      localStorage.setItem('ennvo_theme_mode', theme);
-      if (typeof document !== 'undefined') {
-        document.documentElement.classList.toggle('dark', theme === 'dark');
-      }
+      localStorage.setItem(THEME_STORAGE_KEY, normalized);
+      applyDocumentTheme(effective);
     } catch (e) {}
-    set({ appTheme: theme });
+    set({ themePreference: normalized, appTheme: effective });
+  },
+  appTheme: resolveEffectiveTheme(getStoredThemePreference(), getSystemPrefersDark()),
+  setAppTheme: (theme) => {
+    const normalized = normalizeThemePreference(theme);
+    const effective = resolveEffectiveTheme(normalized, getSystemPrefersDark());
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, normalized);
+      applyDocumentTheme(effective);
+    } catch (e) {}
+    set({ themePreference: normalized, appTheme: effective });
+  },
+  syncSystemTheme: (prefersDark) => {
+    set((state) => {
+      if (state.themePreference !== 'system') return state;
+      const effective = resolveEffectiveTheme('system', prefersDark ?? getSystemPrefersDark());
+      applyDocumentTheme(effective);
+      return state.appTheme === effective ? state : { appTheme: effective };
+    });
   },
   reducedMotion: typeof window !== 'undefined' && localStorage.getItem('ennvo_reduced_motion') === 'true',
   setReducedMotion: (val) => {

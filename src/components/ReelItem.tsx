@@ -4289,6 +4289,8 @@ export const SharePortal = ({
   const [reported, setReported] = useState(false);
   const [localConfirmDelete, setLocalConfirmDelete] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [shareNote, setShareNote] = useState('');
+  const [captionCopied, setCaptionCopied] = useState(false);
 
   useEffect(() => {
     setIsRepostedLocal(Boolean(reelEngagementPatch?.reposted ?? hasReposted));
@@ -4528,6 +4530,34 @@ export const SharePortal = ({
     return list;
   }, [conversations, friendsList, currentUser]);
 
+  const isReelItemForShare = reel.type === 'reel' || Boolean(reel.media?.[0]?.match(/\.(mp4|webm|mov)($|\?)/i));
+  const canonicalShareUrl = typeof window !== 'undefined'
+    ? (reel?.id ? `${window.location.origin}/${isReelItemForShare ? 'reel' : 'post'}/${encodeURIComponent(reel.id)}` : window.location.href)
+    : `https://ennvo.vercel.app/`;
+  const shareSummaryText = `${reel.authorName || 'Ennvo'}: ${(reel.text || 'Check this out on Ennvo').slice(0, 120)}`;
+
+  const handleCopyCaption = () => {
+    const caption = reel.text || `${reel.authorName || 'Ennvo'} on Ennvo`;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(caption).catch(() => {});
+    }
+    setCaptionCopied(true);
+    showNotice('Caption copied');
+    setTimeout(() => setCaptionCopied(false), 1800);
+  };
+
+  const handleNativeShare = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'Ennvo', text: shareSummaryText, url: canonicalShareUrl });
+        return;
+      } catch {
+        return;
+      }
+    }
+    handleCopyLink();
+  };
+
   const handleSend = () => {
     if (!currentUser || selectedConvs.length === 0) return;
     const selectedTargetObjects = selectedConvs
@@ -4535,10 +4565,12 @@ export const SharePortal = ({
       .filter(Boolean);
     const postMedia = reel.media?.[0] || '';
     const shareType = reel.type || 'post';
+    const noteText = shareNote.trim() || 'Shared a post';
 
     if (isDemoPreviewUser(currentUser.uid)) {
       showNotice(`Sent to ${selectedTargetObjects.length} ${selectedTargetObjects.length === 1 ? 'friend' : 'friends'}`);
       setSelectedConvs([]);
+      setShareNote('');
       setTimeout(() => onClose(), 750);
       return;
     }
@@ -4556,7 +4588,7 @@ export const SharePortal = ({
                   [resolved.recipientId]: { name: resolved.recipientName, avatar: resolved.recipientAvatar },
                 })
               : resolved.conversationId;
-          await sendMessage(conversationId, currentUser.uid, shareType === 'post' ? 'reel' : shareType, 'Shared a post', postMedia, reel.id, undefined, {
+          await sendMessage(conversationId, currentUser.uid, shareType === 'post' ? 'reel' : shareType, noteText, postMedia, reel.id, undefined, {
             clientMessageId: createClientMessageId(currentUser.uid),
           });
         } catch (err) {
@@ -4607,14 +4639,14 @@ export const SharePortal = ({
         <div className="w-10 h-1 bg-slate-200 dark:bg-white/15 rounded-full mx-auto mt-2.5 mb-1 shrink-0 sm:hidden" />
 
         {/* Flat 2D Share Header */}
-        <div className="px-5 pt-4 pb-3 flex items-center justify-between border-b border-slate-100 dark:border-white/[0.08] shrink-0">
-          <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-[#131d30] border border-sky-200/75 dark:border-white/10 text-[#0a84ff] flex items-center justify-center">
+        <div className="px-4 sm:px-5 pt-4 pb-3 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-white/[0.08] shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-[#131d30] border border-sky-200/75 dark:border-white/10 text-[#0a84ff] flex items-center justify-center shrink-0">
               <Share2 className="w-4 h-4" />
             </span>
-            <div>
+            <div className="min-w-0">
               <h3 className="font-medium text-[15px] text-slate-900 dark:text-white tracking-tight leading-tight">Share</h3>
-              <p className="text-[11px] font-normal text-slate-400 dark:text-slate-500 leading-tight mt-0.5">Send directly or manage options</p>
+              <p className="text-[11px] font-normal text-slate-400 dark:text-slate-500 leading-tight mt-0.5 truncate">Send or copy link</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -4728,6 +4760,70 @@ export const SharePortal = ({
           )}
         </div>
 
+        {/* Quick Share Bar (Ennvo APK style) */}
+        {selectedConvs.length === 0 && (
+          <div className="px-3 sm:px-4 py-2.5 border-t border-slate-100 dark:border-white/[0.08] shrink-0">
+            <div className="grid grid-cols-6 gap-1">
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`${shareSummaryText} ${canonicalShareUrl}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex flex-col items-center gap-1 py-1.5 px-0.5 rounded-xl hover:bg-slate-50 dark:hover:bg-white/[0.05] text-decoration-none min-w-0"
+              >
+                <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-emerald-500 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center">WA</span>
+                <span className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 font-medium truncate max-w-full">WhatsApp</span>
+              </a>
+              <a
+                href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(canonicalShareUrl)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex flex-col items-center gap-1 py-1.5 px-0.5 rounded-xl hover:bg-slate-50 dark:hover:bg-white/[0.05] text-decoration-none min-w-0"
+              >
+                <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-blue-600 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center">FB</span>
+                <span className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 font-medium truncate max-w-full">Facebook</span>
+              </a>
+              <a
+                href={`https://t.me/share/url?url=${encodeURIComponent(canonicalShareUrl)}&text=${encodeURIComponent(shareSummaryText)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex flex-col items-center gap-1 py-1.5 px-0.5 rounded-xl hover:bg-slate-50 dark:hover:bg-white/[0.05] text-decoration-none min-w-0"
+              >
+                <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-sky-500 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center">TG</span>
+                <span className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 font-medium truncate max-w-full">Telegram</span>
+              </a>
+              <a
+                href={`https://x.com/intent/tweet?text=${encodeURIComponent(shareSummaryText)}&url=${encodeURIComponent(canonicalShareUrl)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex flex-col items-center gap-1 py-1.5 px-0.5 rounded-xl hover:bg-slate-50 dark:hover:bg-white/[0.05] text-decoration-none min-w-0"
+              >
+                <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-900 dark:bg-slate-200 text-white dark:text-slate-900 text-[11px] sm:text-xs font-bold flex items-center justify-center">X</span>
+                <span className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 font-medium truncate max-w-full">X</span>
+              </a>
+              <button
+                type="button"
+                onClick={handleCopyCaption}
+                className="flex flex-col items-center gap-1 py-1.5 px-0.5 rounded-xl hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer bg-transparent border-0 min-w-0"
+              >
+                <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 flex items-center justify-center">
+                  {captionCopied ? <Check className="w-4 h-4 text-sky-500" /> : <Link className="w-4 h-4" />}
+                </span>
+                <span className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 font-medium truncate max-w-full">{captionCopied ? 'Copied' : 'Caption'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleNativeShare}
+                className="flex flex-col items-center gap-1 py-1.5 px-0.5 rounded-xl hover:bg-slate-50 dark:hover:bg-white/[0.05] cursor-pointer bg-transparent border-0 min-w-0"
+              >
+                <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-sky-50 dark:bg-sky-500/20 text-[#0a84ff] flex items-center justify-center">
+                  <Share2 className="w-4 h-4" />
+                </span>
+                <span className="text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 font-medium truncate max-w-full">More</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Crisp Flat 2D 2x2 Action Tiles + Settings Row */}
         {selectedConvs.length === 0 ? (
           <div className="px-4 pt-3 pb-[max(1.15rem,calc(var(--app-safe-bottom)+0.7rem))] border-t border-slate-100 dark:border-white/[0.08] bg-[#f8fbff] dark:bg-[#0a101b] space-y-2.5 shrink-0">
@@ -4744,7 +4840,7 @@ export const SharePortal = ({
                 <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isRepostedLocal ? 'bg-white/20 text-white' : 'bg-[#0a84ff]/10 text-[#0a84ff]'}`}>
                   <Repeat className="w-4 h-4 stroke-[2]" />
                 </div>
-                <span className="text-[12.5px] font-normal truncate">
+                <span className="text-[12.5px] font-medium truncate">
                   {isRepostedLocal ? 'Reposted' : 'Repost'}
                 </span>
               </button>
@@ -4766,7 +4862,7 @@ export const SharePortal = ({
                     <Bookmark className={`w-4 h-4 stroke-[2] ${isSavedActive ? 'fill-current' : ''}`} />
                   )}
                 </div>
-                <span className="text-[12.5px] font-normal truncate">
+                <span className="text-[12.5px] font-medium truncate">
                   {downloadingOffline ? 'Saving...' : isSavedActive ? 'Saved' : 'Save'}
                 </span>
               </button>
@@ -4783,7 +4879,7 @@ export const SharePortal = ({
                 <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${storyShared ? 'bg-white/20 text-white' : 'bg-[#0a84ff]/10 text-[#0a84ff]'}`}>
                   {storyShared ? <Check className="w-4 h-4 stroke-[2.2]" /> : <PlusCircle className="w-4 h-4 stroke-[2]" />}
                 </div>
-                <span className="text-[12.5px] font-normal truncate">
+                <span className="text-[12.5px] font-medium truncate">
                   {storyShared ? 'Added!' : 'Add to Story'}
                 </span>
               </button>
@@ -4801,7 +4897,7 @@ export const SharePortal = ({
                   <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isConfirmingDel ? 'bg-white/20 text-white' : 'bg-rose-500/10 text-rose-500'}`}>
                     <Trash2 className="w-4 h-4 stroke-[2]" />
                   </div>
-                  <span className="text-[12.5px] font-normal truncate">
+                  <span className="text-[12.5px] font-medium truncate">
                     {isConfirmingDel ? 'Confirm?' : 'Delete'}
                   </span>
                 </button>
@@ -4821,7 +4917,7 @@ export const SharePortal = ({
                   <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${reported ? 'bg-white/20 text-white' : 'bg-[#0a84ff]/10 text-[#0a84ff]'}`}>
                     <Flag className="w-4 h-4 stroke-[2]" />
                   </div>
-                  <span className="text-[12.5px] font-normal truncate">
+                  <span className="text-[12.5px] font-medium truncate">
                     {reported ? 'Reported' : 'Report'}
                   </span>
                 </button>
@@ -4837,17 +4933,24 @@ export const SharePortal = ({
                 <div className="w-8 h-8 rounded-lg bg-[#0a84ff]/10 flex items-center justify-center text-[#0a84ff]">
                   <SettingsIcon className="w-4 h-4 stroke-[1.9]" />
                 </div>
-                <span className="text-[13px] font-normal text-slate-800 dark:text-slate-100">Settings & Privacy</span>
+                <span className="text-[13px] font-medium text-slate-800 dark:text-slate-100">Settings & Privacy</span>
               </div>
               <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#0a84ff] group-hover:translate-x-0.5 transition-all shrink-0" />
             </button>
           </div>
         ) : (
-          <div className="px-4 py-3 pb-[max(1.15rem,calc(var(--app-safe-bottom)+0.7rem))] bg-white dark:bg-[#0c121e] border-t border-slate-100 dark:border-white/10 shrink-0">
+          <div className="px-4 py-3 pb-[max(1.15rem,calc(var(--app-safe-bottom)+0.7rem))] bg-white dark:bg-[#0c121e] border-t border-slate-100 dark:border-white/10 shrink-0 space-y-2.5">
+            <input
+              type="text"
+              value={shareNote}
+              onChange={(e) => setShareNote(e.target.value)}
+              placeholder="Write a message (optional)..."
+              className="w-full h-10 px-3.5 rounded-xl border border-slate-200 dark:border-white/12 bg-slate-50 dark:bg-[#121a2a] text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#0a84ff]"
+            />
             <button 
               type="button"
               onClick={handleSend}
-              className="w-full bg-[#0a84ff] hover:bg-[#0077ed] text-white font-medium py-3 text-sm flex items-center justify-center rounded-xl transition-colors cursor-pointer"
+              className="w-full bg-[#0a84ff] hover:bg-[#0077ed] text-white font-semibold py-2.5 text-sm flex items-center justify-center rounded-xl transition-colors cursor-pointer"
             >
               Send to {selectedConvs.length} {selectedConvs.length === 1 ? 'Friend' : 'Friends'}
             </button>

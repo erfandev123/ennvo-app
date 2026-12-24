@@ -32,3 +32,5 @@ server-build/
 
 # compiled cloud functions
 functions/lib/
+
+Ennvo apk/

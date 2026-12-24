@@ -24,7 +24,11 @@ export interface SongLabTrack {
   year?: string;
   language?: string;
   isFullLength?: boolean;
-  source?: 'live' | 'curated' | 'local';
+  source?: 'live' | 'curated' | 'local' | 'uploaded';
+  uploadedByUid?: string;
+  uploadedByName?: string;
+  uploadedAt?: number;
+  extractedFromVideo?: boolean;
 }
 
 export interface SynthLoopPreset {
@@ -299,6 +303,39 @@ export function mapItunesTrack(
     audioUrl: raw.previewUrl,
     accentColor: pickAccent(String(raw.trackId)),
     genre: raw.primaryGenreName || 'Music',
+    isFullLength: false,
+    source: 'live',
+  };
+}
+
+export function mapDeezerTrack(
+  raw: {
+    id?: number | string;
+    title?: string;
+    duration?: number;
+    preview?: string;
+    artist?: { name?: string };
+    album?: { title?: string; cover_xl?: string; cover_big?: string; cover_medium?: string };
+  },
+  fallbackCategory: Exclude<SongLabCategory, 'all' | 'saved' | 'studio'> = 'trending'
+): SongLabTrack | null {
+  if (!raw?.id || !raw?.title || !raw?.preview) return null;
+  const cover =
+    raw.album?.cover_xl ||
+    raw.album?.cover_big ||
+    raw.album?.cover_medium ||
+    '/images/photo-lab/studio-audio.jpg';
+  return {
+    id: `dz-${raw.id}`,
+    title: decodeHtmlEntities(raw.title),
+    artist: decodeHtmlEntities(raw.artist?.name || 'Featured Artist'),
+    album: raw.album?.title ? decodeHtmlEntities(raw.album.title) : 'Single',
+    duration: Math.max(1, Math.round(Number(raw.duration) || 30)),
+    category: fallbackCategory,
+    coverUrl: cover,
+    audioUrl: raw.preview,
+    accentColor: pickAccent(String(raw.id)),
+    genre: 'Music',
     isFullLength: false,
     source: 'live',
   };

@@ -6,7 +6,7 @@ import {
   KeyRound, ShieldCheck, Mail, EyeOff, Fingerprint, BadgeCheck,
   ShieldAlert, Info, Copy, FileText, RefreshCw, Film, Sparkles,
   Palette, UserCheck, Play, Headphones, Bell, BellOff, Search, X,
-  PhoneCall, VolumeX, Gauge, Type, HardDrive, Plus
+  PhoneCall, VolumeX, Gauge, Type, HardDrive, Plus, Monitor
 } from 'lucide-react';
 import { doc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -227,6 +227,8 @@ export default function Settings() {
     setReelsStyle,
     appTheme,
     setAppTheme,
+    themePreference,
+    setThemePreference,
     reducedMotion,
     setReducedMotion,
     fontScale,
@@ -267,6 +269,8 @@ export default function Settings() {
       setReelsStyle: s.setReelsStyle,
       appTheme: s.appTheme,
       setAppTheme: s.setAppTheme,
+      themePreference: s.themePreference,
+      setThemePreference: s.setThemePreference,
       reducedMotion: s.reducedMotion,
       setReducedMotion: s.setReducedMotion,
       fontScale: s.fontScale,
@@ -2375,19 +2379,21 @@ export default function Settings() {
                         <button
                           type="button"
                           onClick={() => {
-                            setAppTheme('light');
-                            updateSettingValue('appTheme', 'light');
+                            setThemePreference('system');
+                            updateSettingValue('appTheme', 'system');
                           }}
                           className="w-full py-3.5 px-1 flex items-center justify-between text-left hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition-colors cursor-pointer"
                         >
                           <span className="flex items-center gap-3">
-                            <Sun className="w-4 h-4 text-[#0a84ff]" />
+                            <Monitor className="w-4 h-4 text-[#0a84ff]" />
                             <span>
-                              <span className="block text-[14.5px] font-normal text-slate-900 dark:text-white">Light theme</span>
-                              <span className="block text-[12.5px] text-slate-500 dark:text-slate-400">Clean bright daylight appearance</span>
+                              <span className="block text-[14.5px] font-normal text-slate-900 dark:text-white">System (Auto)</span>
+                              <span className="block text-[12.5px] text-slate-500 dark:text-slate-400">
+                                Automatically match your browser and device theme
+                              </span>
                             </span>
                           </span>
-                          {appTheme === 'light' ? (
+                          {themePreference === 'system' ? (
                             <span className="w-5 h-5 rounded-full bg-[#0a84ff] text-white flex items-center justify-center">
                               <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                             </span>
@@ -2399,7 +2405,31 @@ export default function Settings() {
                         <button
                           type="button"
                           onClick={() => {
-                            setAppTheme('dark');
+                            setThemePreference('light');
+                            updateSettingValue('appTheme', 'light');
+                          }}
+                          className="w-full py-3.5 px-1 flex items-center justify-between text-left hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-3">
+                            <Sun className="w-4 h-4 text-[#0a84ff]" />
+                            <span>
+                              <span className="block text-[14.5px] font-normal text-slate-900 dark:text-white">Light theme</span>
+                              <span className="block text-[12.5px] text-slate-500 dark:text-slate-400">Clean bright daylight appearance</span>
+                            </span>
+                          </span>
+                          {themePreference === 'light' ? (
+                            <span className="w-5 h-5 rounded-full bg-[#0a84ff] text-white flex items-center justify-center">
+                              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                            </span>
+                          ) : (
+                            <span className="w-5 h-5 rounded-full border border-slate-300 dark:border-white/25" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setThemePreference('dark');
                             updateSettingValue('appTheme', 'dark');
                           }}
                           className="w-full py-3.5 px-1 flex items-center justify-between text-left hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition-colors cursor-pointer"
@@ -2411,7 +2441,7 @@ export default function Settings() {
                               <span className="block text-[12.5px] text-slate-500 dark:text-slate-400">Deep OLED contrast for low-light viewing</span>
                             </span>
                           </span>
-                          {appTheme === 'dark' ? (
+                          {themePreference === 'dark' ? (
                             <span className="w-5 h-5 rounded-full bg-[#0a84ff] text-white flex items-center justify-center">
                               <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                             </span>

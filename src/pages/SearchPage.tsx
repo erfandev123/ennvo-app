@@ -29,6 +29,7 @@ import { updateUserProfile } from '../services/authService';
 import { createConversation } from '../services/chatService';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { PostItem } from '../components/PostItem';
+import { FacebookSearchSkeleton } from '../components/Skeletons';
 import { useShallow } from 'zustand/react/shallow';
 import {
   CITY_COORDINATE_PRESETS,
@@ -1219,12 +1220,18 @@ export default function SearchPage() {
             </div>
           )}
 
-          {/* Subtle loading bar only when remote search runs with no instant local hits */}
+          {/* Page-specific search skeleton when remote search runs with no instant hits */}
           {loadingRemote && (
-            <div className="py-4 flex items-center justify-center gap-2 text-[12.5px] text-slate-500">
-              <Loader2 className="w-4 h-4 animate-spin text-[#0a84ff]" />
-              <span>Searching...</span>
-            </div>
+            matchedUsers.length === 0 && matchedPosts.length === 0 && matchedReels.length === 0 ? (
+              <div className="rounded-2xl overflow-hidden bg-white dark:bg-[#11141b] border border-slate-200/80 dark:border-white/10">
+                <FacebookSearchSkeleton dark={appTheme === 'dark'} />
+              </div>
+            ) : (
+              <div className="py-4 flex items-center justify-center gap-2 text-[12.5px] text-slate-500 dark:text-slate-400">
+                <Loader2 className="w-4 h-4 animate-spin text-[#0a84ff]" />
+                <span>Searching...</span>
+              </div>
+            )
           )}
 
           {/* ================================================================= */}

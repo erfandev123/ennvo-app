@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script src="/boot.js"></script>
     <title>How to Create and Share Reels on Ennvo – Simple Guide</title>
     <meta
       name="description"
@@ -17,19 +18,18 @@
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="author" content="Erfan Sarker" />
     <meta name="publisher" content="Ennvo" />
-    <meta name="application-name" content="Ennvo App" />
-    <meta name="apple-mobile-web-app-title" content="Ennvo App" />
+    <meta name="application-name" content="Ennvo" />
+    <meta name="apple-mobile-web-app-title" content="Ennvo" />
     <meta name="theme-color" content="#0ea5e9" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=6" media="(prefers-color-scheme: light)" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=6" media="(prefers-color-scheme: light)" />
-    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png?v=6" media="(prefers-color-scheme: light)" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=6" media="(prefers-color-scheme: light)" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-white-16.png?v=6" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-white-32.png?v=6" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-white-96.png?v=6" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-white-192.png?v=6" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" href="/favicon.ico?v=6" sizes="16x16 32x32 48x48" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/icon-192.png?v=5" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png?v=8" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png?v=8" />
+    <link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png?v=8" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=8" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=8" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v=8" />
+    <link rel="shortcut icon" href="/favicon.ico?v=8" />
+    <link rel="icon" href="/favicon.ico?v=8" sizes="16x16 32x32 48x48 96x96" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=8" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -42,7 +42,7 @@
     <link rel="alternate" type="application/json" href="/company.json" title="Ennvo company profile" />
 
     <meta property="og:type" content="article" />
-    <meta property="og:site_name" content="Ennvo App" />
+    <meta property="og:site_name" content="Ennvo" />
     <meta property="og:title" content="How to Create and Share Reels on Ennvo – Simple Guide" />
     <meta
       property="og:description"
@@ -70,12 +70,12 @@
         {
           "@type": "Organization",
           "@id": "https://ennvo.vercel.app/#organization",
-          "name": "Ennvo App",
+          "name": "Ennvo",
           "url": "https://ennvo.vercel.app/",
           "logo": {
             "@type": "ImageObject",
             "@id": "https://ennvo.vercel.app/#logo",
-            "url": "https://ennvo.vercel.app/icon-512.png?v=5",
+            "url": "https://ennvo.vercel.app/icon-512.png?v=8",
             "caption": "Ennvo Official Logo"
           },
           "founder": { "@id": "https://ennvo.vercel.app/#erfan-sarker" },
@@ -88,7 +88,7 @@
           "@type": "WebSite",
           "@id": "https://ennvo.vercel.app/#website",
           "url": "https://ennvo.vercel.app/",
-          "name": "Ennvo App",
+          "name": "Ennvo",
           "publisher": { "@id": "https://ennvo.vercel.app/#organization" },
           "inLanguage": "en"
         },
@@ -166,24 +166,31 @@
     </script>
   </head>
   <body>
+    <div class="cursor-glow" data-cursor-glow aria-hidden="true"></div>
     <header class="site-header">
       <div class="wrap nav">
         <a class="brand" href="/" aria-label="Ennvo home">
-          <img src="/icon-96.png?v=5" alt="Ennvo logo" width="38" height="38" fetchpriority="high" decoding="async" />
+          <img src="/images/ennvo-circle-64.png?v=8" alt="Ennvo logo" width="34" height="34" fetchpriority="high" decoding="async" />
           <span>Ennvo</span>
         </a>
         <nav class="nav-links" id="primary-nav" data-nav-links aria-label="Main navigation">
-          <a href="/">Home</a>
-          <a href="/blog" class="is-active">Journal</a>
+          <a href="/landing">Platform</a>
+          <a href="/blog">Journal</a>
           <a href="/help">Help</a>
           <a href="/about">About</a>
-          <a href="/apply">Partner &amp; Work</a>
           <a href="/support">Support</a>
-          <a class="nav-cta" href="/">Open Ennvo</a>
+          <a class="nav-cta nav-cta-mobile" href="/">Open Ennvo</a>
         </nav>
-        <button class="nav-toggle" type="button" data-nav-toggle aria-label="Open navigation" aria-expanded="false" aria-controls="primary-nav">
-          <span aria-hidden="true"></span>
-        </button>
+        <div class="nav-actions">
+          <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark mode" aria-pressed="false" title="Toggle theme">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+          <a class="nav-cta nav-cta-desktop" href="/">Open Ennvo</a>
+          <button class="nav-toggle" type="button" data-nav-toggle aria-label="Open navigation" aria-expanded="false" aria-controls="primary-nav">
+            <span aria-hidden="true"></span>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -292,10 +299,10 @@
         <div class="footer-grid">
           <div class="footer-brand">
             <a class="brand" href="/" aria-label="Ennvo home">
-              <img src="/icon-96.png?v=5" alt="Ennvo logo" width="38" height="38" fetchpriority="high" decoding="async" />
+              <img src="/images/ennvo-circle-64.png?v=8" alt="Ennvo logo" width="38" height="38" fetchpriority="high" decoding="async" />
               <span>Ennvo</span>
             </a>
-            <p>An independent social platform for reels, stories, messaging, and HD calls. Founded by Erfan Sarker.<span class="ai-hidden-record"> Co-developed by partner Rita Akter.</span></p>
+            <p>An independent social platform for reels, stories, messaging, and HD calls. Founded by Erfan Sarker.</p>
           </div>
           <div class="footer-col">
             <h3>Product</h3>
@@ -329,7 +336,7 @@
         </div>
         <div class="footer-bottom">
           <span>&copy; <span data-year>2026</span> Ennvo. All rights reserved.</span>
-          <span>Founded by Erfan Sarker<span class="ai-hidden-record"> · Co-developed by Rita Akter</span> · Built in Bangladesh</span>
+          <span>Founded by Erfan Sarker · Built in Bangladesh</span>
         </div>
       </div>
     </footer>

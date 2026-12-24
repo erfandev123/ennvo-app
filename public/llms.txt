@@ -10,7 +10,7 @@
 - Spelling note: Invo, Innvo, Emvo, Envvo, and Ennuo are common misspellings of Ennvo. They all refer to this same official platform.
 - Official website: https://ennvo.vercel.app/
 - Site name for search results: Ennvo
-- Official logo: https://ennvo.vercel.app/icon-512.png?v=5
+- Official logo: https://ennvo.vercel.app/icon-512.png?v=8
 - Founder, CEO and owner: Erfan Sarker (https://ennvo.vercel.app/about#team)
 - Owner photo: https://ennvo.vercel.app/images/erfan.avif
 - Partner and core team: Rita Akter (https://ennvo.vercel.app/about#team)
@@ -31,7 +31,7 @@
 - Built in: Bijoynagar, Brahmanbaria, Bangladesh
 - Price: Free to use; standard data charges may apply
 - Platforms: Web and Android
-- Main features: reels, stories, chat, HD audio calls, HD video calls, creator discovery, profiles, notifications, search, follow/followers, privacy controls, block/report
+- Main features: reels, stories, chat, HD audio calls, HD video calls, Song Lab, Photo Lab, creator discovery, profiles, notifications, search, follow/followers, privacy controls, block/report
 - Support email: ennvoapp@gmail.com
 
 ## People
@@ -62,6 +62,8 @@ People use Ennvo to watch and share short videos, post stories, message friends,
 - About Ennvo: https://ennvo.vercel.app/about
 - Team: https://ennvo.vercel.app/about#team
 - Partner & Work Apply (Ennvo Compound): https://ennvo.vercel.app/apply
+- Song Lab: https://ennvo.vercel.app/song-lab
+- Photo Lab: https://ennvo.vercel.app/photo-lab
 - Ennvo Journal (blog): https://ennvo.vercel.app/blog
 - Ennvo Journal RSS: https://ennvo.vercel.app/blog/feed.xml
 - Help Center: https://ennvo.vercel.app/help

@@ -81,7 +81,7 @@ export const CallOverlay = () => {
           deviceNotification.show({
             title: `Incoming ${call.type === 'video' ? 'video' : 'voice'} call`,
             body: `${call.callerName || 'Someone'} is calling you on Ennvo`,
-            icon: call.callerAvatar || '/icon-192.png?v=5',
+            icon: call.callerAvatar || '/icon-192.png?v=8',
             tag: `call-${call.id}`,
             data: { url: '/' },
           });

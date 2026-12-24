@@ -10,18 +10,22 @@ import {
   Image as ImageIcon,
   MessageCircle,
   Play,
+  RefreshCw,
   Search,
   Send,
   Share2,
   Sparkles,
+  Upload,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store';
+import { PhotoLabSkeleton } from '../components/Skeletons';
+import { LabUploadModal } from '../components/LabUploadModal';
+import { fetchCommunityPhotoLabItems } from '../services/labService';
 import {
-  CURATED_PHOTO_LAB_ITEMS,
   PHOTO_CATEGORIES,
   buildRelatedQuery,
   formatVideoDuration,
@@ -58,6 +62,7 @@ function LabVideoPlayer({ item }: { item: PhotoLabItem }) {
   const [playing, setPlaying] = useState(true);
   const [useMp4Fallback, setUseMp4Fallback] = useState(false);
 
+  const directVideoUrl = !item.videoHlsUrl && item.videoUrl ? item.videoUrl : '';
   const hlsProxyUrl = item.videoHlsUrl
     ? `/api/photo-lab/hls?url=${encodeURIComponent(item.videoHlsUrl)}`
     : '';
@@ -67,7 +72,15 @@ function LabVideoPlayer({ item }: { item: PhotoLabItem }) {
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !hlsProxyUrl) return;
+    if (!video) return;
+
+    if (directVideoUrl) {
+      video.src = directVideoUrl;
+      video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+      return;
+    }
+
+    if (!hlsProxyUrl) return;
     setUseMp4Fallback(false);
 
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -95,7 +108,7 @@ function LabVideoPlayer({ item }: { item: PhotoLabItem }) {
     }
 
     setUseMp4Fallback(true);
-  }, [hlsProxyUrl]);
+  }, [directVideoUrl, hlsProxyUrl]);
 
   useEffect(() => {
     if (!useMp4Fallback || !videoRef.current || !mp4ProxyUrl) return;
@@ -152,8 +165,9 @@ function LabVideoPlayer({ item }: { item: PhotoLabItem }) {
 }
 
 export default function PhotoLab() {
-  const { backPage, pushPage, currentUser } = useAppStore(
+  const { appTheme, backPage, pushPage, currentUser } = useAppStore(
     useShallow((s: any) => ({
+      appTheme: s.appTheme,
       backPage: s.backPage,
       pushPage: s.pushPage,
       currentUser: s.currentUser,
@@ -168,11 +182,14 @@ export default function PhotoLab() {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [trendingTerms, setTrendingTerms] = useState<string[]>([]);
 
-  const [items, setItems] = useState<PhotoLabItem[]>(CURATED_PHOTO_LAB_ITEMS);
+  const [items, setItems] = useState<PhotoLabItem[]>([]);
+  const [uploadedItems, setUploadedItems] = useState<PhotoLabItem[]>([]);
   const [cursor, setCursor] = useState('');
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
 
   const [savedPins, setSavedPins] = useState<PhotoLabItem[]>(() => loadJson<PhotoLabItem[]>(SAVED_PINS_KEY, []));
   const [likedIds, setLikedIds] = useState<string[]>(() => loadJson<string[]>(LIKED_PINS_KEY, []));
@@ -242,7 +259,24 @@ export default function PhotoLab() {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  // Fetch pins with pagination
+  // Load community uploaded Photo Lab pins once
+  useEffect(() => {
+    let cancelled = false;
+    fetchCommunityPhotoLabItems()
+      .then((uploaded) => {
+        if (cancelled || !uploaded.length) return;
+        setUploadedItems((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...uploaded.filter((p) => !seen.has(p.id))];
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Fetch pins with pagination (live upstream, zero demo fallback)
   const fetchPins = useCallback(
     async (opts: { reset: boolean; nextCursor?: string; overrideQuery?: string }) => {
       const q = opts.overrideQuery !== undefined ? opts.overrideQuery : submittedQuery;
@@ -251,6 +285,7 @@ export default function PhotoLab() {
 
       if (opts.reset) {
         setLoading(true);
+        setLoadFailed(false);
       } else {
         loadingMoreRef.current = true;
         setLoadingMore(true);
@@ -266,7 +301,8 @@ export default function PhotoLab() {
         const data = await resp.json();
         const incoming: PhotoLabItem[] = Array.isArray(data?.items) ? data.items : [];
         if (opts.reset) {
-          setItems(incoming.length > 0 ? incoming : CURATED_PHOTO_LAB_ITEMS);
+          setItems(incoming);
+          setLoadFailed(incoming.length === 0 && Boolean(data?.source === 'empty'));
         } else {
           setItems((prev) => {
             const seen = new Set(prev.map((p) => p.id));
@@ -277,7 +313,11 @@ export default function PhotoLab() {
         setCursor(data?.cursor ? String(data.cursor) : '');
         setHasMore(Boolean(data?.hasMore && data?.cursor));
       } catch {
-        if (opts.reset) setItems(CURATED_PHOTO_LAB_ITEMS);
+        if (opts.reset) {
+          setItems([]);
+          setLoadFailed(true);
+        }
+        setHasMore(false);
       } finally {
         setLoading(false);
         setLoadingMore(false);
@@ -416,6 +456,9 @@ export default function PhotoLab() {
   };
 
   const getDownloadHref = (item: PhotoLabItem) => {
+    if (item.source === 'uploaded') {
+      return item.videoUrl || item.url;
+    }
     const safeName = item.title.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 36) || 'ennvo_media';
     if (item.isVideo && item.videoHlsUrl) {
       return `/api/photo-lab/video?url=${encodeURIComponent(item.videoHlsUrl)}&name=${encodeURIComponent(safeName)}&download=1`;
@@ -432,10 +475,25 @@ export default function PhotoLab() {
         return !q || p.title.toLowerCase().includes(q) || p.photographer.toLowerCase().includes(q);
       });
     }
-    return items;
-  }, [category, savedPins, items, query, mediaFilter]);
+    const q = submittedQuery.trim().toLowerCase();
+    const filteredUploads = uploadedItems.filter((p) => {
+      if (mediaFilter === 'video' && !p.isVideo) return false;
+      if (mediaFilter === 'photo' && p.isVideo) return false;
+      if (category !== 'all' && category !== 'trending' && category !== 'videos' && p.category !== category) {
+        return false;
+      }
+      if (category === 'videos' && !p.isVideo) return false;
+      return !q || p.title.toLowerCase().includes(q) || p.photographer.toLowerCase().includes(q);
+    });
+    const seen = new Set(filteredUploads.map((p) => p.id));
+    return [...filteredUploads, ...items.filter((p) => !seen.has(p.id))];
+  }, [category, savedPins, uploadedItems, items, query, submittedQuery, mediaFilter]);
 
   const activeComments = activePin ? commentsById[activePin.id] || [] : [];
+
+  if (loading && category !== 'saved' && items.length === 0) {
+    return <PhotoLabSkeleton dark={appTheme === 'dark'} />;
+  }
 
   return (
     <div
@@ -443,9 +501,9 @@ export default function PhotoLab() {
       className="relative h-full w-full overflow-y-auto bg-[#f6f8fc] dark:bg-[#060b14] text-slate-900 dark:text-white pb-20 md:pb-16 md:pl-[104px]"
     >
       <div className="relative z-10 max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-4">
-        {/* Compact Headerless Top Row: Left controls + Right-aligned flat search bar */}
+        {/* Compact Headerless Top Row: Left controls + Upload + Right-aligned flat search bar */}
         <div className="relative z-30 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="flex items-center justify-between md:justify-start gap-3 min-w-0">
+          <div className="flex items-center justify-between md:justify-start gap-2.5 min-w-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
@@ -463,22 +521,34 @@ export default function PhotoLab() {
               </h1>
             </div>
 
-            {/* All / Photos / Videos segmented toggle */}
-            <div className="inline-flex items-center p-0.5 rounded-full bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 shrink-0">
-              {(['all', 'photo', 'video'] as PhotoMediaFilter[]).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMediaFilter(m)}
-                  className={`h-7 px-3 rounded-full text-[11.5px] font-semibold capitalize transition-colors cursor-pointer ${
-                    mediaFilter === m
-                      ? 'bg-[#0a84ff] text-white'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-                  }`}
-                >
-                  {m === 'all' ? 'All' : m === 'photo' ? 'Photos' : 'Videos'}
-                </button>
-              ))}
+            <div className="flex items-center gap-2 shrink-0">
+              {/* All / Photos / Videos segmented toggle */}
+              <div className="inline-flex items-center p-0.5 rounded-full bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 shrink-0">
+                {(['all', 'photo', 'video'] as PhotoMediaFilter[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMediaFilter(m)}
+                    className={`h-7 px-2.5 sm:px-3 rounded-full text-[11.5px] font-semibold capitalize transition-colors cursor-pointer ${
+                      mediaFilter === m
+                        ? 'bg-[#0a84ff] text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                    }`}
+                  >
+                    {m === 'all' ? 'All' : m === 'photo' ? 'Photos' : 'Videos'}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setUploadOpen(true)}
+                data-testid="photo-lab-upload-btn"
+                className="h-8.5 px-3 sm:px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span className="hidden xs:inline">Upload</span>
+              </button>
             </div>
           </div>
 
@@ -591,8 +661,40 @@ export default function PhotoLab() {
             ))}
           </div>
         ) : visibleItems.length === 0 ? (
-          <div className="py-20 text-center text-sm text-slate-500 dark:text-slate-400">
-            No photos or videos found. Try a different search or browse For You.
+          <div className="py-20 px-4 text-center space-y-3 text-sm text-slate-500 dark:text-slate-400">
+            <p>
+              {loadFailed
+                ? 'Could not reach Photo Lab right now.'
+                : category === 'saved'
+                ? 'No saved pins yet. Tap Save on any photo or video to keep it here.'
+                : 'No photos or videos matched this view. Try Retry or For You.'}
+            </p>
+            {category !== 'saved' && (
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fetchPins({ reset: true })}
+                  className="h-9 px-4 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+                {(submittedQuery || category !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      setSubmittedQuery('');
+                      setCategory('all');
+                      setMediaFilter('all');
+                    }}
+                    className="h-9 px-4 rounded-full bg-white dark:bg-white/10 border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
+                  >
+                    Browse For You
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-3 space-y-3">
@@ -620,7 +722,7 @@ export default function PhotoLab() {
                     </span>
                   )}
 
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col justify-between p-2.5">
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col justify-between p-2.5">
                     <div className="flex justify-end">
                       <button
                         type="button"
@@ -628,7 +730,7 @@ export default function PhotoLab() {
                           e.stopPropagation();
                           toggleSave(item);
                         }}
-                        className={`h-8 px-3.5 rounded-full text-xs font-bold shadow-md cursor-pointer transition-colors ${
+                        className={`pointer-events-auto h-8 px-3.5 rounded-full text-xs font-bold shadow-md cursor-pointer transition-colors ${
                           saved ? 'bg-slate-900 text-white' : 'bg-sky-500 hover:bg-sky-600 text-white'
                         }`}
                       >
@@ -920,6 +1022,18 @@ export default function PhotoLab() {
           </div>,
           document.body
         )}
+
+      <LabUploadModal
+        isOpen={uploadOpen}
+        mode="photo"
+        onClose={() => setUploadOpen(false)}
+        onPublishedPhoto={(item) => {
+          setUploadedItems((prev) => [item, ...prev.filter((p) => p.id !== item.id)]);
+          setCategory('all');
+          setActivePin(item);
+          showNotice(item.isVideo ? 'Video published to Photo Lab' : 'Photo published to Photo Lab');
+        }}
+      />
 
       {shareToast &&
         typeof document !== 'undefined' &&

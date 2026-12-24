@@ -165,7 +165,7 @@ export const startNotificationCenter = (uid: string) => {
             deviceNotification.show({
               title: name,
               body,
-              icon: avatar || '/icon-192.png?v=5',
+              icon: avatar || '/icon-192.png?v=8',
               type: 'message',
               tag: `chat-${cid}`,
               data: { convId: cid },
@@ -232,7 +232,7 @@ export const startNotificationCenter = (uid: string) => {
             deviceNotification.show({
               title: actorName,
               body,
-              icon: data.actorAvatar || '/icon-192.png?v=5',
+              icon: data.actorAvatar || '/icon-192.png?v=8',
               type: 'activity',
               tag: `activity-${id}`,
               data: { url: targetUrl },

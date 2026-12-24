@@ -22,6 +22,7 @@ import { activityBody } from '../utils/activityText';
 import { db } from '../firebase';
 import { useShallow } from 'zustand/react/shallow';
 import { formatMediaUrl } from '../utils';
+import { FacebookNotificationSkeleton } from '../components/Skeletons';
 
 // Light haptic feedback helper
 const triggerHaptic = (ms = 12) => {
@@ -391,6 +392,7 @@ export default function Notifications({ onBack, isModal = false }: Notifications
 
   const [activeTab, setActiveTab] = useState<0 | 1>(0); // 0 = Activity, 1 = Followers
   const [followers, setFollowers] = useState<FollowerUser[]>([]);
+  const [initialLoading, setInitialLoading] = useState(() => cachedNotifications.length === 0);
   
   // Accordion Stack Expansion States
   const [isActivityExpanded, setIsActivityExpanded] = useState(false);
@@ -407,9 +409,15 @@ export default function Notifications({ onBack, isModal = false }: Notifications
 
   // Subscribe to real-time notifications
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser) {
+      setInitialLoading(false);
+      return;
+    }
+    const loadGuard = setTimeout(() => setInitialLoading(false), 750);
     const unsubscribe = subscribeNotifications(currentUser.uid, (notifs) => {
       setCachedNotifications(notifs);
+      setInitialLoading(false);
+      clearTimeout(loadGuard);
     });
     
     const timer = setTimeout(() => {
@@ -419,6 +427,7 @@ export default function Notifications({ onBack, isModal = false }: Notifications
     return () => {
       unsubscribe();
       clearTimeout(timer);
+      clearTimeout(loadGuard);
     };
   }, [currentUser, setCachedNotifications]);
 
@@ -743,8 +752,13 @@ export default function Notifications({ onBack, isModal = false }: Notifications
                 </div>
               )}
 
-              {/* Clean Empty State */}
-              {cachedNotifications.length === 0 && (
+              {/* Notification Skeleton or Clean Empty State */}
+              {cachedNotifications.length === 0 && initialLoading && (
+                <div className="rounded-3xl overflow-hidden bg-white/75 dark:bg-[#11141b] border border-slate-200/70 dark:border-white/10">
+                  <FacebookNotificationSkeleton dark={appTheme === 'dark'} />
+                </div>
+              )}
+              {cachedNotifications.length === 0 && !initialLoading && (
                 <div className="flex flex-col items-center justify-center py-24 text-neutral-400 dark:text-neutral-500 space-y-2 select-none">
                   <div className="w-14 h-14 rounded-full bg-white/70 dark:bg-white/10 flex items-center justify-center shadow-xs mb-1">
                     <Bell className="w-6 h-6 text-neutral-400 dark:text-neutral-500 stroke-[1.8]" />

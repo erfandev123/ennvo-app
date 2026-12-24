@@ -21,12 +21,14 @@ export interface LiveStats {
   mau: number;
   postsToday: number;
   reelsToday: number;
+  storiesCount: number;
   commentsToday: number;
   messagesToday: number;
   callsToday: number;
   openReports: number;
   bannedUsers: number;
   storageUsedBytes: number;
+  trendSeries?: { label: string; value: number }[];
 }
 
 export interface AdminLogItem {

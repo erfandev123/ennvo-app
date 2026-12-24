@@ -133,23 +133,27 @@ function mapPinList(rawItems, fallbackCategory = 'aesthetic') {
 }
 
 async function fetchUpstreamJson(endpointPath, timeoutMs = 8000) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const resp = await fetch(`${PHOTO_LAB_UPSTREAM}${endpointPath}`, {
-      headers: {
-        Accept: 'application/json',
-        'X-Region': DEFAULT_REGION,
-      },
-      signal: controller.signal,
-    });
-    if (!resp.ok) return null;
-    return await resp.json();
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(`${PHOTO_LAB_UPSTREAM}${endpointPath}`, {
+        headers: {
+          Accept: 'application/json',
+          'X-Region': DEFAULT_REGION,
+        },
+        signal: controller.signal,
+      });
+      if (resp.ok) {
+        return await resp.json();
+      }
+    } catch {
+      // retry once cleanly on transient timeout/network error
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+  return null;
 }
 
 export default async function handler(req, res) {
@@ -193,29 +197,38 @@ export default async function handler(req, res) {
         }
         return res.status(200).json({
           items: merged,
-          source: merged.length > 0 ? 'live' : 'curated',
+          source: merged.length > 0 ? 'live' : 'empty',
           region: DEFAULT_REGION,
-          cursor: String(homeRes?.cursor || '1'),
+          cursor: merged.length > 0 ? String(homeRes?.cursor || '1') : '',
           hasMore: merged.length > 0 ? Boolean(homeRes?.hasMore ?? true) : false,
         });
       }
 
       const q = preset.query || 'bangladesh aesthetic photography';
-      const endpoint =
-        category === 'all' && effectiveMedia === 'all'
-          ? `/home?limit=24&cursor=${encodeURIComponent(cursor || '1')}`
-          : `/search?q=${encodeURIComponent(q)}&limit=24&media=${effectiveMedia}${
-              cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
-            }`;
+      const isHomeFeed = category === 'all' && effectiveMedia === 'all';
+      const endpoint = isHomeFeed
+        ? `/home?limit=24&cursor=${encodeURIComponent(cursor || '1')}`
+        : `/search?q=${encodeURIComponent(q)}&limit=24&media=${effectiveMedia}${
+            cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
+          }`;
 
-      const data = await fetchUpstreamJson(endpoint);
-      const items = mapPinList(data?.items, fallbackCat);
+      let data = await fetchUpstreamJson(endpoint);
+      let items = mapPinList(data?.items, fallbackCat);
+      if (items.length === 0 && !cursor && effectiveMedia === 'all') {
+        data = await fetchUpstreamJson('/home?limit=24&cursor=0');
+        items = mapPinList(data?.items, fallbackCat);
+      }
+      const nextCursor = data?.cursor
+        ? String(data.cursor)
+        : isHomeFeed && items.length > 0
+          ? String((Number(cursor || 0) || 0) + 1)
+          : '';
       return res.status(200).json({
         items,
-        source: items.length > 0 ? 'live' : 'curated',
+        source: items.length > 0 ? 'live' : 'empty',
         region: DEFAULT_REGION,
-        cursor: data?.cursor ? String(data.cursor) : '',
-        hasMore: items.length > 0 ? Boolean(data?.hasMore ?? Boolean(data?.cursor)) : false,
+        cursor: nextCursor,
+        hasMore: items.length > 0 ? Boolean(data?.hasMore ?? Boolean(nextCursor)) : false,
       });
     }
 
@@ -233,11 +246,21 @@ export default async function handler(req, res) {
       const endpoint = `/search?q=${encodeURIComponent(effectiveQuery)}&limit=24&media=${effectiveMedia}${
         cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
       }`;
-      const data = await fetchUpstreamJson(endpoint);
-      const items = mapPinList(data?.items, fallbackCat);
+      let data = await fetchUpstreamJson(endpoint);
+      let items = mapPinList(data?.items, fallbackCat);
+
+      // If an overly narrow multi-word search returns 0 items on first page, broaden slightly
+      if (items.length === 0 && !cursor && effectiveQuery.includes(' ')) {
+        const broadQuery = effectiveQuery.split(' ').slice(0, 2).join(' ');
+        if (broadQuery && broadQuery !== effectiveQuery) {
+          data = await fetchUpstreamJson(`/search?q=${encodeURIComponent(broadQuery)}&limit=24&media=${effectiveMedia}`);
+          items = mapPinList(data?.items, fallbackCat);
+        }
+      }
+
       return res.status(200).json({
         items,
-        source: items.length > 0 ? 'live' : 'curated',
+        source: items.length > 0 ? 'live' : 'empty',
         region: DEFAULT_REGION,
         query,
         cursor: data?.cursor ? String(data.cursor) : '',

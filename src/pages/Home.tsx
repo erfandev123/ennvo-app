@@ -789,23 +789,24 @@ const RightPanelInlineChat: React.FC<{
     <>
       <div
         data-testid="right-panel-square-chat"
-        className="chat-view-container relative w-full h-[min(calc(100dvh-44px),640px)] min-h-[480px] flex flex-col bg-white dark:bg-[#0d1320] border border-neutral-200/90 dark:border-white/12 rounded-2xl overflow-hidden shadow-none select-none"
+        className="mini-chat-container relative w-full h-[min(calc(100dvh-44px),640px)] min-h-[480px] flex flex-col bg-white dark:bg-[#0b0f17] border border-neutral-200/90 dark:border-white/12 rounded-2xl overflow-hidden shadow-none select-none"
       >
         {/* Real Chat Wallpaper Layer matching Messages.tsx */}
         <img
           src="/chat-background.jpg"
           alt=""
           loading="eager"
-          className="absolute inset-0 w-full h-full object-cover object-top pointer-events-none z-0 opacity-95"
+          className="absolute inset-0 w-full h-full object-cover object-top pointer-events-none z-0 opacity-95 dark:opacity-15"
         />
+        <div className="hidden dark:block absolute inset-0 bg-[#070b12]/75 pointer-events-none z-0" />
 
         {/* Real Chat Header */}
-        <div className="relative z-20 shrink-0 px-3 py-2 bg-white/85 backdrop-blur-md border-b border-neutral-200/70 flex items-center justify-between">
+        <div className="relative z-20 shrink-0 px-3 py-2 bg-white/88 dark:bg-[#0e1420]/90 backdrop-blur-md border-b border-neutral-200/70 dark:border-white/10 flex items-center justify-between">
           <div className="flex items-center space-x-2 min-w-0">
             <button
               type="button"
               onClick={onBack}
-              className="w-8 h-8 rounded-full hover:bg-black/5 text-neutral-800 transition-colors cursor-pointer shrink-0 flex items-center justify-center"
+              className="w-8 h-8 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-neutral-800 dark:text-slate-200 transition-colors cursor-pointer shrink-0 flex items-center justify-center"
               title="Back to friends"
               aria-label="Back to friends"
             >
@@ -821,29 +822,29 @@ const RightPanelInlineChat: React.FC<{
             >
               <img
                 src={contact.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(contact.name)}&background=random`}
-                className="w-8.5 h-8.5 rounded-full object-cover border border-white/80"
+                className="w-8.5 h-8.5 rounded-full object-cover border border-white/80 dark:border-white/15"
                 alt={contact.name}
                 referrerPolicy="no-referrer"
               />
               {isOnline && (
-                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white bg-emerald-500" />
+                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-[#0e1420] bg-emerald-500" />
               )}
             </div>
 
             <div className="truncate min-w-0">
               <div className="flex items-center space-x-1 truncate">
-                <h4 className="font-medium text-[13.5px] text-neutral-900 truncate leading-tight">
+                <h4 className="font-medium text-[13.5px] text-neutral-900 dark:text-white truncate leading-tight">
                   {contact.name}
                 </h4>
                 {contact.isVerified && <VerifiedBadge className="w-3 h-3 shrink-0" />}
               </div>
               <p className="text-[10.5px] font-normal leading-none mt-0.5 truncate">
                 {typingUsers.length > 0 ? (
-                  <span className="text-sky-600">typing...</span>
+                  <span className="text-sky-600 dark:text-sky-400">typing...</span>
                 ) : isOnline ? (
-                  <span className="text-emerald-600">Active now</span>
+                  <span className="text-emerald-600 dark:text-emerald-400">Active now</span>
                 ) : (
-                  <span className="text-neutral-500">
+                  <span className="text-neutral-500 dark:text-slate-400">
                     {lastSeen ? `Active ${formatTime({ toMillis: () => lastSeen } as any)}` : 'Tap profile'}
                   </span>
                 )}
@@ -851,13 +852,13 @@ const RightPanelInlineChat: React.FC<{
             </div>
           </div>
 
-          <div className="flex items-center space-x-0.5 shrink-0 text-neutral-700">
+          <div className="flex items-center space-x-0.5 shrink-0 text-neutral-700 dark:text-slate-300">
             <button
               type="button"
               onClick={() => handleStartCall('audio')}
               title="Audio Call"
               aria-label="Audio Call"
-              className="w-7.5 h-7.5 hover:bg-black/5 rounded-full text-neutral-700 hover:text-[#0a84ff] transition-colors cursor-pointer flex items-center justify-center"
+              className="w-7.5 h-7.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-full text-neutral-700 dark:text-slate-300 hover:text-[#0a84ff] transition-colors cursor-pointer flex items-center justify-center"
             >
               <Phone className="w-3.5 h-3.5" strokeWidth={2} />
             </button>
@@ -867,7 +868,7 @@ const RightPanelInlineChat: React.FC<{
               onClick={() => handleStartCall('video')}
               title="Video Call"
               aria-label="Video Call"
-              className="w-7.5 h-7.5 hover:bg-black/5 rounded-full text-neutral-700 hover:text-[#0a84ff] transition-colors cursor-pointer flex items-center justify-center"
+              className="w-7.5 h-7.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-full text-neutral-700 dark:text-slate-300 hover:text-[#0a84ff] transition-colors cursor-pointer flex items-center justify-center"
             >
               <Video className="w-3.5 h-3.5" strokeWidth={2} />
             </button>
@@ -880,7 +881,7 @@ const RightPanelInlineChat: React.FC<{
               }}
               title="Open Full Messages"
               aria-label="Open Full Messages"
-              className="w-7.5 h-7.5 hover:bg-black/5 rounded-full text-neutral-700 hover:text-[#0a84ff] transition-colors cursor-pointer flex items-center justify-center"
+              className="w-7.5 h-7.5 hover:bg-black/5 dark:hover:bg-white/10 rounded-full text-neutral-700 dark:text-slate-300 hover:text-[#0a84ff] transition-colors cursor-pointer flex items-center justify-center"
             >
               <ExternalLink className="w-3.5 h-3.5" strokeWidth={2} />
             </button>
@@ -901,17 +902,17 @@ const RightPanelInlineChat: React.FC<{
                 setViewingUser({ uid: contact.uid, name: contact.name, avatar: contact.avatar });
                 pushPage('profile');
               }}
-              className="w-14 h-14 rounded-full object-cover border-2 border-white shadow-sm mb-2 cursor-pointer"
+              className="w-14 h-14 rounded-full object-cover border-2 border-white dark:border-white/15 shadow-sm mb-2 cursor-pointer"
               referrerPolicy="no-referrer"
             />
-            <h4 className="font-normal text-[14.5px] text-neutral-900 leading-tight">{contact.name}</h4>
+            <h4 className="font-normal text-[14.5px] text-neutral-900 dark:text-white leading-tight">{contact.name}</h4>
             <button
               type="button"
               onClick={() => {
                 setViewingUser({ uid: contact.uid, name: contact.name, avatar: contact.avatar });
                 pushPage('profile');
               }}
-              className="mt-2 bg-black/5 hover:bg-black/10 text-neutral-900 font-normal px-3 py-1 rounded-lg transition-colors text-[11.5px] cursor-pointer"
+              className="mt-2 bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 text-neutral-900 dark:text-slate-200 font-normal px-3 py-1 rounded-lg transition-colors text-[11.5px] cursor-pointer"
             >
               View Profile
             </button>
@@ -946,7 +947,7 @@ const RightPanelInlineChat: React.FC<{
                     className={`max-w-[82%] px-3 py-1.5 text-[13px] font-normal leading-relaxed break-words shadow-none ${
                       isMe
                         ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white rounded-[18px] rounded-br-sm'
-                        : 'bg-[#F2F4F7] text-neutral-900 rounded-[18px] rounded-bl-sm'
+                        : 'bg-[#F2F4F7] dark:bg-[#1e2633] text-neutral-900 dark:text-slate-100 border border-transparent dark:border-white/8 rounded-[18px] rounded-bl-sm'
                     }`}
                   >
                     {msg.type === 'voice' ? (
@@ -954,7 +955,7 @@ const RightPanelInlineChat: React.FC<{
                         <button
                           type="button"
                           onClick={() => setPlayingVoiceId(playingVoiceId === msg.id ? null : (msg.id || 'voice'))}
-                          className={`p-1.5 rounded-full shrink-0 ${isMe ? 'bg-white/20 text-white' : 'bg-sky-50 text-[#0a84ff]'}`}
+                          className={`p-1.5 rounded-full shrink-0 ${isMe ? 'bg-white/20 text-white' : 'bg-sky-50 dark:bg-sky-500/20 text-[#0a84ff] dark:text-sky-400'}`}
                         >
                           {playingVoiceId === msg.id ? (
                             <Pause className="w-3 h-3 fill-current" />
@@ -963,10 +964,10 @@ const RightPanelInlineChat: React.FC<{
                           )}
                         </button>
                         <div className="flex-1 flex flex-col justify-center">
-                          <div className={`h-1.5 rounded-full overflow-hidden ${isMe ? 'bg-white/30' : 'bg-neutral-300'}`}>
+                          <div className={`h-1.5 rounded-full overflow-hidden ${isMe ? 'bg-white/30' : 'bg-neutral-300 dark:bg-white/15'}`}>
                             <div className={`h-full ${playingVoiceId === msg.id ? 'w-2/3 animate-pulse' : 'w-1/3'} ${isMe ? 'bg-white' : 'bg-[#0a84ff]'}`} />
                           </div>
-                          <span className={`text-[9.5px] mt-0.5 ${isMe ? 'text-sky-100' : 'text-neutral-500'}`}>
+                          <span className={`text-[9.5px] mt-0.5 ${isMe ? 'text-sky-100' : 'text-neutral-500 dark:text-slate-400'}`}>
                             0:{(msg as any).replyTo?.duration || (msg as any).duration || '04'}s
                           </span>
                         </div>
@@ -989,7 +990,7 @@ const RightPanelInlineChat: React.FC<{
                 )}
 
                 {isMe && isLastMsg && (
-                  <div className="flex items-center space-x-1 mt-0.5 mr-1 text-[10px] font-normal text-neutral-500">
+                  <div className="flex items-center space-x-1 mt-0.5 mr-1 text-[10px] font-normal text-neutral-500 dark:text-slate-400">
                     {msg.status === 'seen' ? (
                       <>
                         <CheckCheck className="w-3 h-3 text-[#0a84ff]" />
@@ -997,12 +998,12 @@ const RightPanelInlineChat: React.FC<{
                       </>
                     ) : msg.status === 'delivered' ? (
                       <>
-                        <CheckCheck className="w-3 h-3 text-neutral-400" />
+                        <CheckCheck className="w-3 h-3 text-neutral-400 dark:text-slate-500" />
                         <span>Delivered</span>
                       </>
                     ) : (
                       <>
-                        <Check className="w-3 h-3 text-neutral-400" />
+                        <Check className="w-3 h-3 text-neutral-400 dark:text-slate-500" />
                         <span>Sent</span>
                       </>
                     )}
@@ -1014,18 +1015,18 @@ const RightPanelInlineChat: React.FC<{
 
           {typingUsers.length > 0 && (
             <div className="flex justify-start">
-              <div className="bg-[#F2F4F7] rounded-[18px] rounded-bl-sm px-3 py-2 flex items-center space-x-1">
-                <span className="w-1.5 h-1.5 bg-neutral-400 rounded-full animate-bounce" />
-                <span className="w-1.5 h-1.5 bg-neutral-400 rounded-full animate-bounce" style={{ animationDelay: '0.15s' }} />
-                <span className="w-1.5 h-1.5 bg-neutral-400 rounded-full animate-bounce" style={{ animationDelay: '0.3s' }} />
+              <div className="bg-[#F2F4F7] dark:bg-[#1e2633] rounded-[18px] rounded-bl-sm px-3 py-2 flex items-center space-x-1">
+                <span className="w-1.5 h-1.5 bg-neutral-400 dark:bg-slate-400 rounded-full animate-bounce" />
+                <span className="w-1.5 h-1.5 bg-neutral-400 dark:bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0.15s' }} />
+                <span className="w-1.5 h-1.5 bg-neutral-400 dark:bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0.3s' }} />
               </div>
             </div>
           )}
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Real Chat Bottom Composer matching Messages.tsx (#f0f2f5 pill) */}
-        <div className="relative z-20 shrink-0 px-2.5 py-2 bg-white/85 backdrop-blur-md border-t border-neutral-200/70 flex items-center space-x-1.5">
+        {/* Real Chat Bottom Composer matching Messages.tsx (#f0f2f5 pill & dark #161e2b pill) */}
+        <div className="relative z-20 shrink-0 px-2.5 py-2 bg-white/88 dark:bg-[#0e1420]/90 backdrop-blur-md border-t border-neutral-200/70 dark:border-white/10 flex items-center space-x-1.5">
           <input
             type="file"
             ref={fileInputRef}
@@ -1046,7 +1047,7 @@ const RightPanelInlineChat: React.FC<{
                 <button
                   type="button"
                   onClick={cancelRecording}
-                  className="p-1.5 text-neutral-500 hover:text-rose-500 rounded-full transition-colors cursor-pointer"
+                  className="p-1.5 text-neutral-500 dark:text-slate-400 hover:text-rose-500 rounded-full transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -1066,26 +1067,26 @@ const RightPanelInlineChat: React.FC<{
                 onClick={() => fileInputRef.current?.click()}
                 title="Send Photo"
                 aria-label="Send Photo"
-                className="w-8 h-8 rounded-full bg-sky-500/10 hover:bg-sky-500/15 text-[#0a84ff] transition-colors shrink-0 cursor-pointer flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-sky-500/10 dark:bg-sky-500/15 hover:bg-sky-500/15 dark:hover:bg-sky-500/25 text-[#0a84ff] transition-colors shrink-0 cursor-pointer flex items-center justify-center"
               >
                 <ImageIcon className="w-4 h-4" />
               </button>
 
-              <div className="flex-1 bg-[#f0f2f5] rounded-full flex items-center pl-3 pr-1.5 py-1 border border-neutral-200/70 focus-within:border-[#0a84ff] transition-colors min-w-0">
+              <div className="flex-1 bg-[#f0f2f5] dark:bg-[#161e2b] rounded-full flex items-center pl-3 pr-1.5 py-1 border border-neutral-200/70 dark:border-white/10 focus-within:border-[#0a84ff] transition-colors min-w-0">
                 <input
                   type="text"
                   placeholder="Message..."
                   value={inputText}
                   onChange={handleInputChange}
                   onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                  className="w-full bg-transparent outline-none text-[12.5px] font-normal text-neutral-900 placeholder-neutral-500 min-w-0"
+                  className="w-full bg-transparent outline-none text-[12.5px] font-normal text-neutral-900 dark:text-white placeholder-neutral-500 dark:placeholder-slate-400 min-w-0"
                 />
                 <button
                   type="button"
                   onClick={() => setShowStickerModal(true)}
                   title="Stickers"
                   aria-label="Stickers"
-                  className="p-1 text-neutral-500 hover:text-[#0a84ff] transition-colors cursor-pointer shrink-0"
+                  className="p-1 text-neutral-500 dark:text-slate-400 hover:text-[#0a84ff] transition-colors cursor-pointer shrink-0"
                 >
                   <Smile className="w-4 h-4" />
                 </button>
@@ -1107,7 +1108,7 @@ const RightPanelInlineChat: React.FC<{
                   onMouseDown={startRecording}
                   title="Hold to record voice"
                   aria-label="Voice Message"
-                  className="w-8 h-8 rounded-full bg-sky-500/10 hover:bg-sky-500/15 text-[#0a84ff] transition-colors cursor-pointer shrink-0 flex items-center justify-center"
+                  className="w-8 h-8 rounded-full bg-sky-500/10 dark:bg-sky-500/15 hover:bg-sky-500/15 dark:hover:bg-sky-500/25 text-[#0a84ff] transition-colors cursor-pointer shrink-0 flex items-center justify-center"
                 >
                   <Mic className="w-4 h-4" />
                 </button>
@@ -1673,7 +1674,7 @@ export default function Home() {
               }}
               className="font-brand text-[25px] sm:text-[28px] font-medium tracking-[-0.04em] text-neutral-900 dark:text-white lowercase select-none cursor-pointer text-center leading-none inline-flex items-center gap-1.5"
             >
-              <img src="/images/ennvo-circle-64.png?v=7" alt="Ennvo logo" className="w-7 h-7 rounded-full object-cover shadow-[0_2px_8px_rgba(14,165,233,0.35)] shrink-0" />
+              <img src="/images/ennvo-circle-64.png?v=8" alt="Ennvo logo" className="w-7 h-7 rounded-full object-cover shadow-[0_2px_8px_rgba(14,165,233,0.35)] shrink-0" />
               <span>ennvo</span>
             </h1>
           </div>
