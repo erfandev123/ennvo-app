@@ -393,7 +393,6 @@ export default function SongLab() {
     }, getStepIntervalMs(bpm, 2));
   };
 
-  const ambientAccent = activeTrack?.accentColor || '#0ea5e9';
   const featuredHero = visibleTracks[0] || null;
   const shelfTracks = visibleTracks.slice(0, 6);
   const progressPct = Math.min(100, (currentTime / Math.max(1, duration || activeTrack?.duration || 180)) * 100);
@@ -402,84 +401,65 @@ export default function SongLab() {
   const activeSaved = activeTrack ? savedIds.has(activeTrack.id) : false;
 
   return (
-    <div className="relative h-full w-full overflow-y-auto bg-[#f3f7ff] dark:bg-[#050a14] text-slate-900 dark:text-white pb-28 md:pb-28 md:pl-[104px]">
-      {/* Dreamy Blue Ambient Room Glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0 opacity-30 dark:opacity-45 transition-all duration-700"
-        style={{
-          background: `radial-gradient(circle at 18% 6%, ${ambientAccent}55 0%, transparent 45%), radial-gradient(circle at 84% 18%, #2563eb4d 0%, transparent 42%), radial-gradient(circle at 50% 95%, #0284c733 0%, transparent 48%)`,
-        }}
-      />
-
+    <div className="relative h-full w-full overflow-y-auto bg-[#f6f8fc] dark:bg-[#060b14] text-slate-900 dark:text-white pb-28 md:pl-[104px]">
       <input ref={fileInputRef} type="file" accept="audio/*" className="hidden" onChange={handleUploadLocal} />
 
-      {/* Transparent Borderless Floating Header — Back button strictly mobile-only */}
-      <header className="relative z-30 bg-transparent border-0">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={backPage}
-              aria-label="Go back"
-              className="md:hidden w-10 h-10 rounded-full flex items-center justify-center bg-white/80 dark:bg-white/[0.08] text-slate-900 dark:text-white cursor-pointer shrink-0 active:scale-95 transition-transform backdrop-blur-md"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-[26px] font-extrabold tracking-tight flex items-center gap-2.5 truncate">
-                <span className="w-8 h-8 rounded-full bg-gradient-to-br from-sky-400 to-blue-600 text-white inline-flex items-center justify-center shrink-0 shadow-[0_0_24px_rgba(14,165,233,0.5)]">
-                  <Music2 className="w-4 h-4 stroke-[2.4]" />
+      <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 pt-4 space-y-5">
+        {/* Compact Headerless Top Row: Left controls + Right-aligned flat search bar */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div className="flex items-center justify-between md:justify-start gap-2.5 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={backPage}
+                aria-label="Go back"
+                className="md:hidden w-9 h-9 rounded-full flex items-center justify-center bg-white dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer shrink-0 active:scale-95 transition-transform"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <h1 className="text-lg sm:text-[21px] font-extrabold tracking-tight flex items-center gap-2 truncate">
+                <span className="w-7 h-7 rounded-full bg-[#0a84ff] text-white inline-flex items-center justify-center shrink-0">
+                  <Music2 className="w-3.5 h-3.5 stroke-[2.4]" />
                 </span>
                 <span>Song Lab</span>
               </h1>
-              <p className="text-[12px] text-slate-500 dark:text-sky-200/60 truncate hidden sm:block mt-0.5">
-                Full-length Bangla, Hindi &amp; global tracks · Auto-pauses when videos play
-              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !bgPlayEnabled;
+                  setBgPlayEnabled(next);
+                  showToast(next ? 'Background Play ON' : 'Background Play OFF');
+                }}
+                aria-pressed={bgPlayEnabled}
+                title="Keep music playing while browsing other pages (auto-pauses on videos)"
+                className={`h-8.5 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  bgPlayEnabled
+                    ? 'bg-[#0a84ff]/14 text-[#0a84ff] dark:text-sky-300 border border-[#0a84ff]/35'
+                    : 'bg-white dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-white/10'
+                }`}
+              >
+                <Headphones className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">BG</span>
+                <span className="text-[10.5px] font-bold uppercase">{bgPlayEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="h-8.5 px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span className="hidden xs:inline">Upload</span>
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Background Play Switch */}
-            <button
-              type="button"
-              onClick={() => {
-                const next = !bgPlayEnabled;
-                setBgPlayEnabled(next);
-                showToast(next ? 'Background Play ON' : 'Background Play OFF');
-              }}
-              aria-pressed={bgPlayEnabled}
-              title="Keep music playing while browsing other pages (auto-pauses on videos)"
-              className={`h-9 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                bgPlayEnabled
-                  ? 'bg-sky-500/20 text-sky-600 dark:text-sky-300 ring-1 ring-sky-400/50 shadow-[0_0_16px_rgba(14,165,233,0.22)]'
-                  : 'bg-white/75 dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 ring-1 ring-slate-200/80 dark:ring-white/10'
-              }`}
-            >
-              <Headphones className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Background</span>
-              <span className="text-[10.5px] font-bold uppercase">{bgPlayEnabled ? 'ON' : 'OFF'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="h-9 px-4 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-[0_6px_20px_rgba(37,99,235,0.35)] hover:brightness-110 transition-all shrink-0"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">Upload</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 pt-3 space-y-6">
-        {/* Redesigned Blue Dream Search Bar + Quick Artist Chips */}
-        <div className="space-y-3">
-          <form onSubmit={handleSearchSubmit} className="relative max-w-2xl group">
-            <div className="absolute -inset-1 rounded-full bg-gradient-to-r from-sky-400/40 via-blue-500/35 to-indigo-500/40 opacity-30 group-focus-within:opacity-95 blur-lg transition-opacity pointer-events-none" />
-            <div className="relative flex items-center h-[52px] rounded-full bg-white/95 dark:bg-[#0c1628]/88 backdrop-blur-xl border border-sky-200/80 dark:border-sky-400/25 shadow-[0_10px_32px_rgba(14,165,233,0.12)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)] pl-5 pr-2 gap-3">
-              <Search className="w-[18px] h-[18px] text-sky-500 shrink-0" />
+          <form onSubmit={handleSearchSubmit} className="w-full md:w-[350px] lg:w-[400px] shrink-0">
+            <div className="flex items-center h-10 rounded-full bg-white dark:bg-[#0c1424] border border-slate-200 dark:border-white/12 focus-within:border-[#0a84ff]/70 transition-colors pl-3.5 pr-1.5 gap-2">
+              <Search className="w-4 h-4 text-slate-400 shrink-0" />
               <input
                 type="search"
                 value={query}
@@ -487,9 +467,9 @@ export default function SongLab() {
                   setQuery(e.target.value);
                   if (!e.target.value.trim()) setSubmittedQuery('');
                 }}
-                placeholder="Search Tahsan, Arijit, Anuv Jain, any song..."
+                placeholder="Search songs or artists..."
                 aria-label="Search songs or artists"
-                className="flex-1 bg-transparent border-0 outline-none text-[14.5px] text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-400/80 min-w-0"
+                className="flex-1 bg-transparent border-0 outline-none text-[13.5px] text-slate-900 dark:text-white placeholder:text-slate-400 min-w-0"
               />
               {query && (
                 <button
@@ -499,22 +479,25 @@ export default function SongLab() {
                     setSubmittedQuery('');
                   }}
                   aria-label="Clear search"
-                  className="w-7 h-7 rounded-full bg-slate-200/80 dark:bg-white/10 flex items-center justify-center text-slate-500 dark:text-slate-300 cursor-pointer shrink-0"
+                  className="w-6 h-6 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-slate-500 dark:text-slate-300 cursor-pointer shrink-0"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3 h-3" />
                 </button>
               )}
               <button
                 type="submit"
-                className="h-9 px-5 rounded-full bg-gradient-to-r from-sky-400 to-blue-600 text-white text-xs font-bold cursor-pointer hover:brightness-110 transition-all shrink-0 shadow-[0_4px_14px_rgba(14,165,233,0.4)]"
+                className="h-7.5 px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold cursor-pointer transition-colors shrink-0"
               >
                 Search
               </button>
             </div>
           </form>
+        </div>
 
+        {/* Category + Quick Artist Pills */}
+        <div className="space-y-2.5">
           {/* Category + Quick Artist Pills */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
             {SONG_LAB_CATEGORIES.map((cat) => (
               <button
                 key={cat.id}
@@ -523,10 +506,10 @@ export default function SongLab() {
                   setCategory(cat.id);
                   if (cat.id !== 'saved' && cat.id !== 'studio') setSubmittedQuery('');
                 }}
-                className={`h-8.5 px-4 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                className={`h-8 px-3.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   category === cat.id
-                    ? 'bg-gradient-to-r from-sky-500 to-blue-600 text-white shadow-[0_6px_18px_rgba(14,165,233,0.4)]'
-                    : 'bg-white/80 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08] text-slate-700 dark:text-slate-200 hover:bg-sky-50 dark:hover:bg-sky-500/15'
+                    ? 'bg-[#0a84ff] text-white'
+                    : 'bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.1]'
                 }`}
               >
                 {cat.label}
@@ -545,7 +528,7 @@ export default function SongLab() {
                     setQuery(chip);
                     setSubmittedQuery(chip);
                   }}
-                  className="h-7 px-3 rounded-full text-[11.5px] font-medium bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-300 border border-sky-400/20 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                  className="h-7 px-3 rounded-full text-[11.5px] font-medium bg-white dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/[0.1] text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-white/10 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                 >
                   {chip}
                 </button>
@@ -641,64 +624,55 @@ export default function SongLab() {
           </section>
         ) : (
           <>
-            {/* Dreamy Blue Featured Hero Card */}
+            {/* Clean Editorial Featured Pick Card */}
             {featuredHero && (
-              <section
-                className="relative overflow-hidden rounded-[30px] p-5 sm:p-8 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-5 text-white shadow-[0_24px_64px_rgba(2,132,199,0.28)] border border-sky-300/20"
-                style={{
-                  background: `linear-gradient(135deg, ${featuredHero.accentColor}d8 0%, #0b1936 58%, #040914 100%)`,
-                }}
-              >
-                <img
-                  src={featuredHero.coverUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className="absolute -right-12 -top-12 w-80 h-80 object-cover rounded-full blur-3xl opacity-45 pointer-events-none"
-                />
-                <div className="relative flex items-center gap-4 sm:gap-6 min-w-0 w-full">
+              <section className="rounded-2xl sm:rounded-3xl p-4 sm:p-6 bg-[#0b1526] border border-slate-200/60 dark:border-white/10 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 sm:gap-6">
+                <div className="flex items-center gap-4 min-w-0 flex-1">
                   <button
                     type="button"
                     onClick={() => handlePlay(featuredHero, true)}
-                    className="relative w-24 h-24 sm:w-32 sm:h-32 rounded-2xl overflow-hidden shadow-2xl shrink-0 ring-1 ring-white/25 cursor-pointer group"
+                    className="relative w-20 h-20 sm:w-[104px] sm:h-[104px] rounded-2xl overflow-hidden shrink-0 ring-1 ring-white/15 cursor-pointer group bg-slate-800"
                     aria-label="Open full-screen player"
                   >
                     <img
                       src={featuredHero.coverUrl}
                       alt={featuredHero.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
-                    <span className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                      <Maximize2 className="w-5 h-5 text-white" />
+                    <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                      <Maximize2 className="w-4 h-4 text-white" />
                     </span>
                   </button>
                   <div className="flex-1 min-w-0">
-                    <p className="text-[10.5px] font-bold uppercase tracking-[0.22em] text-sky-200/85 mb-1.5">
-                      {category === 'saved' ? 'Your Saved Playlist' : featuredHero.isFullLength ? 'Full Song · Featured Pick' : 'Featured Pick'}
-                    </p>
-                    <h2 className="text-xl sm:text-3xl font-extrabold tracking-tight truncate">
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.16em] text-sky-400 mb-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+                      {category === 'saved' ? 'Saved Playlist' : featuredHero.isFullLength ? 'Full Song · Featured Pick' : 'Featured Pick'}
+                    </span>
+                    <h2 className="text-lg sm:text-2xl font-extrabold tracking-tight truncate text-white">
                       {featuredHero.title}
                     </h2>
-                    <p className="text-xs sm:text-sm text-sky-100/80 truncate mt-1">
+                    <p className="text-xs sm:text-[13px] text-slate-300/85 truncate mt-1">
                       {featuredHero.artist}
-                      {featuredHero.album ? ` · ${featuredHero.album}` : ''} · {formatTrackDuration(featuredHero.duration)}
+                      {featuredHero.album ? ` · ${featuredHero.album}` : ''}
+                      <span className="text-slate-400"> · {formatTrackDuration(featuredHero.duration)}</span>
                     </p>
                   </div>
                 </div>
 
-                <div className="relative flex items-center gap-2 shrink-0 flex-wrap">
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
                   <button
                     type="button"
                     onClick={() => handlePlay(featuredHero, false)}
-                    className="h-11 px-6 rounded-full bg-white text-slate-950 hover:bg-sky-50 text-sm font-bold inline-flex items-center gap-2 shadow-[0_10px_28px_rgba(255,255,255,0.28)] cursor-pointer transition-transform hover:scale-[1.03]"
+                    className="h-10 px-5 rounded-full bg-white text-slate-950 hover:bg-slate-100 text-xs sm:text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer transition-colors"
                   >
                     {activeTrack?.id === featuredHero.id && isPlaying ? (
                       <>
-                        <Pause className="w-4 h-4 fill-slate-950" />
+                        <Pause className="w-3.5 h-3.5 fill-slate-950" />
                         <span>Pause</span>
                       </>
                     ) : (
                       <>
-                        <Play className="w-4 h-4 fill-slate-950" />
+                        <Play className="w-3.5 h-3.5 fill-slate-950" />
                         <span>Play</span>
                       </>
                     )}
@@ -706,7 +680,7 @@ export default function SongLab() {
                   <button
                     type="button"
                     onClick={() => handlePlay(featuredHero, true)}
-                    className="h-11 px-4 rounded-full bg-sky-500/25 hover:bg-sky-500/40 backdrop-blur-md border border-sky-300/30 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="h-10 px-4 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <Maximize2 className="w-3.5 h-3.5" />
                     <span>Full Screen</span>
@@ -714,7 +688,7 @@ export default function SongLab() {
                   <button
                     type="button"
                     onClick={() => useInApp(featuredHero, 'reel')}
-                    className="h-11 px-4 rounded-full bg-white/12 hover:bg-white/22 backdrop-blur-md text-white text-xs font-semibold cursor-pointer"
+                    className="h-10 px-4 rounded-full bg-white/10 hover:bg-white/18 border border-white/12 text-white text-xs font-semibold cursor-pointer transition-colors"
                   >
                     Use in Reel
                   </button>
@@ -928,7 +902,7 @@ export default function SongLab() {
       {activeTrack && !isFullScreen && (
         <div
           data-testid="song-lab-mini-player"
-          className="fixed bottom-3 left-3 right-3 md:left-[104px] md:right-4 z-[55] overflow-hidden rounded-2xl border border-sky-200/80 dark:border-sky-400/20 bg-white/95 dark:bg-[#0b1324]/95 backdrop-blur-xl shadow-[0_18px_48px_rgba(2,132,199,0.22)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.5)]"
+          className="fixed bottom-3 left-3 right-3 md:left-[104px] md:right-4 z-[55] overflow-hidden rounded-2xl border border-slate-200 dark:border-white/12 bg-white/95 dark:bg-[#0b1324]/95 backdrop-blur-xl shadow-lg"
         >
           <div className="flex items-center justify-between gap-3 px-3 sm:px-5 py-2.5">
             <button
@@ -1074,40 +1048,36 @@ export default function SongLab() {
             role="dialog"
             aria-modal="true"
             aria-label="Full-screen music player"
-            className="fixed inset-0 z-[200] overflow-hidden bg-[#040914] text-white flex flex-col"
+            className="fixed inset-0 z-[200] h-[100dvh] w-screen overflow-hidden bg-[#060c18] text-white flex flex-col"
           >
-            {/* Atmospheric Blurred Blue Glow Backdrop */}
+            {/* Subtle Atmospheric Backdrop (no clipping halo) */}
             <img
               src={activeTrack.coverUrl}
               alt=""
               aria-hidden="true"
-              className="absolute inset-0 w-full h-full object-cover scale-125 blur-[95px] opacity-38 pointer-events-none"
+              className="absolute inset-0 w-full h-full object-cover scale-110 blur-[80px] opacity-25 pointer-events-none"
             />
             <div
               aria-hidden="true"
-              className="absolute inset-0 pointer-events-none"
-              style={{
-                background:
-                  'radial-gradient(circle at 25% 30%, rgba(14,165,233,0.32) 0%, transparent 52%), radial-gradient(circle at 78% 72%, rgba(37,99,235,0.28) 0%, transparent 48%), linear-gradient(180deg, rgba(4,9,20,0.45) 0%, rgba(4,9,20,0.78) 60%, rgba(4,9,20,0.96) 100%)',
-              }}
+              className="absolute inset-0 pointer-events-none bg-gradient-to-b from-[#060c18]/75 via-[#060c18]/86 to-[#060c18]"
             />
 
-            {/* Floating Transparent Top Bar */}
-            <div className="relative z-10 flex items-center justify-between px-5 sm:px-8 pt-[max(calc(var(--app-safe-top)+14px),18px)] pb-3">
+            {/* Compact Transparent Top Bar */}
+            <div className="relative z-10 shrink-0 flex items-center justify-between px-4 sm:px-7 pt-[max(calc(var(--app-safe-top)+10px),12px)] pb-2">
               <button
                 type="button"
                 onClick={() => setFullScreen(false)}
                 aria-label="Close full-screen player"
-                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md flex items-center justify-center cursor-pointer transition-transform active:scale-95"
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/18 flex items-center justify-center cursor-pointer transition-colors"
               >
                 <ChevronDown className="w-5 h-5" />
               </button>
 
               <div className="text-center min-w-0 px-3">
-                <p className="text-[10px] font-bold uppercase tracking-[0.26em] text-sky-300/80 whitespace-nowrap">
+                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-sky-400 whitespace-nowrap">
                   Song Lab
                 </p>
-                <p className="text-xs font-medium text-white/85 truncate">{activeTrack.album || activeTrack.genre || 'Single'}</p>
+                <p className="text-xs font-medium text-white/80 truncate">{activeTrack.album || activeTrack.genre || 'Single'}</p>
               </div>
 
               <button
@@ -1118,51 +1088,42 @@ export default function SongLab() {
                   showToast(next ? 'Background Play ON' : 'Background Play OFF');
                 }}
                 aria-pressed={bgPlayEnabled}
-                className={`h-9 px-3.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 backdrop-blur-md cursor-pointer transition-all ${
+                className={`h-8.5 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                   bgPlayEnabled
-                    ? 'bg-sky-500/28 text-sky-200 ring-1 ring-sky-400/50'
-                    : 'bg-white/10 text-white/70'
+                    ? 'bg-[#0a84ff]/20 text-sky-200 border border-[#0a84ff]/40'
+                    : 'bg-white/10 text-white/75 border border-white/10'
                 }`}
               >
                 <Headphones className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">BG Play</span>
+                <span className="hidden sm:inline">BG</span>
                 <span className="font-bold">{bgPlayEnabled ? 'ON' : 'OFF'}</span>
               </button>
             </div>
 
-            {/* Responsive Stage: Two-column on PC, sleek centered stack on Mobile */}
-            <div className="relative z-10 flex-1 overflow-y-auto px-5 sm:px-8 pb-8 flex items-center">
-              <div className="w-full max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-8 lg:gap-12 items-center">
+            {/* Viewport-safe Stage: Fits cleanly on 1280x720 laptop, 1440x900 desktop & 390x844 mobile */}
+            <div className="relative z-10 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden px-4 sm:px-7 pb-4 flex items-center">
+              <div className="w-full max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-5 lg:gap-9 items-center min-h-0">
                 {/* Left / Main Stage */}
-                <div className="flex flex-col items-center gap-6 max-w-lg w-full mx-auto">
-                  <div className="relative">
-                    <div
-                      aria-hidden="true"
-                      className={`absolute -inset-6 rounded-[40px] blur-3xl transition-opacity duration-700 ${
-                        isPlaying ? 'opacity-65' : 'opacity-30'
-                      }`}
-                      style={{ background: 'linear-gradient(135deg, #0ea5e9, #2563eb)' }}
-                    />
-                    <img
-                      src={activeTrack.coverUrl}
-                      alt={activeTrack.title}
-                      className={`relative w-60 h-60 sm:w-80 sm:h-80 rounded-[32px] object-cover shadow-[0_32px_90px_rgba(0,0,0,0.68)] ring-1 ring-sky-300/25 transition-transform duration-700 ${
-                        isPlaying ? 'scale-100' : 'scale-[0.94]'
-                      }`}
-                    />
-                  </div>
+                <div className="flex flex-col items-center gap-3.5 sm:gap-4 max-w-md w-full mx-auto">
+                  <img
+                    src={activeTrack.coverUrl}
+                    alt={activeTrack.title}
+                    className={`w-[min(216px,29vh)] h-[min(216px,29vh)] sm:w-[min(256px,35vh)] sm:h-[min(256px,35vh)] lg:w-[min(278px,39vh)] lg:h-[min(278px,39vh)] rounded-2xl sm:rounded-3xl object-cover shadow-2xl ring-1 ring-white/12 transition-transform duration-500 ${
+                      isPlaying ? 'scale-100' : 'scale-[0.96]'
+                    }`}
+                  />
 
                   {/* Title + Live Equalizer */}
-                  <div className="w-full flex items-center justify-between gap-4">
+                  <div className="w-full flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight truncate">{activeTrack.title}</h2>
-                      <p className="text-sm text-sky-100/70 truncate mt-1">
+                      <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight truncate">{activeTrack.title}</h2>
+                      <p className="text-xs sm:text-[13px] text-slate-300/80 truncate mt-0.5">
                         {activeTrack.artist}
                         {activeTrack.year ? ` · ${activeTrack.year}` : ''}
                       </p>
                     </div>
                     {isPlaying && (
-                      <div className="flex items-end gap-1 h-6 shrink-0" aria-hidden="true">
+                      <div className="flex items-end gap-1 h-5 shrink-0" aria-hidden="true">
                         <span className="w-1 bg-sky-400 rounded-full animate-eq-1" />
                         <span className="w-1 bg-blue-400 rounded-full animate-eq-2" />
                         <span className="w-1 bg-sky-300 rounded-full animate-eq-3" />
@@ -1172,7 +1133,7 @@ export default function SongLab() {
                   </div>
 
                   {/* Scrubber */}
-                  <div className="w-full space-y-2">
+                  <div className="w-full space-y-1">
                     <input
                       type="range"
                       min={0}
@@ -1181,60 +1142,60 @@ export default function SongLab() {
                       value={Math.min(currentTime, Math.max(1, duration || activeTrack.duration || 180))}
                       onChange={(e) => seek(Number(e.target.value))}
                       aria-label="Seek full-screen track"
-                      className="w-full h-1.5 accent-sky-400 cursor-pointer"
+                      className="w-full h-1.5 accent-[#0a84ff] cursor-pointer"
                     />
-                    <div className="flex justify-between text-xs tabular-nums text-sky-100/60">
+                    <div className="flex justify-between text-[11px] tabular-nums text-slate-300/65">
                       <span>{formatTrackDuration(currentTime)}</span>
                       <span>{formatTrackDuration(duration || activeTrack.duration)}</span>
                     </div>
                   </div>
 
                   {/* Playback Controls */}
-                  <div className="w-full flex items-center justify-between max-w-xs sm:max-w-sm">
+                  <div className="w-full flex items-center justify-between max-w-[300px] sm:max-w-xs">
                     <button
                       type="button"
                       onClick={toggleShuffle}
                       aria-label="Shuffle"
-                      className={`p-2 cursor-pointer transition-colors ${shuffleOn ? 'text-sky-400' : 'text-white/60 hover:text-white'}`}
+                      className={`p-2 cursor-pointer transition-colors ${shuffleOn ? 'text-[#0a84ff]' : 'text-white/60 hover:text-white'}`}
                     >
-                      <Shuffle className="w-5 h-5" />
+                      <Shuffle className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => playRelative(-1)}
                       aria-label="Previous song"
-                      className="p-2 text-white hover:scale-110 transition-transform cursor-pointer"
+                      className="p-2 text-white hover:scale-105 transition-transform cursor-pointer"
                     >
-                      <SkipBack className="w-7 h-7 fill-white" />
+                      <SkipBack className="w-6 h-6 fill-white" />
                     </button>
                     <button
                       type="button"
                       onClick={() => handlePlay(activeTrack, false)}
                       aria-label={isPlaying ? 'Pause' : 'Play'}
-                      className="w-[72px] h-[72px] rounded-full bg-gradient-to-br from-sky-400 to-blue-600 text-white flex items-center justify-center shadow-[0_14px_42px_rgba(14,165,233,0.48)] hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+                      className="w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white flex items-center justify-center active:scale-95 transition-all cursor-pointer"
                     >
-                      {isPlaying ? <Pause className="w-8 h-8 fill-white" /> : <Play className="w-8 h-8 fill-white ml-1" />}
+                      {isPlaying ? <Pause className="w-6 h-6 fill-white" /> : <Play className="w-6 h-6 fill-white ml-0.5" />}
                     </button>
                     <button
                       type="button"
                       onClick={() => playRelative(1)}
                       aria-label="Next song"
-                      className="p-2 text-white hover:scale-110 transition-transform cursor-pointer"
+                      className="p-2 text-white hover:scale-105 transition-transform cursor-pointer"
                     >
-                      <SkipForward className="w-7 h-7 fill-white" />
+                      <SkipForward className="w-6 h-6 fill-white" />
                     </button>
                     <button
                       type="button"
                       onClick={toggleRepeat}
                       aria-label="Repeat"
-                      className={`p-2 cursor-pointer transition-colors ${repeatOn ? 'text-sky-400' : 'text-white/60 hover:text-white'}`}
+                      className={`p-2 cursor-pointer transition-colors ${repeatOn ? 'text-[#0a84ff]' : 'text-white/60 hover:text-white'}`}
                     >
-                      <Repeat className="w-5 h-5" />
+                      <Repeat className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
                   </div>
 
                   {/* Full Ennvo Social Action Row */}
-                  <div className="w-full flex items-center justify-center gap-1.5 flex-wrap sm:flex-nowrap">
+                  <div className="w-full flex items-center justify-center gap-1.5 flex-wrap">
                     <button
                       type="button"
                       onClick={() => toggleLike(activeTrack.id)}
@@ -1389,7 +1350,7 @@ export default function SongLab() {
                 </div>
 
                 {/* Desktop Right Glass Rail: Up Next & Social Comments */}
-                <aside className="hidden lg:flex flex-col h-[520px] rounded-[30px] bg-white/[0.06] border border-white/12 backdrop-blur-2xl overflow-hidden shadow-2xl">
+                <aside className="hidden lg:flex flex-col h-[min(460px,calc(100dvh-108px))] rounded-3xl bg-white/[0.06] border border-white/10 backdrop-blur-xl overflow-hidden">
                   <div className="flex items-center p-2 gap-1.5 border-b border-white/10">
                     <button
                       type="button"
