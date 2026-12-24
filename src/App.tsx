@@ -3,6 +3,7 @@ import { X, Heart, MessageCircle, Share2, Play, Pause, ArrowLeft, MoreHorizontal
 import { motion, AnimatePresence } from 'motion/react';
 import Sidebar from './components/Sidebar';
 import BottomNav from './components/BottomNav';
+import GlobalSongPlayerBar from './components/GlobalSongPlayerBar';
 
 // Heavy pages are split into their own chunks so a new user on a slow network
 // never has to download the entire app before seeing anything.
@@ -15,6 +16,8 @@ const EditProfile = lazy(() => import('./pages/EditProfile'));
 const Create = lazy(() => import('./pages/Create'));
 const SearchPage = lazy(() => import('./pages/SearchPage'));
 const Settings = lazy(() => import('./pages/Settings'));
+const SongLab = lazy(() => import('./pages/SongLab'));
+const PhotoLab = lazy(() => import('./pages/PhotoLab'));
 import Auth from './pages/Auth';
 // The admin console lives in its own folder (admin-console/) and is only ever
 // downloaded when an administrator opens the admin screen. Normal users never
@@ -797,16 +800,20 @@ export default function App() {
             authorId: 'demo-creator-1',
             authorName: 'Maya Lin',
             authorUsername: 'mayalin',
-            authorAvatar: 'https://ui-avatars.com/api/?name=Maya+Lin&background=0ea5e9&color=fff',
+            authorAvatar: '/images/ennvo-circle-64.png',
             authorIsVerified: true,
             type: 'post',
             location: 'Dhaka, Bangladesh',
-            text: 'Clean daylight workspace and crisp typography make everything feel effortless. #design #minimal',
-            media: ['https://picsum.photos/seed/ennvopost1/800/560'],
+            text: 'Three quiet frames from the morning — hills, desk, and golden river light. #photography #ennvo',
+            media: [
+              '/images/photo-lab/dhaka-sunset.jpg',
+              '/images/photo-lab/minimal-desk.jpg',
+              '/images/photo-lab/misty-hills.jpg',
+            ],
             likes: [],
-            likesCount: 19,
-            commentsCount: 2,
-            repostsCount: 1,
+            likesCount: 42,
+            commentsCount: 6,
+            repostsCount: 4,
             createdAt: { seconds: Math.floor(Date.now() / 1000) - 600 },
           },
           {
@@ -814,15 +821,20 @@ export default function App() {
             authorId: 'demo-creator-2',
             authorName: 'Rafiul Islam',
             authorUsername: 'rafiul',
-            authorAvatar: 'https://ui-avatars.com/api/?name=Rafiul+Islam&background=2563eb&color=fff',
+            authorAvatar: '/images/erfan.avif',
             type: 'post',
             location: 'Brahmanbaria, Bangladesh',
-            text: 'Golden hour coffee walk along the riverfront. Best light of the week. #photography #lifestyle',
-            media: ['https://picsum.photos/seed/ennvopost2/800/560'],
+            text: 'Weekend set edited inside Photo Lab — rain reflections, studio warmth, coast breeze, and sunset boats.',
+            media: [
+              '/images/photo-lab/city-rain.jpg',
+              '/images/photo-lab/studio-audio.jpg',
+              '/images/photo-lab/coastal-waves.jpg',
+              '/images/photo-lab/dhaka-sunset.jpg',
+            ],
             likes: ['u1'],
-            likesCount: 34,
-            commentsCount: 4,
-            repostsCount: 3,
+            likesCount: 87,
+            commentsCount: 12,
+            repostsCount: 9,
             createdAt: { seconds: Math.floor(Date.now() / 1000) - 1800 },
           },
         ];
@@ -945,7 +957,7 @@ export default function App() {
     !!viewingMedia || 
     !!viewingReel || 
     (currentPage === 'messages' && activeChat !== null && window.innerWidth < 768) ||
-    ((currentPage === 'search' || currentPage === 'notifications') && window.innerWidth < 768);
+    ((currentPage === 'search' || currentPage === 'notifications' || currentPage === 'song-lab' || currentPage === 'photo-lab') && window.innerWidth < 768);
 
   const isSidebarHidden =
     currentPage === 'edit-profile' ||
@@ -1061,6 +1073,8 @@ export default function App() {
                     {pageKey === 'profile' && <Profile />}
                     {pageKey === 'edit-profile' && (isActive ? <EditProfile /> : null)}
                     {pageKey === 'settings' && (isActive ? <Settings /> : null)}
+                    {pageKey === 'song-lab' && <SongLab />}
+                    {pageKey === 'photo-lab' && <PhotoLab />}
                     {pageKey === 'admin' && (isActive ? <AdminApp onExitAdmin={() => popPage()} /> : null)}
                   </div>
                 );
@@ -1068,6 +1082,7 @@ export default function App() {
             </Suspense>
           </main>
           {!isNavHidden && <BottomNav />}
+          <GlobalSongPlayerBar currentPage={currentPage} />
         </div>
 
         <AccountSwitcherModal />

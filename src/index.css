@@ -625,66 +625,115 @@ video:not([controls]) {
 
 .ultra-glass-pc-dock {
   position: fixed;
-  left: 20px;
+  left: 16px;
   top: 50%;
   transform: translateY(-50%) translateZ(0);
   z-index: 70;
-  width: 64px;
-  padding: 12px 0;
-  border-radius: 34px;
+  width: 72px;
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  padding: 12px 7px;
+  border-radius: 32px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(20px) saturate(165%);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.75);
-  border-top: 1.5px solid rgba(255, 255, 255, 0.94);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06), 0 1px 4px rgba(15, 23, 42, 0.03);
+  align-items: stretch;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08), 0 1px 4px rgba(15, 23, 42, 0.04);
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
-  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.2s ease, border-color 0.2s ease;
-  will-change: transform;
+  transition: width 0.28s cubic-bezier(0.16, 1, 0.3, 1), padding 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.24s ease, background-color 0.2s ease;
+  will-change: width;
+}
+
+.ultra-glass-pc-dock.is-expanded {
+  width: 228px;
+  padding: 12px 10px;
+  overflow-x: visible;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.24), 0 2px 10px rgba(15, 23, 42, 0.08);
+}
+
+.ultra-glass-pc-dock::-webkit-scrollbar {
+  display: none;
 }
 
 html.dark .ultra-glass-pc-dock,
 .ultra-glass-pc-dock.dark-mode {
-  background: rgba(30, 34, 42, 0.62);
-  backdrop-filter: blur(20px) saturate(165%);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-top: 1.5px solid rgba(255, 255, 255, 0.26);
-  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.14);
+  background: rgba(18, 22, 30, 0.82);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+}
+
+.ultra-glass-pc-label {
+  opacity: 0;
+  transform: translateX(-8px);
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ultra-glass-pc-dock.is-expanded .ultra-glass-pc-label {
+  opacity: 1;
+  transform: translateX(0);
 }
 
 .ultra-glass-pc-item {
   position: relative;
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
+  width: 100%;
+  height: 44px;
+  padding: 0 7px;
+  border-radius: 16px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  background: transparent !important;
+  justify-content: flex-start;
+  gap: 8px;
+  background: transparent;
   border: none;
   outline: none;
   cursor: pointer;
-  margin: 3px 0;
-  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  margin: 0;
+  transition: background-color 0.18s ease, transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ultra-glass-pc-item:hover {
+  background: rgba(15, 23, 42, 0.055);
+}
+
+html.dark .ultra-glass-pc-dock .ultra-glass-pc-item:hover,
+.ultra-glass-pc-dock.dark-mode .ultra-glass-pc-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ultra-glass-pc-item.active {
+  background: rgba(10, 132, 255, 0.1);
+}
+
+html.dark .ultra-glass-pc-dock .ultra-glass-pc-item.active,
+.ultra-glass-pc-dock.dark-mode .ultra-glass-pc-item.active {
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .ultra-glass-pc-item:active {
-  transform: none;
+  transform: scale(0.97);
 }
 
 .ultra-glass-pc-item.is-drag-hovered {
-  transform: scale(1.18);
+  transform: scale(1.06);
 }
 
 .ultra-glass-pc-icon {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   color: #475569;
   stroke: currentColor !important;
   stroke-width: 1.85;
@@ -983,104 +1032,76 @@ html.dark #root {
 }
 
 /* Base surface overrides in dark mode (excluding profile page & chat view) */
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white,
-html.dark article:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *),
-html.dark nav:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white,
-html.dark header:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white,
-html.dark footer:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white,
-html.dark aside:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white,
-html.dark section:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white,
-html.dark form:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white {
-  background-color: #000000 !important;
+html.dark :is(div, article, nav, header, footer, aside, section, form).bg-white:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *),
+html.dark article:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+  background-color: #090c12;
 }
 
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white\/95,
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white\/90,
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white\/85,
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white\/80 {
-  background-color: rgba(0, 0, 0, 0.95) !important;
+html.dark :is(.bg-white\/95, .bg-white\/90, .bg-white\/85, .bg-white\/80):not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+  background-color: rgba(9, 12, 18, 0.94);
 }
 
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white\/70,
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-white\/60 {
-  background-color: rgba(0, 0, 0, 0.8) !important;
+html.dark :is(.bg-white\/70, .bg-white\/60):not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+  background-color: rgba(9, 12, 18, 0.84);
 }
 
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-slate-50,
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-gray-50,
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-\[\#faf5ff\],
-html.dark main:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).bg-\[\#faf5ff\] {
-  background-color: #000000 !important;
+html.dark :is(.bg-slate-50, .bg-gray-50, .bg-\[\#faf5ff\]):not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+  background-color: #07090d;
 }
 
 html.dark #home-scroll-container {
-  background-color: #000000 !important;
+  background-color: #07090d !important;
 }
 
 /* Borders in dark mode */
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).border-gray-100,
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).border-gray-200,
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).border-gray-100\/90,
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).border-gray-100\/80,
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).border-white\/40,
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).border-white\/60,
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).border-white\/70,
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).border-white\/80,
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).border-white\/90 {
-  border-color: rgba(255, 255, 255, 0.1) !important;
+html.dark :is(.border-gray-100, .border-gray-200, .border-gray-100\/90, .border-gray-100\/80, .border-white\/40, .border-white\/60, .border-white\/70, .border-white\/80, .border-white\/90):not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 /* Divide borders */
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
-  border-color: rgba(255, 255, 255, 0.1) !important;
+html.dark .divide-gray-100:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 /* Text colors in dark mode */
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).text-gray-900,
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).text-black {
-  color: #ffffff !important;
+html.dark :is(.text-gray-900, .text-black):not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+  color: #f8fafc;
 }
 
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).text-gray-800,
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).text-gray-700 {
-  color: #f1f5f9 !important;
+html.dark :is(.text-gray-800, .text-gray-700):not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+  color: #e2e8f0;
 }
 
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).text-gray-600,
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).text-gray-500 {
-  color: #94a3b8 !important;
+html.dark :is(.text-gray-600, .text-gray-500):not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+  color: #94a3b8;
 }
 
-html.dark *:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *).text-gray-400 {
-  color: #64748b !important;
+html.dark .text-gray-400:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+  color: #64748b;
 }
 
 /* Inputs and textareas outside chat */
-html.dark input:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *),
-html.dark textarea:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
-  color: #ffffff !important;
+html.dark :is(input, textarea):not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+  color: #f8fafc;
 }
 
-html.dark input:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *)::placeholder,
-html.dark textarea:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *)::placeholder {
-  color: #64748b !important;
+html.dark :is(input, textarea):not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *)::placeholder {
+  color: #64748b;
 }
 
 /* Hover and active states in dark mode */
-html.dark button:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *):hover.hover\:bg-gray-50,
-html.dark button:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *):hover.hover\:bg-gray-50\/70,
-html.dark div:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *):hover.hover\:bg-gray-100\/70 {
-  background-color: rgba(255, 255, 255, 0.08) !important;
+html.dark :is(.hover\:bg-gray-50, .hover\:bg-gray-50\/70, .hover\:bg-gray-100\/70):hover:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
-/* Navigation Dock & Bottom Bar in dark mode */
+/* Navigation Dock & Bottom Bar in dark mode (lighter blur for low-end laptops) */
 html.dark .ultra-glass-pc-dock {
-  background: rgba(28, 32, 40, 0.62) !important;
-  backdrop-filter: blur(20px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(165%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  border-top: 1.5px solid rgba(255, 255, 255, 0.26) !important;
-  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.14) !important;
+  background: rgba(18, 22, 30, 0.88) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36) !important;
 }
 
 /* PC Side Navigation in Dark Mode */
@@ -1702,28 +1723,50 @@ html.ennvo-lite .reel-cv {
  * ------------------------------------------------------------------ */
 .ultra-glass-pc-dock {
   width: 64px;
-  border-radius: 34px;
-  background: rgba(255, 255, 255, 0.72) !important;
-  backdrop-filter: blur(20px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(165%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.78) !important;
-  border-top: 1.5px solid rgba(255, 255, 255, 0.95) !important;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06), 0 1px 4px rgba(15, 23, 42, 0.03) !important;
+  border-radius: 30px;
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  background: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(14px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(145%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.82) !important;
+  border-top: 1.5px solid rgba(255, 255, 255, 0.96) !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08), 0 1px 4px rgba(15, 23, 42, 0.04) !important;
+}
+
+.ultra-glass-pc-dock.is-expanded {
+  width: 204px !important;
+  padding: 10px 8px !important;
+  overflow-x: visible !important;
+  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.22), 0 2px 8px rgba(15, 23, 42, 0.08) !important;
 }
 
 html.dark .ultra-glass-pc-dock,
 .ultra-glass-pc-dock.dark-mode {
-  background: rgba(28, 32, 40, 0.62) !important;
-  backdrop-filter: blur(20px) saturate(165%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(165%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  border-top: 1.5px solid rgba(255, 255, 255, 0.26) !important;
-  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.14) !important;
+  background: rgba(18, 22, 30, 0.82) !important;
+  backdrop-filter: blur(14px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(145%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-top: 1.5px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38) !important;
 }
 
 .ultra-glass-pc-item {
-  width: 48px;
-  height: 48px;
+  width: 100%;
+  height: 40px;
+  padding: 0 7px;
+  margin: 0;
+}
+
+@media (max-height: 640px) {
+  .ultra-glass-pc-dock {
+    padding: 8px 4px;
+  }
+  .ultra-glass-pc-item {
+    height: 36px;
+  }
 }
 
 .ultra-glass-pc-item.active::before {

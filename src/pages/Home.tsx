@@ -244,26 +244,46 @@ export const FeedUserSearchBar: React.FC<{ className?: string; placeholder?: str
 // --- Memoized Elongated Squircle Story Item matching Screen 3 (Enlarged) ---
 const StoryItem = React.memo(({ story, onClick }: { story: any, onClick: () => void }) => {
   if (story.isUser) {
+    const rawBg = formatMediaUrl(story.bg) || '';
+    const isInitialsAvatar = !rawBg || rawBg.includes('ui-avatars.com');
+    const avatarSrc = rawBg || `https://ui-avatars.com/api/?name=${encodeURIComponent(story.name || 'User')}&background=0a84ff&color=fff&size=128`;
     return (
       <div 
         onClick={onClick} 
-        className="relative shrink-0 cursor-pointer group transition-all select-none w-[96px] h-[142px] sm:w-[110px] sm:h-[162px] rounded-[24px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-white/[0.06] flex flex-col justify-between p-2.5 shadow-xs ring-1 ring-black/5 dark:ring-white/10"
+        className={`relative shrink-0 cursor-pointer group transition-all select-none w-[96px] h-[142px] sm:w-[110px] sm:h-[162px] rounded-[24px] sm:rounded-[26px] overflow-hidden flex flex-col justify-between p-2.5 shadow-xs ring-1 ring-black/5 dark:ring-white/10 ${
+          isInitialsAvatar
+            ? 'bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-600'
+            : 'bg-neutral-100 dark:bg-white/[0.06]'
+        }`}
       >
-        <img 
-          src={formatMediaUrl(story.bg) || `https://ui-avatars.com/api/?name=${encodeURIComponent(story.name || 'User')}&background=random`} 
-          alt="My Story" 
-          loading="lazy" 
-          decoding="async" 
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover transition-transform duration-300" 
-        />
+        {isInitialsAvatar ? (
+          <div className="absolute inset-0 flex items-center justify-center pb-2 pointer-events-none">
+            <img
+              src={avatarSrc}
+              alt="My Story"
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-cover ring-2 ring-white/80 shadow-md"
+            />
+          </div>
+        ) : (
+          <img 
+            src={avatarSrc} 
+            alt="My Story" 
+            loading="lazy" 
+            decoding="async" 
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover transition-transform duration-300" 
+          />
+        )}
         {/* Top Plus Badge - positioned on the left */}
-        <div className="relative z-10 self-start w-8 h-8 rounded-full bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 flex items-center justify-center shadow-md ring-2 ring-white/90 dark:ring-black/90 transition-transform">
-          <Plus className="w-4 h-4 stroke-[3]" />
+        <div className="relative z-10 self-start w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 flex items-center justify-center shadow-md ring-2 ring-white/90 dark:ring-black/90 transition-transform">
+          <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
         </div>
         {/* Bottom Label */}
         <div className="relative z-10 w-full text-center px-1 pb-0.5">
-          <span className="inline-block max-w-full text-[11px] sm:text-[12px] font-medium text-white tracking-tight leading-tight drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.95)] truncate">
+          <span className="inline-block max-w-full text-[11px] sm:text-[12px] font-medium text-white tracking-tight leading-tight drop-shadow-[0_1.5px_4px_rgba(0,0,0,0.65)] truncate">
             Add Story
           </span>
         </div>
@@ -1621,43 +1641,64 @@ export default function Home() {
           aria-hidden="true" 
         />
 
-        {/* Screen 3 Top Header: Search Icon (Left) • ennvo brand (Center) • Notification Bell (Right) - Hidden on PC */}
-        <header className="lg:hidden sticky top-0 left-0 right-0 z-50 w-full max-w-[560px] mx-auto bg-transparent border-0 shadow-none px-4 pt-[max(calc(var(--app-safe-top)+8px),12px)] pb-2 flex items-center justify-between select-none">
-          {/* Left: Search Button (Mobile only) - No animation on click */}
-          <button 
-            onClick={() => pushPage('search')} 
-            className="w-10 h-10 rounded-full bg-white/70 dark:bg-white/10 hover:bg-neutral-100 dark:hover:bg-white/15 flex items-center justify-center text-neutral-800 dark:text-neutral-100 cursor-pointer border-0 shadow-none"
-            title="Search"
-            aria-label="Search"
-          >
-            <Search className="w-5 h-5 stroke-[2.2]" />
-          </button>
+        {/* Mobile Top Header: Song Lab & Photo Lab (Left) • ennvo brand (Center) • Search & Create (Right) */}
+        <header className="lg:hidden sticky top-0 left-0 right-0 z-50 w-full max-w-[560px] mx-auto bg-transparent border-0 shadow-none px-3.5 pt-[max(calc(var(--app-safe-top)+8px),12px)] pb-2 flex items-center justify-between gap-2 select-none">
+          {/* Left: Song Lab + Photo Lab circular icon buttons */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => pushPage('song-lab')}
+              className="w-9 h-9 rounded-full bg-white/80 dark:bg-white/10 hover:bg-emerald-50 dark:hover:bg-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 cursor-pointer border border-black/[0.04] dark:border-white/10 transition-transform active:scale-95"
+              title="Song Lab"
+              aria-label="Song Lab"
+            >
+              <Music className="w-[18px] h-[18px] stroke-[2.2]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => pushPage('photo-lab')}
+              className="w-9 h-9 rounded-full bg-white/80 dark:bg-white/10 hover:bg-rose-50 dark:hover:bg-rose-500/20 flex items-center justify-center text-rose-500 dark:text-rose-400 cursor-pointer border border-black/[0.04] dark:border-white/10 transition-transform active:scale-95"
+              title="Photo Lab"
+              aria-label="Photo Lab"
+            >
+              <ImageIcon className="w-[18px] h-[18px] stroke-[2.2]" />
+            </button>
+          </div>
 
-          {/* Center: Brand Name with distinct modern signature dot */}
-          <div className="flex-1 flex items-center justify-center">
-            <h1 
+          {/* Center: Circular Logo + ennvo brand */}
+          <div className="flex-1 flex items-center justify-center min-w-0">
+            <h1
               onClick={() => {
                 scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="font-brand text-[28px] sm:text-[30px] font-medium tracking-[-0.04em] text-neutral-900 dark:text-white lowercase select-none cursor-pointer text-center leading-none inline-flex items-center gap-2"
+              className="font-brand text-[25px] sm:text-[28px] font-medium tracking-[-0.04em] text-neutral-900 dark:text-white lowercase select-none cursor-pointer text-center leading-none inline-flex items-center gap-1.5"
             >
-              <img src="/icon-96.png?v=5" alt="Ennvo logo" className="w-7 h-7 rounded-full object-cover shadow-[0_2px_8px_rgba(14,165,233,0.35)]" />
+              <img src="/images/ennvo-circle-64.png?v=7" alt="Ennvo logo" className="w-7 h-7 rounded-full object-cover shadow-[0_2px_8px_rgba(14,165,233,0.35)] shrink-0" />
               <span>ennvo</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 mb-0.5 self-end" />
             </h1>
           </div>
 
-          {/* Right: Create Post Plus Button (Mobile only) - No animation on click */}
-          <button 
-            onClick={() => {
-              pushPage('create');
-            }} 
-            className="w-10 h-10 rounded-full bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 flex items-center justify-center relative cursor-pointer shadow-sm hover:opacity-95"
-            title="Create Post"
-            aria-label="Create Post"
-          >
-            <Plus className="w-5 h-5 stroke-[2.8]" />
-          </button>
+          {/* Right: Search Icon + Create Post Plus Button */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => pushPage('search')}
+              className="w-9 h-9 rounded-full bg-white/80 dark:bg-white/10 hover:bg-neutral-100 dark:hover:bg-white/15 flex items-center justify-center text-neutral-800 dark:text-neutral-100 cursor-pointer border border-black/[0.04] dark:border-white/10 transition-transform active:scale-95"
+              title="Search"
+              aria-label="Search"
+            >
+              <Search className="w-[18px] h-[18px] stroke-[2.2]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => pushPage('create')}
+              className="w-9 h-9 rounded-full bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 flex items-center justify-center relative cursor-pointer shadow-sm hover:opacity-95 transition-transform active:scale-95"
+              title="Create Post"
+              aria-label="Create Post"
+            >
+              <Plus className="w-[19px] h-[19px] stroke-[2.6]" />
+            </button>
+          </div>
         </header>
 
         {/* Main Feed Container with Right-Aligned Sticky Sidebar */}

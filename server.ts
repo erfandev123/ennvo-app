@@ -1,18 +1,47 @@
 import express, { type Request, type Response, type NextFunction } from "express";
+import crypto from "crypto";
 import path from "path";
 import fs from "fs";
+import zlib from "zlib";
 import multer from "multer";
+import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import { createServer as createViteServer } from "vite";
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { GoogleGenAI } from "@google/genai";
 import { validateApplySubmission, generateApplicationId } from "./src/utils/applyValidation";
+import {
+  CURATED_PHOTO_LAB_ITEMS,
+  PHOTO_CATEGORIES,
+  PHOTO_LAB_DEFAULT_REGION,
+  filterCuratedPhotos,
+  sanitizePhotoQuery,
+  normalizePhotoCategory,
+  normalizePhotoMediaFilter,
+  mapEnnvoLabPin,
+  isAllowedPhotoProxyHost,
+  type PhotoLabItem,
+} from "./src/utils/photoLab";
+import {
+  LOCAL_CURATED_TRACKS,
+  SONG_LAB_CATEGORIES,
+  SONG_LAB_DEFAULT_REGION,
+  mapSaavnTrack,
+  mapItunesTrack,
+  normalizeSongLabCategory,
+  normalizeSongLabQuery,
+  type SongLabCategory,
+  type SongLabTrack,
+} from "./src/utils/songLab";
 
 dotenv.config();
 
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+const PORT =
+  process.env.NODE_ENV === "production"
+    ? Number(process.env.PORT) || 3000
+    : 3000;
 
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.header("Access-Control-Allow-Origin", "*");
@@ -21,6 +50,30 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   if (req.method === "OPTIONS") {
     return res.sendStatus(200);
   }
+  next();
+});
+
+// Lightweight built-in gzip compression for fast page & API loads
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const acceptEncoding = String(req.headers["accept-encoding"] || "");
+  if (req.method === "HEAD" || !acceptEncoding.includes("gzip")) {
+    return next();
+  }
+  const origJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    try {
+      const jsonStr = JSON.stringify(body);
+      if (jsonStr.length > 1024 && !res.headersSent) {
+        const compressed = zlib.gzipSync(Buffer.from(jsonStr, "utf8"), { level: 5 });
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.setHeader("Content-Encoding", "gzip");
+        res.setHeader("Vary", "Accept-Encoding");
+        res.setHeader("Content-Length", String(compressed.length));
+        return res.end(compressed);
+      }
+    } catch {}
+    return origJson(body);
+  }) as Response["json"];
   next();
 });
 
@@ -34,9 +87,20 @@ if (!fs.existsSync(uploadsDir)) {
 }
 app.use("/uploads", express.static(uploadsDir, { maxAge: "7d" }));
 
+const tempUploadsDir = path.join(uploadsDir, "_tmp");
+if (!fs.existsSync(tempUploadsDir)) {
+  fs.mkdirSync(tempUploadsDir, { recursive: true });
+}
+
 const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 150 * 1024 * 1024 },
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, tempUploadsDir),
+    filename: (_req, file, cb) => {
+      const safeExt = (path.extname(file.originalname || "") || ".bin").replace(/[^a-zA-Z0-9.]/g, "").slice(0, 12);
+      cb(null, `${Date.now()}_${Math.random().toString(36).slice(2, 10)}${safeExt}`);
+    },
+  }),
+  limits: { fileSize: 200 * 1024 * 1024 },
 });
 
 let r2Client: S3Client | null = null;
@@ -60,14 +124,308 @@ function getR2Client(): { client: S3Client; bucket: string; publicDomain: string
         accessKeyId,
         secretAccessKey,
       },
+      // Critical for Cloudflare R2 presigned PUT URLs with AWS SDK v3:
+      // prevents embedding x-amz-checksum-crc32=AAAAAA== (empty-body hash)
+      // which causes R2 to reject non-empty video/photo/story uploads.
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
     });
   }
 
   return { client: r2Client, bucket, publicDomain };
 }
 
+type OtpAction = "verify_email" | "deactivate_account" | "delete_account";
+
+interface OtpChallengeRecord {
+  codeHash: string;
+  action: OtpAction;
+  uid: string;
+  expiresAt: number;
+  attempts: number;
+  lastSentAt: number;
+}
+
+interface OtpRateBucket {
+  count: number;
+  windowStart: number;
+}
+
+const VALID_OTP_ACTIONS = new Set<OtpAction>([
+  "verify_email",
+  "deactivate_account",
+  "delete_account",
+]);
+
+const otpChallenges = new Map<string, OtpChallengeRecord>();
+const otpSendRateByIp = new Map<string, OtpRateBucket>();
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_RESEND_COOLDOWN_MS = 45 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_RUNTIME_SECRET =
+  process.env.OTP_SECRET?.trim() || crypto.randomBytes(32).toString("hex");
+
+function normalizeOtpEmail(raw: unknown): string {
+  return String(raw || "").trim().toLowerCase();
+}
+
+function isValidEmailAddress(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 254;
+}
+
+function hashOtpCode(email: string, action: OtpAction, code: string): string {
+  return crypto
+    .createHmac("sha256", OTP_RUNTIME_SECRET)
+    .update(`${email}:${action}:${code}`)
+    .digest("hex");
+}
+
+function createSignedOtpToken(email: string, action: OtpAction, uid: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      email,
+      action,
+      uid,
+      exp: Date.now() + 15 * 60 * 1000,
+    }),
+    "utf8"
+  ).toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", OTP_RUNTIME_SECRET)
+    .update(payload)
+    .digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function hasSmtpConfig(): boolean {
+  return Boolean(
+    process.env.SMTP_USER?.trim() &&
+      process.env.SMTP_PASS?.trim() &&
+      (process.env.SMTP_HOST?.trim() || process.env.SMTP_USER.includes("@gmail.com"))
+  );
+}
+
+function isOtpMailConfigured(): boolean {
+  return hasSmtpConfig() || Boolean(process.env.RESEND_API_KEY?.trim());
+}
+
+async function dispatchOtpEmail({
+  toEmail,
+  code,
+  action,
+}: {
+  toEmail: string;
+  code: string;
+  action: OtpAction;
+}): Promise<void> {
+  const actionTitle =
+    action === "delete_account"
+      ? "Delete Your Ennvo Account"
+      : action === "deactivate_account"
+        ? "Deactivate Your Ennvo Account"
+        : "Verify Your Ennvo Email";
+  const actionDesc =
+    action === "delete_account"
+      ? "Enter this 6-digit verification code in Ennvo to permanently confirm account deletion."
+      : action === "deactivate_account"
+        ? "Enter this 6-digit verification code in Ennvo to temporarily deactivate your account."
+        : "Enter this 6-digit verification code in Ennvo Settings to verify your email address.";
+
+  const html = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#ffffff;border-radius:16px;border:1px solid #e5e7eb;">
+      <h2 style="margin:0 0 8px;color:#0f172a;font-size:20px;">${actionTitle}</h2>
+      <p style="margin:0 0 20px;color:#475569;font-size:14px;line-height:1.5;">${actionDesc}</p>
+      <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:16px;text-align:center;margin-bottom:20px;">
+        <span style="font-size:30px;font-weight:800;letter-spacing:8px;color:#1d4ed8;">${code}</span>
+      </div>
+      <p style="margin:0;color:#64748b;font-size:12px;">This code expires in 10 minutes. If you did not request this, you can safely ignore this email.</p>
+    </div>
+  `.trim();
+  const text = `${actionTitle}\n\nYour Ennvo verification code is: ${code}\n\n${actionDesc}\nThis code expires in 10 minutes.`;
+
+  if (hasSmtpConfig()) {
+    const smtpUser = process.env.SMTP_USER!.trim();
+    const smtpPass = process.env.SMTP_PASS!.trim();
+    const smtpHost = process.env.SMTP_HOST?.trim() || "smtp.gmail.com";
+    const smtpPort = Number(process.env.SMTP_PORT || 465);
+    const smtpSecure =
+      process.env.SMTP_SECURE != null
+        ? process.env.SMTP_SECURE === "true"
+        : smtpPort === 465;
+
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpSecure,
+      auth: {
+        user: smtpUser,
+        pass: smtpPass,
+      },
+    });
+    await transporter.sendMail({
+      from: process.env.OTP_FROM_EMAIL?.trim() || `"Ennvo Security" <${smtpUser}>`,
+      to: toEmail,
+      subject: `${code} — ${actionTitle}`,
+      text,
+      html,
+    });
+    return;
+  }
+
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  if (resendKey) {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${resendKey}`,
+      },
+      body: JSON.stringify({
+        from: process.env.OTP_FROM_EMAIL?.trim() || "Ennvo Security <onboarding@resend.dev>",
+        to: [toEmail],
+        subject: `${code} — ${actionTitle}`,
+        text,
+        html,
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`Resend delivery error: ${res.status} ${errText}`);
+    }
+    return;
+  }
+
+  throw new Error("Email OTP transport is not configured");
+}
+
 app.get("/api/health", (_req: Request, res: Response) => {
-  res.json({ status: "ok", r2Configured: !!getR2Client() });
+  res.json({
+    status: "ok",
+    r2Configured: !!getR2Client(),
+    otpConfigured: isOtpMailConfigured(),
+  });
+});
+
+app.post("/api/otp/send", async (req: Request, res: Response) => {
+  try {
+    const email = normalizeOtpEmail(req.body?.email);
+    const rawAction = String(req.body?.action || "verify_email").trim() as OtpAction;
+    const uid = String(req.body?.uid || "").trim().slice(0, 128);
+
+    if (!isValidEmailAddress(email)) {
+      return res.status(400).json({ error: "Please enter a valid email address" });
+    }
+    if (!VALID_OTP_ACTIONS.has(rawAction)) {
+      return res.status(400).json({ error: "Invalid verification action" });
+    }
+    if (!isOtpMailConfigured()) {
+      return res.status(503).json({
+        error:
+          "Email verification service is not configured on the server (set SMTP_USER & SMTP_PASS or RESEND_API_KEY).",
+      });
+    }
+
+    const clientIp = (req.ip || req.socket.remoteAddress || "unknown").toString();
+    const now = Date.now();
+    const rateBucket = otpSendRateByIp.get(clientIp);
+    if (rateBucket && now - rateBucket.windowStart < 15 * 60 * 1000) {
+      if (rateBucket.count >= 8) {
+        return res.status(429).json({ error: "Too many OTP requests. Please try again in a few minutes." });
+      }
+      rateBucket.count += 1;
+    } else {
+      otpSendRateByIp.set(clientIp, { count: 1, windowStart: now });
+    }
+
+    const challengeKey = `${email}:${rawAction}`;
+    const existing = otpChallenges.get(challengeKey);
+    if (existing && now - existing.lastSentAt < OTP_RESEND_COOLDOWN_MS) {
+      const waitSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - existing.lastSentAt)) / 1000);
+      return res.status(429).json({ error: `Please wait ${waitSec}s before requesting another code.` });
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    otpChallenges.set(challengeKey, {
+      codeHash: hashOtpCode(email, rawAction, code),
+      action: rawAction,
+      uid,
+      expiresAt: now + OTP_TTL_MS,
+      attempts: 0,
+      lastSentAt: now,
+    });
+
+    // Prune stale OTP entries lazily
+    for (const [k, v] of otpChallenges.entries()) {
+      if (now > v.expiresAt + 60 * 1000) {
+        otpChallenges.delete(k);
+      }
+    }
+
+    await dispatchOtpEmail({ toEmail: email, code, action: rawAction });
+    return res.json({
+      success: true,
+      expiresInSec: Math.floor(OTP_TTL_MS / 1000),
+      message: `Verification code sent to ${email}`,
+    });
+  } catch (error) {
+    console.error("OTP send error:", error);
+    return res.status(500).json({ error: "Could not send verification email right now." });
+  }
+});
+
+app.post("/api/otp/verify", (req: Request, res: Response) => {
+  try {
+    const email = normalizeOtpEmail(req.body?.email);
+    const rawAction = String(req.body?.action || "verify_email").trim() as OtpAction;
+    const code = String(req.body?.code || "").trim().replace(/\s+/g, "");
+
+    if (!isValidEmailAddress(email) || !VALID_OTP_ACTIONS.has(rawAction)) {
+      return res.status(400).json({ error: "Invalid verification request" });
+    }
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: "Enter the 6-digit verification code" });
+    }
+
+    const challengeKey = `${email}:${rawAction}`;
+    const record = otpChallenges.get(challengeKey);
+    if (!record) {
+      return res.status(400).json({ error: "No active verification code found. Please request a new code." });
+    }
+    if (Date.now() > record.expiresAt) {
+      otpChallenges.delete(challengeKey);
+      return res.status(400).json({ error: "Verification code expired. Please request a new code." });
+    }
+    if (record.attempts >= OTP_MAX_ATTEMPTS) {
+      otpChallenges.delete(challengeKey);
+      return res.status(429).json({ error: "Too many incorrect attempts. Please request a new code." });
+    }
+
+    const candidateHash = hashOtpCode(email, rawAction, code);
+    const a = Buffer.from(record.codeHash, "hex");
+    const b = Buffer.from(candidateHash, "hex");
+    const matched = a.length === b.length && crypto.timingSafeEqual(a, b);
+
+    if (!matched) {
+      record.attempts += 1;
+      const remaining = Math.max(0, OTP_MAX_ATTEMPTS - record.attempts);
+      return res.status(400).json({
+        error: remaining > 0
+          ? `Incorrect code (${remaining} attempts remaining).`
+          : "Too many incorrect attempts. Please request a new code.",
+      });
+    }
+
+    otpChallenges.delete(challengeKey);
+    const verificationToken = createSignedOtpToken(email, rawAction, record.uid);
+    return res.json({
+      success: true,
+      verified: true,
+      verificationToken,
+    });
+  } catch (error) {
+    console.error("OTP verify error:", error);
+    return res.status(500).json({ error: "Could not verify code right now." });
+  }
 });
 
 app.post("/api/r2-presign", async (req: Request, res: Response) => {
@@ -79,7 +437,7 @@ app.post("/api/r2-presign", async (req: Request, res: Response) => {
 
     const key = String(req.body?.key || "").replace(/^\/+/, "");
     const contentType = String(req.body?.contentType || "application/octet-stream");
-    const safeKey = /^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/.test(key) && !key.includes("..");
+    const safeKey = /^[A-Za-z0-9/_-]+\/[A-Za-z0-9._-]+$/.test(key) && !key.includes("..");
 
     if (!safeKey) {
       return res.status(400).json({ error: "Invalid upload key" });
@@ -93,7 +451,10 @@ app.post("/api/r2-presign", async (req: Request, res: Response) => {
       Key: key,
       ContentType: contentType,
     });
-    const uploadUrl = await getSignedUrl(r2.client, command, { expiresIn: 900 });
+    const uploadUrl = await getSignedUrl(r2.client, command, {
+      expiresIn: 900,
+      unhoistableHeaders: new Set(["x-amz-checksum-crc32", "x-amz-sdk-checksum-algorithm"]),
+    });
     const publicDomain = r2.publicDomain.replace(/\/$/, "");
 
     return res.json({ uploadUrl, publicUrl: `${publicDomain}/${key}` });
@@ -224,107 +585,244 @@ IMPORTANT INSTRUCTIONS FOR YOUR PERSONA:
   }
 });
 
-// Media Upload Endpoint (Cloudflare R2 with Local Disk Fallback)
+// Media Upload Endpoint (Streaming disk-backed Cloudflare R2 with Local Disk Fallback)
 app.post("/api/upload-r2", upload.single("file"), async (req: Request, res: Response) => {
+  const file = req.file;
+  const tempPath = file?.path;
+  const cleanupTemp = () => {
+    if (tempPath && fs.existsSync(tempPath)) {
+      fs.promises.unlink(tempPath).catch(() => {});
+    }
+  };
+
   try {
-    const file = req.file;
-    if (!file) {
+    if (!file || !tempPath) {
       return res.status(400).json({ error: "No file uploaded" });
     }
 
-    const pathPrefix = String(req.body?.pathPrefix || "media").replace(/[^a-zA-Z0-9_-]/g, "") || "media";
+    const pathPrefix = String(req.body?.pathPrefix || "media").replace(/[^a-zA-Z0-9_/-]/g, "").replace(/\.\./g, "").replace(/^\/+|\/+$/g, "") || "media";
     let extension =
       file.originalname && file.originalname.includes(".")
-        ? (file.originalname.split(".").pop() || "bin").toLowerCase()
-        : (file.mimetype?.split("/")[1] || "bin").toLowerCase();
+        ? (file.originalname.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "")
+        : (file.mimetype?.split("/")[1] || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-    if (extension === "blob" || extension === "bin" || extension === "octet-stream") {
+    if (!extension || extension === "blob" || extension === "bin" || extension === "octetstream") {
       if (file.mimetype?.startsWith("video/")) extension = "mp4";
+      else if (file.mimetype?.startsWith("audio/")) extension = "m4a";
       else if (file.mimetype?.startsWith("image/")) extension = "jpg";
       else extension = "mp4";
     }
 
-    const key = `${pathPrefix}/${Date.now()}_${Math.random().toString(36).substring(7)}.${extension}`;
+    const key = `${pathPrefix}/${Date.now()}_${Math.random().toString(36).substring(2, 10)}.${extension}`;
 
-    const targetDir = path.join(uploadsDir, pathPrefix);
-    if (!fs.existsSync(targetDir)) {
-      fs.mkdirSync(targetDir, { recursive: true });
-    }
-    fs.writeFileSync(path.join(uploadsDir, key), file.buffer);
-
-    const host = req.get("host") || `localhost:${PORT}`;
-    const protocol = req.protocol === "https" || req.get("x-forwarded-proto") === "https" ? "https" : "http";
-    const absoluteLocalUrl = `${protocol}://${host}/uploads/${key}`;
+    let contentType = file.mimetype || "application/octet-stream";
+    if (extension === "mp4") contentType = "video/mp4";
+    else if (extension === "webm") contentType = "video/webm";
+    else if (extension === "mov") contentType = "video/quicktime";
+    else if (extension === "m4a") contentType = "audio/mp4";
+    else if (extension === "mp3") contentType = "audio/mpeg";
+    else if (extension === "jpg" || extension === "jpeg") contentType = "image/jpeg";
+    else if (extension === "png") contentType = "image/png";
+    else if (extension === "webp") contentType = "image/webp";
 
     const r2 = getR2Client();
     if (r2) {
-      let contentType = file.mimetype || "application/octet-stream";
-      if (extension === "mp4") contentType = "video/mp4";
-      else if (extension === "webm") contentType = "video/webm";
-      else if (extension === "mov") contentType = "video/quicktime";
-      else if (extension === "jpg" || extension === "jpeg") contentType = "image/jpeg";
-      else if (extension === "png") contentType = "image/png";
-      else if (extension === "webp") contentType = "image/webp";
-
       try {
         await r2.client.send(
           new PutObjectCommand({
             Bucket: r2.bucket,
             Key: key,
-            Body: file.buffer,
+            Body: fs.createReadStream(tempPath),
+            ContentLength: file.size,
             ContentType: contentType,
           })
         );
+        cleanupTemp();
         if (r2.publicDomain && r2.publicDomain.trim().length > 3) {
           const cleanDomain = r2.publicDomain.replace(/\/$/, "");
           const publicUrl = cleanDomain.startsWith("http") ? `${cleanDomain}/${key}` : `https://${cleanDomain}/${key}`;
-          return res.json({ success: true, url: publicUrl, key });
+          return res.json({ success: true, url: publicUrl, key, size: file.size });
         }
       } catch (r2Err) {
-        console.warn("Cloudflare R2 upload error, falling back to local file:", r2Err);
+        console.warn("Cloudflare R2 streaming upload error, falling back to local file:", r2Err);
       }
     }
 
-    return res.json({ success: true, url: absoluteLocalUrl, key });
+    const finalLocalPath = path.join(uploadsDir, key);
+    const targetDir = path.dirname(finalLocalPath);
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+    await fs.promises.copyFile(tempPath, finalLocalPath);
+    cleanupTemp();
+
+    const host = req.get("host") || `localhost:${PORT}`;
+    const protocol = req.protocol === "https" || req.get("x-forwarded-proto") === "https" ? "https" : "http";
+    const absoluteLocalUrl = `${protocol}://${host}/uploads/${key}`;
+
+    return res.json({ success: true, url: absoluteLocalUrl, key, size: file.size });
   } catch (error) {
+    cleanupTemp();
     console.error("Upload Error in /api/upload-r2:", error);
     return res.status(500).json({ error: "Failed to upload media" });
   }
 });
 
-// Cloudflare R2 Delete Endpoint
-app.post("/api/delete-r2", async (req: Request, res: Response) => {
+// Cloudflare R2 & Local Upload Delete Endpoint (supports single url/key or batch urls[])
+const handleMediaDelete = async (req: Request, res: Response) => {
   try {
-    const { url, key: rawKey } = req.body || {};
-    const r2 = getR2Client();
-    if (!r2) {
-      return res.status(503).json({ error: "R2 not configured" });
-    }
-
-    let targetKey = rawKey as string | undefined;
-    if (!targetKey && url) {
-      try {
-        const urlObj = new URL(String(url));
-        targetKey = urlObj.pathname.startsWith("/") ? urlObj.pathname.substring(1) : urlObj.pathname;
-      } catch {
-        targetKey = String(url);
+    const { url, key: rawKey, urls } = req.body || {};
+    const targets: string[] = [];
+    if (typeof rawKey === "string" && rawKey.trim()) targets.push(rawKey.trim());
+    if (typeof url === "string" && url.trim()) targets.push(url.trim());
+    if (Array.isArray(urls)) {
+      for (const item of urls) {
+        if (typeof item === "string" && item.trim()) targets.push(item.trim());
       }
     }
 
-    if (!targetKey) {
+    if (targets.length === 0) {
       return res.status(400).json({ error: "Missing key or URL" });
     }
 
-    await r2.client.send(
-      new DeleteObjectCommand({
-        Bucket: r2.bucket,
-        Key: targetKey,
-      })
-    );
-    return res.json({ success: true, deletedKey: targetKey });
+    const r2 = getR2Client();
+    const deletedKeys: string[] = [];
+
+    for (const rawTarget of targets.slice(0, 20)) {
+      let targetKey = rawTarget;
+      let isLocalUpload = false;
+      if (/^https?:\/\//i.test(rawTarget)) {
+        try {
+          const urlObj = new URL(rawTarget);
+          const pathname = urlObj.pathname.startsWith("/") ? urlObj.pathname.substring(1) : urlObj.pathname;
+          if (pathname.startsWith("uploads/")) {
+            targetKey = pathname.substring("uploads/".length);
+            isLocalUpload = true;
+          } else {
+            targetKey = pathname;
+          }
+        } catch {
+          continue;
+        }
+      }
+
+      targetKey = targetKey.replace(/^\/+/, "");
+      if (!targetKey || targetKey.includes("..")) continue;
+
+      if (isLocalUpload) {
+        const localFile = path.resolve(uploadsDir, targetKey);
+        if (localFile.startsWith(uploadsDir) && fs.existsSync(localFile)) {
+          await fs.promises.unlink(localFile).catch(() => {});
+          deletedKeys.push(targetKey);
+        }
+        continue;
+      }
+
+      if (r2) {
+        try {
+          await r2.client.send(
+            new DeleteObjectCommand({
+              Bucket: r2.bucket,
+              Key: targetKey,
+            })
+          );
+          deletedKeys.push(targetKey);
+        } catch (err) {
+          console.warn("R2 object delete error for key:", targetKey, err);
+        }
+      }
+    }
+
+    return res.json({
+      success: true,
+      deletedKeys,
+      r2Configured: Boolean(r2),
+    });
   } catch (error) {
     console.error("Cloudflare R2 Delete Error:", error);
-    return res.status(500).json({ error: "Failed to delete from Cloudflare R2" });
+    return res.status(500).json({ error: "Failed to delete media objects" });
+  }
+};
+
+app.post("/api/delete-r2", handleMediaDelete);
+app.post("/api/delete-media", handleMediaDelete);
+
+const walkUploadsStats = (dir: string): { count: number; totalBytes: number; recentFiles: Array<{ path: string; size: number; modifiedAt: string }> } => {
+  let count = 0;
+  let totalBytes = 0;
+  const recentFiles: Array<{ path: string; size: number; modifiedAt: string }> = [];
+  if (!fs.existsSync(dir)) return { count, totalBytes, recentFiles };
+
+  const stack = [dir];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const fullPath = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(fullPath);
+      } else if (entry.isFile()) {
+        try {
+          const stat = fs.statSync(fullPath);
+          count += 1;
+          totalBytes += stat.size;
+          const relPath = path.relative(uploadsDir, fullPath).replace(/\\/g, "/");
+          recentFiles.push({
+            path: `/uploads/${relPath}`,
+            size: stat.size,
+            modifiedAt: stat.mtime.toISOString(),
+          });
+        } catch {}
+      }
+    }
+  }
+  recentFiles.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+  return { count, totalBytes, recentFiles: recentFiles.slice(0, 50) };
+};
+
+app.get("/api/r2-status", (_req: Request, res: Response) => {
+  const r2 = getR2Client();
+  const stats = walkUploadsStats(uploadsDir);
+  return res.json({
+    r2Configured: Boolean(r2),
+    bucket: r2?.bucket || null,
+    publicDomain: r2?.publicDomain || null,
+    localUploadsCount: stats.count,
+    localUploadsBytes: stats.totalBytes,
+  });
+});
+
+app.get("/api/admin/uploads", (_req: Request, res: Response) => {
+  const r2 = getR2Client();
+  const stats = walkUploadsStats(uploadsDir);
+  return res.json({
+    r2Configured: Boolean(r2),
+    bucket: r2?.bucket || null,
+    publicDomain: r2?.publicDomain || null,
+    ...stats,
+  });
+});
+
+app.post("/api/admin/clear-uploads", async (_req: Request, res: Response) => {
+  try {
+    let removedFiles = 0;
+    if (fs.existsSync(uploadsDir)) {
+      const entries = await fs.promises.readdir(uploadsDir);
+      for (const entry of entries) {
+        const target = path.join(uploadsDir, entry);
+        await fs.promises.rm(target, { recursive: true, force: true });
+        removedFiles += 1;
+      }
+    }
+    return res.json({ success: true, removedEntries: removedFiles });
+  } catch (err) {
+    console.error("Failed clearing local uploads:", err);
+    return res.status(500).json({ error: "Failed to clear uploads" });
   }
 });
 
@@ -375,6 +873,469 @@ app.post("/api/apply", (req: Request, res: Response) => {
   }
 });
 
+// =========================================================================
+// Secret Photo Lab API Proxy (BD default, photos + videos + related + HLS)
+// Upstream URL is strictly server-side and never exposed to the client.
+// =========================================================================
+const PHOTO_LAB_UPSTREAM = (process.env.PHOTO_LAB_UPSTREAM_URL || "https://ennvo-api.vercel.app/api").replace(/\/+$/, "");
+const photoLabCache = new Map<string, { expiresAt: number; payload: unknown }>();
+const PHOTO_LAB_CACHE_TTL_MS = 3 * 60 * 1000;
+
+function setPhotoLabCache(key: string, payload: unknown) {
+  if (photoLabCache.size > 80) {
+    const firstKey = photoLabCache.keys().next().value;
+    if (firstKey) photoLabCache.delete(firstKey);
+  }
+  photoLabCache.set(key, { expiresAt: Date.now() + PHOTO_LAB_CACHE_TTL_MS, payload });
+}
+
+interface RawEnnvoPin {
+  id?: string;
+  title?: string;
+  description?: string;
+  image?: string;
+  medium?: string;
+  small?: string;
+  thumbnail?: string;
+  width?: number;
+  height?: number;
+  dominantColor?: string;
+  pinUrl?: string;
+  sourceUrl?: string | null;
+  domain?: string;
+  isVideo?: boolean;
+  video?: { hls?: string; width?: number; height?: number; durationMs?: number } | null;
+  pinner?: { name?: string; username?: string } | null;
+  board?: { name?: string } | null;
+}
+
+async function fetchPhotoLabUpstream(
+  endpointPath: string,
+  timeoutMs = 7000
+): Promise<Record<string, unknown> | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(`${PHOTO_LAB_UPSTREAM}${endpointPath}`, {
+      headers: { "Accept": "application/json", "X-Region": PHOTO_LAB_DEFAULT_REGION },
+      signal: controller.signal,
+    });
+    if (!resp.ok) return null;
+    return (await resp.json()) as Record<string, unknown>;
+  } catch (err) {
+    console.warn("Photo Lab upstream notice:", err instanceof Error ? err.message : "timeout");
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function mapPinList(rawItems: unknown, fallbackCat: Exclude<PhotoLabItem["category"], never>): PhotoLabItem[] {
+  if (!Array.isArray(rawItems)) return [];
+  const seen = new Set<string>();
+  const mapped: PhotoLabItem[] = [];
+  for (const raw of rawItems) {
+    const item = mapEnnvoLabPin(raw as RawEnnvoPin, fallbackCat);
+    if (item && !seen.has(item.id)) {
+      seen.add(item.id);
+      mapped.push(item);
+    }
+  }
+  return mapped;
+}
+
+app.get("/api/photo-lab/featured", async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "public, max-age=120");
+  const category = normalizePhotoCategory(req.query.category);
+  const media = normalizePhotoMediaFilter(req.query.media);
+  const cursor = String(req.query.cursor || "").trim().slice(0, 120);
+  const cacheKey = `featured:${PHOTO_LAB_DEFAULT_REGION}:${category}:${media}:${cursor}`;
+  const cached = photoLabCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return res.json(cached.payload);
+  }
+
+  const preset = PHOTO_CATEGORIES.find((c) => c.id === category);
+  const effectiveMedia = media !== "all" ? media : preset?.media || "all";
+  const fallbackCat = category === "all" || category === "saved" ? "bangladesh" : category;
+
+  // Bangladesh-default discovery mix: combine curated BD aesthetic search with home feed on first load
+  let endpoint = "";
+  if (category === "all" && effectiveMedia === "all" && !cursor) {
+    const [bdRes, homeRes] = await Promise.all([
+      fetchPhotoLabUpstream(`/search?q=${encodeURIComponent("bangladesh aesthetic photography")}&limit=24&media=all`),
+      fetchPhotoLabUpstream(`/home?limit=24&cursor=0`),
+    ]);
+    const bdItems = mapPinList(bdRes?.items, "bangladesh");
+    const homeItems = mapPinList(homeRes?.items, "aesthetic");
+    const merged: PhotoLabItem[] = [];
+    const seen = new Set<string>();
+    const maxLen = Math.max(bdItems.length, homeItems.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      for (const candidate of [bdItems[i], homeItems[i]]) {
+        if (candidate && !seen.has(candidate.id)) {
+          seen.add(candidate.id);
+          merged.push(candidate);
+        }
+      }
+    }
+    if (merged.length > 0) {
+      const payload = {
+        items: merged,
+        source: "live",
+        region: PHOTO_LAB_DEFAULT_REGION,
+        cursor: String(homeRes?.cursor || "1"),
+        hasMore: Boolean(homeRes?.hasMore ?? true),
+      };
+      setPhotoLabCache(cacheKey, payload);
+      return res.json(payload);
+    }
+  } else {
+    const q = preset?.query || "bangladesh aesthetic photography";
+    endpoint = category === "all" && effectiveMedia === "all"
+      ? `/home?limit=24&cursor=${encodeURIComponent(cursor || "1")}`
+      : `/search?q=${encodeURIComponent(q)}&limit=24&media=${effectiveMedia}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+
+    const data = await fetchPhotoLabUpstream(endpoint);
+    const items = mapPinList(data?.items, fallbackCat);
+    if (items.length > 0) {
+      const payload = {
+        items,
+        source: "live",
+        region: PHOTO_LAB_DEFAULT_REGION,
+        cursor: data?.cursor ? String(data.cursor) : "",
+        hasMore: Boolean(data?.hasMore ?? Boolean(data?.cursor)),
+      };
+      setPhotoLabCache(cacheKey, payload);
+      return res.json(payload);
+    }
+  }
+
+  const items = filterCuratedPhotos(CURATED_PHOTO_LAB_ITEMS, "", category, effectiveMedia);
+  return res.json({ items, source: "curated", region: PHOTO_LAB_DEFAULT_REGION, cursor: "", hasMore: false });
+});
+
+app.get("/api/photo-lab/search", async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "public, max-age=60");
+  const query = sanitizePhotoQuery(req.query.q);
+  const category = normalizePhotoCategory(req.query.category);
+  const media = normalizePhotoMediaFilter(req.query.media);
+  const cursor = String(req.query.cursor || "").trim().slice(0, 120);
+  const preset = PHOTO_CATEGORIES.find((c) => c.id === category);
+  const effectiveMedia = media !== "all" ? media : preset?.media || "all";
+  const effectiveQuery = query || preset?.query || "bangladesh aesthetic";
+  const fallbackCat = category === "all" || category === "saved" ? "aesthetic" : category;
+
+  const cacheKey = `search:${PHOTO_LAB_DEFAULT_REGION}:${effectiveQuery.toLowerCase()}:${effectiveMedia}:${cursor}`;
+  const cached = photoLabCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return res.json(cached.payload);
+  }
+
+  const endpoint = `/search?q=${encodeURIComponent(effectiveQuery)}&limit=24&media=${effectiveMedia}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+  const data = await fetchPhotoLabUpstream(endpoint);
+  const items = mapPinList(data?.items, fallbackCat);
+  if (items.length > 0) {
+    const payload = {
+      items,
+      source: "live",
+      region: PHOTO_LAB_DEFAULT_REGION,
+      query,
+      cursor: data?.cursor ? String(data.cursor) : "",
+      hasMore: Boolean(data?.hasMore ?? Boolean(data?.cursor)),
+    };
+    setPhotoLabCache(cacheKey, payload);
+    return res.json(payload);
+  }
+
+  const fallbackItems = filterCuratedPhotos(CURATED_PHOTO_LAB_ITEMS, query, category, effectiveMedia);
+  return res.json({ items: fallbackItems, source: "curated", region: PHOTO_LAB_DEFAULT_REGION, query, cursor: "", hasMore: false });
+});
+
+app.get("/api/photo-lab/suggest", async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "public, max-age=120");
+  const q = sanitizePhotoQuery(req.query.q);
+  if (!q || q.length < 2) {
+    return res.json({ suggestions: [] });
+  }
+  const cacheKey = `suggest:${q.toLowerCase()}`;
+  const cached = photoLabCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return res.json(cached.payload);
+  }
+  const data = await fetchPhotoLabUpstream(`/suggest?q=${encodeURIComponent(q)}&limit=8`, 4000);
+  const suggestions = Array.isArray(data?.suggestions)
+    ? (data.suggestions as Array<{ text?: string; label?: string; image?: string }>)
+        .filter((s) => typeof s?.text === "string" && s.text.trim())
+        .slice(0, 8)
+        .map((s) => ({ text: s.text!.trim(), label: s.label || "", image: s.image || "" }))
+    : [];
+  const payload = { suggestions };
+  setPhotoLabCache(cacheKey, payload);
+  return res.json(payload);
+});
+
+app.get("/api/photo-lab/trending", async (_req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "public, max-age=300");
+  const cacheKey = "trending:BD";
+  const cached = photoLabCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return res.json(cached.payload);
+  }
+  const data = await fetchPhotoLabUpstream("/trending", 4000);
+  const bdDefaults = ["bangladesh aesthetic", "dhaka rain", "coxs bazar sunset", "sylhet green hills", "desi street style", "aesthetic video"];
+  const raw = Array.isArray(data?.trending) ? (data.trending as string[]).slice(0, 12) : [];
+  const merged = Array.from(new Set([...bdDefaults, ...raw])).slice(0, 16);
+  const payload = { trending: merged, region: PHOTO_LAB_DEFAULT_REGION };
+  setPhotoLabCache(cacheKey, payload);
+  return res.json(payload);
+});
+
+app.get("/api/photo-lab/related", async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "public, max-age=120");
+  const q = sanitizePhotoQuery(req.query.q) || "bangladesh aesthetic";
+  const exclude = String(req.query.exclude || "").trim().slice(0, 160);
+  const limit = Math.max(6, Math.min(24, Number(req.query.limit || 14) || 14));
+  const cacheKey = `related:${q.toLowerCase()}:${exclude}:${limit}`;
+  const cached = photoLabCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return res.json(cached.payload);
+  }
+  const data = await fetchPhotoLabUpstream(
+    `/related?q=${encodeURIComponent(q)}${exclude ? `&exclude=${encodeURIComponent(exclude)}` : ""}&limit=${limit}`
+  );
+  let items = mapPinList(data?.items, "aesthetic");
+  if (items.length < 4) {
+    const fallback = await fetchPhotoLabUpstream(`/search?q=${encodeURIComponent(q)}&limit=${limit}`);
+    items = mapPinList(fallback?.items, "aesthetic").filter((p) => p.id !== exclude);
+  }
+  const payload = { items, query: q };
+  setPhotoLabCache(cacheKey, payload);
+  return res.json(payload);
+});
+
+app.get("/api/photo-lab/image", async (req: Request, res: Response) => {
+  const target = String(req.query.url || "").trim();
+  if (!target) return res.status(400).send("Missing url");
+  if (target.startsWith("/images/photo-lab/")) {
+    const filename = path.basename(target);
+    const localFile = path.join(process.cwd(), "public", "images", "photo-lab", filename);
+    if (fs.existsSync(localFile)) return res.sendFile(localFile);
+    return res.status(404).send("Not found");
+  }
+  if (!isAllowedPhotoProxyHost(target)) {
+    return res.status(403).send("Host not allowed");
+  }
+  try {
+    const upstream = await fetch(target, { headers: { Referer: "https://www.pinterest.com/" } });
+    if (!upstream.ok) return res.status(502).send("Upstream error");
+    const contentType = upstream.headers.get("content-type") || "image/jpeg";
+    if (!contentType.startsWith("image/")) return res.status(400).send("Invalid content");
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    return res.send(buffer);
+  } catch {
+    return res.status(502).send("Could not load image");
+  }
+});
+
+app.get("/api/photo-lab/download", async (req: Request, res: Response) => {
+  const target = String(req.query.url || "").trim();
+  const safeName = String(req.query.name || "ennvo-photo").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "ennvo-photo";
+  if (!target) return res.status(400).send("Missing url");
+  if (target.startsWith("/images/photo-lab/")) {
+    const filename = path.basename(target);
+    const localFile = path.join(process.cwd(), "public", "images", "photo-lab", filename);
+    if (fs.existsSync(localFile)) {
+      res.setHeader("Content-Disposition", `attachment; filename="${safeName}.jpg"`);
+      return res.sendFile(localFile);
+    }
+    return res.status(404).send("Not found");
+  }
+  if (!isAllowedPhotoProxyHost(target)) return res.status(403).send("Host not allowed");
+  try {
+    const upstream = await fetch(target, { headers: { Referer: "https://www.pinterest.com/" } });
+    if (!upstream.ok) return res.status(502).send("Download error");
+    const contentType = upstream.headers.get("content-type") || "image/jpeg";
+    const ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Disposition", `attachment; filename="${safeName}.${ext}"`);
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    return res.send(buffer);
+  } catch {
+    return res.status(502).send("Could not download image");
+  }
+});
+
+app.get("/api/photo-lab/hls", async (req: Request, res: Response) => {
+  const target = String(req.query.url || "").trim();
+  if (!target || !isAllowedPhotoProxyHost(target)) {
+    return res.status(403).send("Host not allowed");
+  }
+  try {
+    const upstream = await fetch(`${PHOTO_LAB_UPSTREAM}/hls?url=${encodeURIComponent(target)}`);
+    if (!upstream.ok) return res.status(502).send("Video stream unavailable");
+    const contentType = upstream.headers.get("content-type") || "";
+    if (contentType.includes("mpegurl") || target.toLowerCase().includes(".m3u8")) {
+      const playlist = await upstream.text();
+      // Rewrite upstream /api/hls?url= references to our own secret proxy route
+      const rewritten = playlist.replace(/\/api\/hls\?url=/g, "/api/photo-lab/hls?url=");
+      res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+      res.setHeader("Cache-Control", "public, max-age=300");
+      return res.send(rewritten);
+    }
+    res.setHeader("Content-Type", contentType || "video/mp2t");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    return res.send(buffer);
+  } catch {
+    return res.status(502).send("Could not stream video");
+  }
+});
+
+app.get("/api/photo-lab/video", async (req: Request, res: Response) => {
+  const target = String(req.query.url || "").trim();
+  const safeName = String(req.query.name || "ennvo-video").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "ennvo-video";
+  const download = String(req.query.download || "") === "1";
+  if (!target || !isAllowedPhotoProxyHost(target)) {
+    return res.status(403).send("Host not allowed");
+  }
+  try {
+    const upstream = await fetch(`${PHOTO_LAB_UPSTREAM}/video?url=${encodeURIComponent(target)}&name=${encodeURIComponent(safeName)}`);
+    if (!upstream.ok) return res.status(502).send("Video unavailable");
+    res.setHeader("Content-Type", upstream.headers.get("content-type") || "video/mp4");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    if (download) {
+      res.setHeader("Content-Disposition", `attachment; filename="${safeName}.mp4"`);
+    } else {
+      res.setHeader("Content-Disposition", "inline");
+    }
+    const len = upstream.headers.get("content-length");
+    if (len) res.setHeader("Content-Length", len);
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    return res.send(buffer);
+  } catch {
+    return res.status(502).send("Could not load video");
+  }
+});
+
+// =========================================================================
+// Secret Song Lab Full-Length Music Proxy (BD default: Bangla & Hindi 320kbps)
+// =========================================================================
+const MUSIC_LAB_UPSTREAM = (process.env.MUSIC_LAB_UPSTREAM_URL || "https://saavn.sumit.co/api").replace(/\/+$/, "");
+const songLabCache = new Map<string, { expiresAt: number; items: SongLabTrack[]; source: "live" | "curated" }>();
+const SONG_LAB_CACHE_TTL_MS = 10 * 60 * 1000;
+
+async function fetchFullLengthSongs(
+  term: string,
+  fallbackCategory: Exclude<SongLabCategory, "all" | "saved" | "studio">,
+  limit = 22
+): Promise<{ items: SongLabTrack[]; source: "live" | "curated" }> {
+  const cacheKey = `full:${SONG_LAB_DEFAULT_REGION}:${fallbackCategory}:${term.toLowerCase()}:${limit}`;
+  const cached = songLabCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { items: cached.items, source: cached.source };
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6500);
+  try {
+    // 1. Primary: Full-length 320kbps Bangla/Hindi/Global tracks
+    const saavnUrl = `${MUSIC_LAB_UPSTREAM}/search/songs?query=${encodeURIComponent(term)}&limit=${Math.min(30, Math.max(8, limit))}`;
+    const resp = await fetch(saavnUrl, { signal: controller.signal });
+    if (resp.ok) {
+      const json = (await resp.json()) as { data?: { results?: Array<Record<string, unknown>> } };
+      const rawResults = json?.data?.results || [];
+      const items = rawResults
+        .map((r) => mapSaavnTrack(r as Parameters<typeof mapSaavnTrack>[0], fallbackCategory))
+        .filter((t): t is SongLabTrack => t !== null);
+      if (items.length > 0) {
+        if (songLabCache.size > 60) {
+          const firstKey = songLabCache.keys().next().value;
+          if (firstKey) songLabCache.delete(firstKey);
+        }
+        songLabCache.set(cacheKey, { expiresAt: Date.now() + SONG_LAB_CACHE_TTL_MS, items, source: "live" });
+        return { items, source: "live" };
+      }
+    }
+  } catch (err) {
+    console.warn("Song Lab primary upstream unavailable, trying fallback:", err instanceof Error ? err.message : "timeout");
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  // 2. Fallback: iTunes BD storefront
+  try {
+    const itunesUrl = `https://itunes.apple.com/search?media=music&entity=song&country=BD&limit=${Math.min(24, limit)}&term=${encodeURIComponent(term)}`;
+    const resp = await fetch(itunesUrl);
+    if (resp.ok) {
+      const data = (await resp.json()) as { results?: Array<Record<string, unknown>> };
+      const items = (data.results || [])
+        .map((r) => mapItunesTrack(r as Parameters<typeof mapItunesTrack>[0], fallbackCategory))
+        .filter((t): t is SongLabTrack => t !== null);
+      if (items.length > 0) {
+        songLabCache.set(cacheKey, { expiresAt: Date.now() + SONG_LAB_CACHE_TTL_MS, items, source: "live" });
+        return { items, source: "live" };
+      }
+    }
+  } catch {}
+
+  return { items: LOCAL_CURATED_TRACKS, source: "curated" };
+}
+
+app.get("/api/song-lab/featured", async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "public, max-age=180");
+  const rawCat = normalizeSongLabCategory(req.query.category);
+  const category = rawCat === "all" || rawCat === "saved" || rawCat === "studio" ? "bangla" : rawCat;
+
+  if (rawCat === "all") {
+    // Mix crisp modern Bangla + Hindi trending artists for default Bangladesh experience
+    const [bangla, hindi, pritom] = await Promise.all([
+      fetchFullLengthSongs("tahsan", "bangla", 10),
+      fetchFullLengthSongs("arijit singh", "hindi", 12),
+      fetchFullLengthSongs("pritom hasan", "bangla", 10),
+    ]);
+    const merged: SongLabTrack[] = [];
+    const seen = new Set<string>();
+    const maxLen = Math.max(bangla.items.length, hindi.items.length, pritom.items.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      for (const candidate of [bangla.items[i], hindi.items[i], pritom.items[i]]) {
+        if (candidate && !seen.has(candidate.id)) {
+          seen.add(candidate.id);
+          merged.push(candidate);
+        }
+      }
+    }
+    return res.json({
+      items: merged.length > 0 ? merged : LOCAL_CURATED_TRACKS,
+      source: merged.length > 0 ? "live" : "curated",
+      region: SONG_LAB_DEFAULT_REGION,
+      category: rawCat,
+    });
+  }
+
+  const preset = SONG_LAB_CATEGORIES.find((c) => c.id === rawCat);
+  const term = preset?.query || "tahsan";
+  const result = await fetchFullLengthSongs(term, category, 24);
+  return res.json({ items: result.items, source: result.source, region: SONG_LAB_DEFAULT_REGION, category: rawCat });
+});
+
+app.get("/api/song-lab/search", async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "public, max-age=120");
+  const query = normalizeSongLabQuery(req.query.q);
+  const rawCat = normalizeSongLabCategory(req.query.category);
+  const category = rawCat === "all" || rawCat === "saved" || rawCat === "studio" ? "bangla" : rawCat;
+  if (!query) {
+    const preset = SONG_LAB_CATEGORIES.find((c) => c.id === rawCat);
+    const result = await fetchFullLengthSongs(preset?.query || "bangla romantic hit songs", category, 22);
+    return res.json({ items: result.items, source: result.source, region: SONG_LAB_DEFAULT_REGION, query: "" });
+  }
+  const result = await fetchFullLengthSongs(query, category, 24);
+  return res.json({ items: result.items, source: result.source, region: SONG_LAB_DEFAULT_REGION, query });
+});
+
 // Static content pages (/about, /landing, /help, /apply, /privacy, /blog/...)
 const STATIC_PAGE_NAMES = ["about", "apply", "help", "support", "contact", "privacy", "terms", "trust", "press", "landing"];
 const staticPagesRoot = () => path.join(process.cwd(), process.env.NODE_ENV === "production" ? "dist" : "public");
@@ -382,7 +1343,10 @@ const staticPagesRoot = () => path.join(process.cwd(), process.env.NODE_ENV === 
 STATIC_PAGE_NAMES.forEach((page) => {
   app.get([`/${page}`, `/${page}.html`], (_req: Request, res: Response) => {
     const file = path.join(staticPagesRoot(), `${page}.html`);
-    if (fs.existsSync(file)) return res.sendFile(file);
+    if (fs.existsSync(file)) {
+      res.setHeader("Cache-Control", "public, max-age=120");
+      return res.sendFile(file);
+    }
     return res.status(404).send("Page not found");
   });
 });

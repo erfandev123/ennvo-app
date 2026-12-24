@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { User as AppUser } from './types';
 import { persist, trimChatCache, trimReelsCache } from './utils/persist';
 
-export type PageType = 'home' | 'search' | 'reels' | 'messages' | 'notifications' | 'create' | 'profile' | 'settings' | 'edit-profile' | 'admin';
+export type PageType = 'home' | 'search' | 'reels' | 'messages' | 'notifications' | 'create' | 'profile' | 'settings' | 'edit-profile' | 'admin' | 'song-lab' | 'photo-lab';
 
 export type Media = {
   type: 'post' | 'reel' | 'image' | 'video' | 'album';
@@ -119,6 +119,8 @@ type AppState = {
   setUploadTask: (task: any) => void;
   selectedCreateSong: any | null;
   setSelectedCreateSong: (song: any | null) => void;
+  selectedCreatePhoto: { url: string; title?: string; photographer?: string } | null;
+  setSelectedCreatePhoto: (photo: { url: string; title?: string; photographer?: string } | null) => void;
   selectedCreateMode: 'reel' | 'post' | 'story' | null;
   setSelectedCreateMode: (mode: 'reel' | 'post' | 'story' | null) => void;
   activeCallState: {
@@ -203,6 +205,12 @@ const URL_PAGE_MAP: Record<string, PageType> = {
   settings: 'settings',
   'edit-profile': 'edit-profile',
   admin: 'admin',
+  'song-lab': 'song-lab',
+  songlab: 'song-lab',
+  music: 'song-lab',
+  'photo-lab': 'photo-lab',
+  photolab: 'photo-lab',
+  photos: 'photo-lab',
 };
 
 const pageFromPath = (raw?: string): PageType | null => {
@@ -594,6 +602,8 @@ export const useAppStore = create<AppState>((set) => ({
   setUploadTask: (task) => set((state) => ({ uploadTask: typeof task === 'function' ? task(state.uploadTask) : task })),
   selectedCreateSong: null,
   setSelectedCreateSong: (song) => set({ selectedCreateSong: song }),
+  selectedCreatePhoto: null,
+  setSelectedCreatePhoto: (photo) => set({ selectedCreatePhoto: photo }),
   selectedCreateMode: null,
   setSelectedCreateMode: (mode) => set({ selectedCreateMode: mode }),
   activeCallState: null,
