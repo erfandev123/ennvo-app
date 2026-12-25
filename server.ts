@@ -22,6 +22,7 @@ import {
   encodePhotoLabCursor,
   decodePhotoLabCursor,
   interleaveMediaItems,
+  parseByteRangeHeader,
   type PhotoLabItem,
 } from "./src/utils/photoLab";
 import {
@@ -48,7 +49,8 @@ const PORT =
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.header("Access-Control-Allow-Origin", "*");
   res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
+  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, Range");
+  res.header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Range, Content-Length, Content-Disposition");
   if (req.method === "OPTIONS") {
     return res.sendStatus(200);
   }
@@ -882,6 +884,9 @@ app.post("/api/apply", (req: Request, res: Response) => {
 const PHOTO_LAB_UPSTREAM = (process.env.PHOTO_LAB_UPSTREAM_URL || "https://ennvo-api.vercel.app/api").replace(/\/+$/, "");
 const photoLabCache = new Map<string, { expiresAt: number; payload: unknown }>();
 const PHOTO_LAB_CACHE_TTL_MS = 3 * 60 * 1000;
+const photoLabMediaCache = new Map<string, { expiresAt: number; contentType: string; buffer: Buffer }>();
+const PHOTO_LAB_MEDIA_TTL_MS = 5 * 60 * 1000;
+const MAX_MEDIA_CACHE_BYTES = 15 * 1024 * 1024;
 
 function setPhotoLabCache(key: string, payload: unknown) {
   if (photoLabCache.size > 80) {
@@ -889,6 +894,42 @@ function setPhotoLabCache(key: string, payload: unknown) {
     if (firstKey) photoLabCache.delete(firstKey);
   }
   photoLabCache.set(key, { expiresAt: Date.now() + PHOTO_LAB_CACHE_TTL_MS, payload });
+}
+
+function setPhotoLabMediaCache(key: string, contentType: string, buffer: Buffer) {
+  if (buffer.length > MAX_MEDIA_CACHE_BYTES) return;
+  if (photoLabMediaCache.size >= 12) {
+    const firstKey = photoLabMediaCache.keys().next().value;
+    if (firstKey) photoLabMediaCache.delete(firstKey);
+  }
+  photoLabMediaCache.set(key, { expiresAt: Date.now() + PHOTO_LAB_MEDIA_TTL_MS, contentType, buffer });
+}
+
+function sendRangedBuffer(
+  req: Request,
+  res: Response,
+  buffer: Buffer,
+  contentType: string,
+  cacheControl = "public, max-age=3600"
+) {
+  res.setHeader("Content-Type", contentType);
+  res.setHeader("Cache-Control", cacheControl);
+  res.setHeader("Accept-Ranges", "bytes");
+
+  const rawRange = Array.isArray(req.headers.range) ? req.headers.range[0] : req.headers.range;
+  const parsed = parseByteRangeHeader(rawRange, buffer.length);
+  if (parsed === "unsatisfiable") {
+    res.setHeader("Content-Range", `bytes */${buffer.length}`);
+    return res.status(416).end();
+  }
+  if (parsed) {
+    res.status(206);
+    res.setHeader("Content-Range", `bytes ${parsed.start}-${parsed.end}/${buffer.length}`);
+    res.setHeader("Content-Length", String(parsed.length));
+    return res.send(buffer.subarray(parsed.start, parsed.end + 1));
+  }
+  res.setHeader("Content-Length", String(buffer.length));
+  return res.status(200).send(buffer);
 }
 
 interface RawEnnvoPin {
@@ -1368,14 +1409,27 @@ app.get("/api/photo-lab/download", async (req: Request, res: Response) => {
     const upstream = await fetch(target, { headers: { Referer: "https://www.pinterest.com/" } });
     if (!upstream.ok) return res.status(502).send("Download error");
     const contentType = upstream.headers.get("content-type") || "image/jpeg";
-    const ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
+    if (contentType.includes("text/html")) return res.status(400).send("Invalid media");
+    const lowerUrl = target.toLowerCase();
+    const ext = contentType.includes("mp4") || lowerUrl.includes(".mp4")
+      ? "mp4"
+      : contentType.includes("webm")
+      ? "webm"
+      : contentType.includes("png")
+      ? "png"
+      : contentType.includes("webp")
+      ? "webp"
+      : contentType.includes("gif")
+      ? "gif"
+      : "jpg";
+    const buffer = Buffer.from(await upstream.arrayBuffer());
     res.setHeader("Content-Type", contentType);
     res.setHeader("Content-Disposition", `attachment; filename="${safeName}.${ext}"`);
+    res.setHeader("Content-Length", String(buffer.length));
     res.setHeader("Cache-Control", "public, max-age=3600");
-    const buffer = Buffer.from(await upstream.arrayBuffer());
     return res.send(buffer);
   } catch {
-    return res.status(502).send("Could not download image");
+    return res.status(502).send("Could not download media");
   }
 });
 
@@ -1385,21 +1439,27 @@ app.get("/api/photo-lab/hls", async (req: Request, res: Response) => {
     return res.status(403).send("Host not allowed");
   }
   try {
+    const isPlaylistTarget = target.toLowerCase().includes(".m3u8");
+    const cachedMedia = !isPlaylistTarget ? photoLabMediaCache.get(`hls:${target}`) : undefined;
+    if (cachedMedia && cachedMedia.expiresAt > Date.now()) {
+      return sendRangedBuffer(req, res, cachedMedia.buffer, cachedMedia.contentType);
+    }
+
     const upstream = await fetch(`${PHOTO_LAB_UPSTREAM}/hls?url=${encodeURIComponent(target)}`);
     if (!upstream.ok) return res.status(502).send("Video stream unavailable");
     const contentType = upstream.headers.get("content-type") || "";
-    if (contentType.includes("mpegurl") || target.toLowerCase().includes(".m3u8")) {
+    if (contentType.includes("mpegurl") || isPlaylistTarget) {
       const playlist = await upstream.text();
       // Rewrite upstream /api/hls?url= references to our own secret proxy route
-      const rewritten = playlist.replace(/\/api\/hls\?url=/g, "/api/photo-lab/hls?url=");
+      const rewritten = playlist.replace(/(?:https?:\/\/[^/\s"']+)?\/api\/hls\?url=/g, "/api/photo-lab/hls?url=");
       res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
       res.setHeader("Cache-Control", "public, max-age=300");
       return res.send(rewritten);
     }
-    res.setHeader("Content-Type", contentType || "video/mp2t");
-    res.setHeader("Cache-Control", "public, max-age=3600");
+    const resolvedType = contentType || (target.toLowerCase().includes(".cmfv") || target.toLowerCase().includes(".mp4") ? "video/mp4" : "video/mp2t");
     const buffer = Buffer.from(await upstream.arrayBuffer());
-    return res.send(buffer);
+    setPhotoLabMediaCache(`hls:${target}`, resolvedType, buffer);
+    return sendRangedBuffer(req, res, buffer, resolvedType);
   } catch {
     return res.status(502).send("Could not stream video");
   }
@@ -1413,19 +1473,31 @@ app.get("/api/photo-lab/video", async (req: Request, res: Response) => {
     return res.status(403).send("Host not allowed");
   }
   try {
-    const upstream = await fetch(`${PHOTO_LAB_UPSTREAM}/video?url=${encodeURIComponent(target)}&name=${encodeURIComponent(safeName)}`);
-    if (!upstream.ok) return res.status(502).send("Video unavailable");
-    res.setHeader("Content-Type", upstream.headers.get("content-type") || "video/mp4");
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    if (download) {
-      res.setHeader("Content-Disposition", `attachment; filename="${safeName}.mp4"`);
+    const cacheKey = `vid:${target}`;
+    const cachedMedia = photoLabMediaCache.get(cacheKey);
+    let buffer: Buffer;
+    let resolvedType = "video/mp4";
+
+    if (cachedMedia && cachedMedia.expiresAt > Date.now()) {
+      buffer = cachedMedia.buffer;
+      resolvedType = cachedMedia.contentType;
     } else {
-      res.setHeader("Content-Disposition", "inline");
+      const upstream = await fetch(`${PHOTO_LAB_UPSTREAM}/video?url=${encodeURIComponent(target)}&name=${encodeURIComponent(safeName)}`);
+      if (!upstream.ok) return res.status(502).send("Video unavailable");
+      resolvedType = upstream.headers.get("content-type") || "video/mp4";
+      buffer = Buffer.from(await upstream.arrayBuffer());
+      setPhotoLabMediaCache(cacheKey, resolvedType, buffer);
     }
-    const len = upstream.headers.get("content-length");
-    if (len) res.setHeader("Content-Length", len);
-    const buffer = Buffer.from(await upstream.arrayBuffer());
-    return res.send(buffer);
+
+    if (download) {
+      res.setHeader("Content-Type", resolvedType);
+      res.setHeader("Content-Disposition", `attachment; filename="${safeName}.mp4"`);
+      res.setHeader("Content-Length", String(buffer.length));
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      return res.status(200).send(buffer);
+    }
+    res.setHeader("Content-Disposition", "inline");
+    return sendRangedBuffer(req, res, buffer, resolvedType);
   } catch {
     return res.status(502).send("Could not load video");
   }

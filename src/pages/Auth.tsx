@@ -71,7 +71,13 @@ export default function Auth() {
 
   // Form Fields
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => {
+    try {
+      return localStorage.getItem('ennvo_remember_login') || '';
+    } catch {
+      return '';
+    }
+  });
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [agreeTerms, setAgreeTerms] = useState(true);
@@ -197,7 +203,7 @@ export default function Auth() {
     };
   }, []);
 
-  // Check external redirect login if returning from OAuth
+  // Check external redirect login if returning from OAuth + pre-warm app shells during idle
   useEffect(() => {
     checkRedirectResult()
       .then((user) => {
@@ -206,6 +212,12 @@ export default function Auth() {
         }
       })
       .catch(() => {});
+
+    const timer = window.setTimeout(() => {
+      import('./Reels').catch(() => {});
+      import('./Home').catch(() => {});
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [setCurrentUser]);
 
   // Synchronize SEO metadata

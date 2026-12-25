@@ -737,11 +737,11 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
 
           {/* 1. SINGLE MEDIA (Fixed unified squircle card box matching screenshot) */}
           {post.media.length === 1 && (
-            <div className="relative w-full h-[360px] sm:h-[420px] rounded-[34px] sm:rounded-[40px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 flex items-center justify-center">
+            <div className="relative w-full h-[360px] sm:h-[420px] rounded-[34px] sm:rounded-[40px] overflow-hidden bg-neutral-100 dark:bg-white/[0.04] ring-1 ring-black/5 dark:ring-white/10 flex items-center justify-center">
               {post.type === 'reel' || post.media[0].match(/\.(mp4|webm|mov|ogg|m4v|3gp)($|#|\?)/i) || post.media[0].includes('video') || post.media[0].includes('/reels/') || post.media[0].includes('/stories/') ? (
-                <div className="relative w-full h-full flex items-center justify-center bg-black group/video">
+                <div className="relative w-full h-full flex items-center justify-center bg-neutral-950/85 dark:bg-white/[0.03] group/video">
                   {!isNearScreen ? (
-                    <div className="w-full h-full bg-neutral-900 flex items-center justify-center">
+                    <div className="w-full h-full bg-white/[0.04] flex items-center justify-center">
                       {(post.thumbnailUrl || (post as any).thumbnail) && (
                         <img 
                           src={post.thumbnailUrl || (post as any).thumbnail} 
@@ -811,7 +811,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
               {post.media.map((imgUrl, idx) => (
                 <div 
                   key={idx} 
-                  className="relative h-full min-h-0 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                  className="relative h-full min-h-0 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-white/[0.04] ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewingMedia({ type: 'post', url: imgUrl, user: { name: post.authorName, avatar: post.authorAvatar } });
@@ -835,7 +835,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
             <div className="grid grid-cols-5 grid-rows-1 gap-2 w-full h-[290px] sm:h-[340px] max-h-[54dvh] min-h-0 overflow-hidden">
               {/* Big Photo on left (takes 3 cols) */}
               <div 
-                className="relative col-span-3 h-full min-h-0 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                className="relative col-span-3 h-full min-h-0 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-white/[0.04] ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                 onClick={(e) => {
                   e.stopPropagation();
                   setViewingMedia({ type: 'post', url: post.media[0], user: { name: post.authorName, avatar: post.authorAvatar } });
@@ -854,7 +854,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
               {/* 2 Smaller photos stacked on right (takes 2 cols) */}
               <div className="col-span-2 grid grid-rows-2 gap-2 h-full min-h-0 overflow-hidden">
                 <div 
-                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-white/[0.04] ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewingMedia({ type: 'post', url: post.media[1], user: { name: post.authorName, avatar: post.authorAvatar } });
@@ -870,7 +870,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
                   />
                 </div>
                 <div 
-                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-white/[0.04] ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewingMedia({ type: 'post', url: post.media[2], user: { name: post.authorName, avatar: post.authorAvatar } });
@@ -894,7 +894,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
             <div className="grid grid-cols-5 grid-rows-1 gap-2 w-full h-[290px] sm:h-[340px] max-h-[54dvh] min-h-0 overflow-hidden">
               {/* Big Photo on left */}
               <div 
-                className="relative col-span-3 h-full min-h-0 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                className="relative col-span-3 h-full min-h-0 rounded-[22px] sm:rounded-[26px] overflow-hidden bg-neutral-100 dark:bg-white/[0.04] ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                 onClick={(e) => {
                   e.stopPropagation();
                   setViewingMedia({ type: 'post', url: post.media[0], user: { name: post.authorName, avatar: post.authorAvatar } });
@@ -913,7 +913,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
               {/* Smaller Photos stacked on right */}
               <div className="col-span-2 grid grid-rows-2 gap-2 h-full min-h-0 overflow-hidden">
                 <div 
-                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-white/[0.04] ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewingMedia({ type: 'post', url: post.media[1], user: { name: post.authorName, avatar: post.authorAvatar } });
@@ -930,7 +930,7 @@ export const PostItem: React.FC<PostItemProps> = React.memo(({ post, theme = 'wh
                 </div>
 
                 <div 
-                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-neutral-900 ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
+                  className="relative min-h-0 rounded-[18px] sm:rounded-[22px] overflow-hidden bg-neutral-100 dark:bg-white/[0.04] ring-1 ring-black/5 dark:ring-white/10 group cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setViewingMedia({ type: 'post', url: post.media[2], user: { name: post.authorName, avatar: post.authorAvatar } });

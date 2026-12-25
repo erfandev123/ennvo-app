@@ -80,27 +80,27 @@ const warmUp = () => {
   const conn = (navigator as any)?.connection;
   const slow = !!(conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || '')));
 
-  // Warm the chunk of the screen the app really opens on. This used to always
-  // download Reels, even when the first screen is Home, which wasted data and
-  // delayed the first paint on a phone.
+  // Warm the exact chunk of the active entry route in parallel with auth/mount.
+  // Note: pageKey 'home' renders Reels.tsx and 'reels' (/feed) renders Home.tsx.
   const first = (typeof window !== 'undefined' ? window.location.pathname : '')
     .replace(/^\/+/, '')
     .split(/[/?#]/)[0]
     .toLowerCase();
-  const startOnReels = first === 'feed' || first === 'reels';
-  if (startOnReels) import('./pages/Reels').catch(() => {});
-  else import('./pages/Home').catch(() => {});
+  const startOnFeed = first === 'feed' || first === 'reels';
+  const startOnPhotoLab = first === 'photo-lab' || first === 'photolab' || first === 'photos';
+  const startOnSongLab = first === 'song-lab' || first === 'songlab' || first === 'music';
+
+  if (startOnFeed) import('./pages/Home').catch(() => {});
+  else if (startOnPhotoLab) import('./pages/PhotoLab').catch(() => {});
+  else if (startOnSongLab) import('./pages/SongLab').catch(() => {});
+  else import('./pages/Reels').catch(() => {});
 
   if (slow) return;
 
   idle(() => {
-    if (startOnReels) {
-      import('./pages/Home').catch(() => {});
-    } else {
-      import('./pages/Reels').catch(() => {});
-    }
+    if (!startOnFeed) import('./pages/Home').catch(() => {});
+    if (startOnFeed || startOnPhotoLab || startOnSongLab) import('./pages/Reels').catch(() => {});
     import('./pages/Messages').catch(() => {});
-    import('./pages/Notifications').catch(() => {});
   });
 };
 

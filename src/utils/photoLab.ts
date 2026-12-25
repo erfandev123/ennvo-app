@@ -440,3 +440,49 @@ export function buildRelatedQuery(item: Pick<PhotoLabItem, 'title' | 'tags' | 'c
   if (titleWords.length > 0) return titleWords.join(' ');
   return item.category === 'videos' ? 'aesthetic video' : 'bangladesh aesthetic';
 }
+
+export interface ParsedByteRange {
+  start: number;
+  end: number;
+  length: number;
+}
+
+/**
+ * Parses an HTTP `Range: bytes=...` header against a known buffer length so
+ * CMAF `.cmfv` HLS byte-range segments and MP4 seeking work with 206 Partial Content.
+ */
+export function parseByteRangeHeader(
+  rangeHeader: string | undefined | null,
+  totalLength: number
+): ParsedByteRange | 'unsatisfiable' | null {
+  if (!rangeHeader || typeof rangeHeader !== 'string' || totalLength <= 0) return null;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!match) return null;
+  const [, rawStart, rawEnd] = match;
+  if (!rawStart && !rawEnd) return null;
+
+  let start = 0;
+  let end = totalLength - 1;
+
+  if (rawStart === '') {
+    // Suffix byte range: bytes=-N
+    const suffixLen = Number(rawEnd);
+    if (!Number.isFinite(suffixLen) || suffixLen <= 0) return 'unsatisfiable';
+    start = Math.max(0, totalLength - suffixLen);
+  } else {
+    start = Number(rawStart);
+    if (!Number.isFinite(start) || start < 0 || start >= totalLength) return 'unsatisfiable';
+    if (rawEnd !== '') {
+      const parsedEnd = Number(rawEnd);
+      if (!Number.isFinite(parsedEnd) || parsedEnd < start) return 'unsatisfiable';
+      end = Math.min(totalLength - 1, parsedEnd);
+    }
+  }
+
+  return {
+    start,
+    end,
+    length: end - start + 1,
+  };
+}
+

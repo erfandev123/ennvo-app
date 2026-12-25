@@ -103,39 +103,68 @@ export const signUp = async (
 
 export const signIn = async (usernameOrEmail: string, password: string) => {
   try {
-    let email = usernameOrEmail.trim();
+    const rawIdentifier = usernameOrEmail.trim();
+    let email = rawIdentifier;
     let foundUserDoc: User | null = null;
 
-    // Check if user exists by username or email in Firestore
+    // Only look up Firestore upfront when logging in by username instead of email.
+    // Email logins go straight to Firebase Auth to save an entire Firestore round-trip.
     if (!email.includes('@')) {
-      const q = query(collection(db, 'users'), where('username', '==', email.toLowerCase()));
+      const q = query(collection(db, 'users'), where('username', '==', email.toLowerCase()), limit(1));
       const snap = await getDocs(q);
       if (snap.empty) {
         throw new Error('No account found with this username');
       }
       foundUserDoc = snap.docs[0].data() as User;
       email = foundUserDoc.email || `${foundUserDoc.username}@ennvo.app`;
-    } else {
-      const q = query(collection(db, 'users'), where('email', '==', email.toLowerCase()));
-      const snap = await getDocs(q);
-      if (!snap.empty) {
-        foundUserDoc = snap.docs[0].data() as User;
-      }
     }
 
     try {
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      const docRef = doc(db, 'users', userCredential.user.uid);
-      const docSnap = await getDoc(docRef);
-      if (docSnap.exists()) {
-        const u = docSnap.data() as User;
-        if (!u.hasPassword) {
-          await updateDoc(docRef, { hasPassword: true });
+      const fbUser = userCredential.user;
+      const docRef = doc(db, 'users', fbUser.uid);
+
+      // Use pre-fetched username doc when available or fetch once by uid directly
+      const docSnap = foundUserDoc ? null : await getDoc(docRef);
+      const baseUser = foundUserDoc || (docSnap?.exists() ? (docSnap.data() as User) : null);
+
+      if (baseUser) {
+        if (!baseUser.hasPassword) {
+          updateDoc(docRef, { hasPassword: true }).catch(() => {});
         }
-        return { ...u, hasPassword: true } as User;
+        const resolved = { ...baseUser, hasPassword: true } as User;
+        try {
+          localStorage.setItem('ennvo_last_active_user_v1', JSON.stringify(resolved));
+        } catch {}
+        return resolved;
       }
-      return null;
+
+      const fallbackUser: User = {
+        uid: fbUser.uid,
+        name: fbUser.displayName || email.split('@')[0] || 'User',
+        username: (fbUser.email?.split('@')[0] || `user_${fbUser.uid.slice(0, 5)}`).toLowerCase(),
+        email: fbUser.email || email,
+        avatar: fbUser.photoURL || getDefaultAvatar('male'),
+        bio: '',
+        followersCount: 0,
+        followingCount: 0,
+        postsCount: 0,
+        hasPassword: true,
+        authProvider: 'password',
+        createdAt: new Date().toISOString(),
+      };
+      try {
+        localStorage.setItem('ennvo_last_active_user_v1', JSON.stringify(fallbackUser));
+      } catch {}
+      return fallbackUser;
     } catch (authError: any) {
+      if (!foundUserDoc && email.includes('@')) {
+        try {
+          const q = query(collection(db, 'users'), where('email', '==', email.toLowerCase()), limit(1));
+          const snap = await getDocs(q);
+          if (!snap.empty) foundUserDoc = snap.docs[0].data() as User;
+        } catch {}
+      }
       if (foundUserDoc && (!foundUserDoc.hasPassword || foundUserDoc.authProvider === 'google')) {
         throw new Error('This account was created with Google and doesn\'t have a password set yet. Please click "Continue with Google" to log in, and you can set a password in Settings.');
       }
@@ -166,12 +195,15 @@ export const checkRedirectResult = async (): Promise<User | null> => {
       if (docSnap.exists()) {
         const existing = docSnap.data() as User;
         const isBoth = existing.hasPassword || hasPasswordProvider;
-        await updateDoc(docRef, { 
-          hasPassword: isBoth,
-          authProvider: isBoth ? 'both' : 'google'
-        });
+        const targetProvider = isBoth ? 'both' : 'google';
+        if (existing.hasPassword !== isBoth || existing.authProvider !== targetProvider) {
+          updateDoc(docRef, {
+            hasPassword: isBoth,
+            authProvider: targetProvider,
+          }).catch(() => {});
+        }
         existing.hasPassword = isBoth;
-        existing.authProvider = isBoth ? 'both' : 'google';
+        existing.authProvider = targetProvider;
         try {
           localStorage.setItem('ennvo_last_active_user_v1', JSON.stringify(existing));
         } catch (e) {}
@@ -285,12 +317,15 @@ export const signInWithGoogle = async (options?: { allowNewUserOnboarding?: bool
     if (docSnap.exists()) {
       const existing = docSnap.data() as User;
       const isBoth = existing.hasPassword || hasPasswordProvider;
-      await updateDoc(docRef, { 
-        hasPassword: isBoth,
-        authProvider: isBoth ? 'both' : 'google'
-      });
+      const targetProvider = isBoth ? 'both' : 'google';
+      if (existing.hasPassword !== isBoth || existing.authProvider !== targetProvider) {
+        updateDoc(docRef, {
+          hasPassword: isBoth,
+          authProvider: targetProvider,
+        }).catch(() => {});
+      }
       existing.hasPassword = isBoth;
-      existing.authProvider = isBoth ? 'both' : 'google';
+      existing.authProvider = targetProvider;
       try {
         localStorage.setItem('ennvo_last_active_user_v1', JSON.stringify(existing));
       } catch (e) {}

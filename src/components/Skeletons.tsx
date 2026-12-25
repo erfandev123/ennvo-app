@@ -56,7 +56,7 @@ export const FacebookStorySkeleton: React.FC<{ dark?: boolean }> = ({ dark = fal
 export const FacebookCreatePostSkeleton: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
   return (
     <div className={`w-full p-3.5 rounded-3xl border ${
-      dark ? 'bg-neutral-900 border-white/10' : 'bg-white border-gray-100 shadow-2xs'
+      dark ? 'bg-white/[0.04] border-white/10' : 'bg-white border-gray-100 shadow-2xs'
     } select-none pointer-events-none mb-3`}>
       <div className="flex items-center space-x-3 mb-3">
         <ShimmerBox dark={dark} className="w-10 h-10 rounded-full shrink-0" />

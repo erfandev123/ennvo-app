@@ -8,7 +8,9 @@ import {
   Download,
   Heart,
   Image as ImageIcon,
+  Loader2,
   MessageCircle,
+  Pause,
   Play,
   RefreshCw,
   Search,
@@ -57,12 +59,28 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
+function formatSecClock(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const total = Math.floor(sec);
+  const mins = Math.floor(total / 60);
+  const rem = total % 60;
+  return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
+}
+
 /** Smooth HLS + MP4 fallback video player routed strictly through our private server proxy. */
 function LabVideoPlayer({ item }: { item: PhotoLabItem }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [muted, setMuted] = useState(false);
-  const [playing, setPlaying] = useState(true);
+  const hlsRef = useRef<Hls | null>(null);
+  // Start muted so browsers allow instant autoplay reliably on open; users can unmute with one tap
+  const [muted, setMuted] = useState(true);
+  const [playing, setPlaying] = useState(false);
+  const [buffering, setBuffering] = useState(true);
   const [useMp4Fallback, setUseMp4Fallback] = useState(false);
+  const [videoError, setVideoError] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(() =>
+    item.durationMs && item.durationMs > 0 ? item.durationMs / 1000 : 0
+  );
 
   const directVideoUrl = !item.videoHlsUrl && item.videoUrl ? item.videoUrl : '';
   const hlsProxyUrl = item.videoHlsUrl
@@ -76,49 +94,109 @@ function LabVideoPlayer({ item }: { item: PhotoLabItem }) {
     const video = videoRef.current;
     if (!video) return;
 
+    setPlaying(false);
+    setBuffering(true);
+    setUseMp4Fallback(false);
+    setVideoError(false);
+    setCurrentTime(0);
+    setDuration(item.durationMs && item.durationMs > 0 ? item.durationMs / 1000 : 0);
+
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    const startPlay = () => {
+      video.muted = true;
+      video
+        .play()
+        .then(() => {
+          setPlaying(true);
+          setBuffering(false);
+        })
+        .catch(() => {
+          setPlaying(false);
+          setBuffering(false);
+        });
+    };
+
     if (directVideoUrl) {
       video.src = directVideoUrl;
-      video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+      video.load();
+      startPlay();
       return;
     }
 
-    if (!hlsProxyUrl) return;
-    setUseMp4Fallback(false);
-
-    if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = hlsProxyUrl;
-      video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    if (!hlsProxyUrl) {
+      setBuffering(false);
+      setVideoError(true);
       return;
     }
 
     if (Hls.isSupported()) {
-      const hls = new Hls({ maxBufferLength: 10, enableWorker: true });
+      const hls = new Hls({
+        maxBufferLength: 20,
+        maxMaxBufferLength: 40,
+        lowLatencyMode: false,
+        enableWorker: true,
+        startLevel: -1,
+      });
+      hlsRef.current = hls;
       hls.loadSource(hlsProxyUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+        startPlay();
       });
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (data.fatal) {
           hls.destroy();
+          hlsRef.current = null;
           setUseMp4Fallback(true);
         }
       });
       return () => {
         hls.destroy();
+        if (hlsRef.current === hls) hlsRef.current = null;
       };
     }
 
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = hlsProxyUrl;
+      video.load();
+      startPlay();
+      return;
+    }
+
     setUseMp4Fallback(true);
-  }, [directVideoUrl, hlsProxyUrl]);
+  }, [item.id, item.durationMs, directVideoUrl, hlsProxyUrl]);
 
   useEffect(() => {
     if (!useMp4Fallback || !videoRef.current || !mp4ProxyUrl) return;
-    videoRef.current.src = mp4ProxyUrl;
-    videoRef.current.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    const video = videoRef.current;
+    setBuffering(true);
+    setVideoError(false);
+    video.src = mp4ProxyUrl;
+    video.load();
+    video
+      .play()
+      .then(() => {
+        setPlaying(true);
+        setBuffering(false);
+      })
+      .catch(() => {
+        setPlaying(false);
+        setBuffering(false);
+      });
   }, [useMp4Fallback, mp4ProxyUrl]);
 
-  const togglePlay = () => {
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = muted;
+    }
+  }, [muted]);
+
+  const togglePlay = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
@@ -129,39 +207,134 @@ function LabVideoPlayer({ item }: { item: PhotoLabItem }) {
     }
   };
 
+  const toggleMute = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setMuted((prev) => {
+      const next = !prev;
+      if (videoRef.current) {
+        videoRef.current.muted = next;
+        if (!next && videoRef.current.paused) {
+          videoRef.current.play().then(() => setPlaying(true)).catch(() => {});
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+    e.stopPropagation();
+    const v = videoRef.current;
+    const nextTime = Number(e.target.value);
+    if (v && Number.isFinite(nextTime)) {
+      v.currentTime = nextTime;
+      setCurrentTime(nextTime);
+    }
+  };
+
   return (
-    <div className="relative w-full h-full bg-black flex items-center justify-center rounded-2xl overflow-hidden group">
+    <div
+      onClick={togglePlay}
+      className="relative w-full h-full min-h-[300px] bg-black flex items-center justify-center rounded-2xl overflow-hidden group cursor-pointer select-none"
+    >
       <video
         ref={videoRef}
         poster={item.thumbUrl}
         loop
         playsInline
-        controls
+        autoPlay
         muted={muted}
-        onPlay={() => setPlaying(true)}
+        preload="auto"
+        onPlay={() => {
+          setPlaying(true);
+          setBuffering(false);
+        }}
         onPause={() => setPlaying(false)}
+        onWaiting={() => setBuffering(true)}
+        onCanPlay={() => setBuffering(false)}
+        onLoadedMetadata={(e) => {
+          const v = e.currentTarget;
+          if (Number.isFinite(v.duration) && v.duration > 0) setDuration(v.duration);
+          setBuffering(false);
+        }}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget;
+          setCurrentTime(v.currentTime);
+          if (Number.isFinite(v.duration) && v.duration > 0 && duration !== v.duration) {
+            setDuration(v.duration);
+          }
+        }}
+        onError={() => {
+          if (!useMp4Fallback && mp4ProxyUrl) {
+            setUseMp4Fallback(true);
+          } else {
+            setBuffering(false);
+            setVideoError(true);
+          }
+        }}
         className="max-h-[76vh] w-full object-contain bg-black"
       />
+
+      {/* Top-right Sound Toggle */}
       <button
         type="button"
-        onClick={() => setMuted((m) => !m)}
+        onClick={toggleMute}
         aria-label={muted ? 'Unmute video' : 'Mute video'}
-        className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/60 backdrop-blur-md text-white flex items-center justify-center cursor-pointer"
+        className="absolute top-3 right-3 h-9 px-3 rounded-full bg-black/65 hover:bg-black/80 backdrop-blur-md text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer z-20 transition-colors"
       >
-        {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+        {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-sky-400" />}
+        <span className="hidden sm:inline">{muted ? 'Sound off' : 'Sound on'}</span>
       </button>
-      {!playing && (
+
+      {/* Buffering Indicator */}
+      {buffering && !videoError && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 z-10">
+          <span className="w-11 h-11 rounded-full bg-black/60 backdrop-blur-md text-white flex items-center justify-center">
+            <Loader2 className="w-5 h-5 animate-spin text-sky-400" />
+          </span>
+        </div>
+      )}
+
+      {/* Center Play Overlay when Paused or Errored */}
+      {!playing && !buffering && (
         <button
           type="button"
           onClick={togglePlay}
           aria-label="Play video"
-          className="absolute inset-0 flex items-center justify-center pointer-events-auto cursor-pointer"
+          className="absolute inset-0 flex items-center justify-center pointer-events-auto cursor-pointer z-10"
         >
-          <span className="w-16 h-16 rounded-full bg-white/90 text-slate-950 flex items-center justify-center shadow-2xl">
+          <span className="w-16 h-16 rounded-full bg-white/92 text-slate-950 flex items-center justify-center shadow-2xl transition-transform hover:scale-105">
             <Play className="w-7 h-7 fill-slate-950 ml-1" />
           </span>
         </button>
       )}
+
+      {/* Sleek Bottom Video Bar (custom controls because webkit default controls are globally hidden) */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3.5 pt-6 pb-3 flex items-center gap-2.5"
+      >
+        <button
+          type="button"
+          onClick={togglePlay}
+          aria-label={playing ? 'Pause video' : 'Play video'}
+          className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+        >
+          {playing ? <Pause className="w-3.5 h-3.5 fill-white" /> : <Play className="w-3.5 h-3.5 fill-white ml-0.5" />}
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={Math.max(duration, 0.1)}
+          step={0.1}
+          value={Math.min(currentTime, Math.max(duration, 0.1))}
+          onChange={handleSeek}
+          aria-label="Seek video"
+          className="flex-1 h-1.5 accent-[#0a84ff] cursor-pointer"
+        />
+        <span className="text-[11px] font-medium text-white/85 tabular-nums shrink-0">
+          {formatSecClock(currentTime)} / {formatSecClock(duration)}
+        </span>
+      </div>
     </div>
   );
 }
@@ -205,6 +378,7 @@ export default function PhotoLab() {
   const [relatedLoading, setRelatedLoading] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [shareToast, setShareToast] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
@@ -524,6 +698,56 @@ export default function PhotoLab() {
     return `/api/photo-lab/download?url=${encodeURIComponent(item.url)}&name=${encodeURIComponent(safeName)}`;
   };
 
+  const handleDownload = async (item: PhotoLabItem) => {
+    if (downloadingId === item.id) return;
+    const href = getDownloadHref(item);
+    const safeBase = item.title.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 36) || 'ennvo_media';
+    const fallbackExt = item.isVideo ? 'mp4' : 'jpg';
+    setDownloadingId(item.id);
+    showNotice('Downloading...');
+
+    try {
+      const resp = await fetch(href);
+      if (!resp.ok) throw new Error('Download failed');
+      const blob = await resp.blob();
+      const disp = resp.headers.get('content-disposition') || '';
+      const nameMatch = /filename="([^"]+)"/i.exec(disp);
+      const mime = blob.type || '';
+      const mimeExt = mime.includes('mp4')
+        ? 'mp4'
+        : mime.includes('webm')
+        ? 'webm'
+        : mime.includes('png')
+        ? 'png'
+        : mime.includes('webp')
+        ? 'webp'
+        : fallbackExt;
+      const filename = nameMatch?.[1] || `${safeBase}.${mimeExt}`;
+
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
+      showNotice('Saved to device');
+    } catch {
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = `${safeBase}.${fallbackExt}`;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showNotice('Opening download');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   const visibleItems = useMemo(() => {
     if (category === 'saved') {
       const q = query.trim().toLowerCase();
@@ -605,7 +829,7 @@ export default function PhotoLab() {
                 className="h-8 px-2.5 sm:px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0"
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span className="hidden xs:inline">Upload</span>
+                <span className="hidden sm:inline">Upload</span>
               </button>
             </div>
           </div>
@@ -879,14 +1103,21 @@ export default function PhotoLab() {
                   </button>
 
                   <div className="flex items-center gap-2">
-                    <a
-                      href={getDownloadHref(activePin)}
-                      download
-                      className="h-10 px-4 rounded-full bg-white text-slate-950 hover:bg-sky-50 text-xs font-bold inline-flex items-center gap-1.5 shadow-lg"
+                    <button
+                      type="button"
+                      onClick={() => handleDownload(activePin)}
+                      disabled={downloadingId === activePin.id}
+                      className="h-10 px-4 rounded-full bg-white text-slate-950 hover:bg-sky-50 text-xs font-bold inline-flex items-center gap-1.5 shadow-lg cursor-pointer disabled:opacity-70 transition-colors"
                     >
-                      <Download className="w-3.5 h-3.5" />
-                      <span className="hidden xs:inline">Download</span>
-                    </a>
+                      {downloadingId === activePin.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {downloadingId === activePin.id ? 'Saving...' : 'Download'}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => toggleSave(activePin)}
@@ -915,7 +1146,7 @@ export default function PhotoLab() {
                   {/* Left: Full Crisp Artwork or Playable Video */}
                   <div className="bg-black/60 flex items-center justify-center min-h-[300px] max-h-[78vh] p-3 sm:p-5">
                     {activePin.isVideo ? (
-                      <LabVideoPlayer item={activePin} />
+                      <LabVideoPlayer key={activePin.id} item={activePin} />
                     ) : (
                       <img
                         src={activePin.url}

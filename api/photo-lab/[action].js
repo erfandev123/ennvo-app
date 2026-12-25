@@ -235,8 +235,69 @@ async function fetchUpstreamJson(endpointPath, timeoutMs = 8000) {
   return null;
 }
 
+const mediaBufferCache = new Map();
+const MEDIA_CACHE_TTL_MS = 3 * 60 * 1000;
+const MAX_SERVERLESS_MEDIA_BYTES = 10 * 1024 * 1024;
+
+function setMediaBufferCache(key, contentType, buffer) {
+  if (!buffer || buffer.length > MAX_SERVERLESS_MEDIA_BYTES) return;
+  if (mediaBufferCache.size >= 8) {
+    const firstKey = mediaBufferCache.keys().next().value;
+    if (firstKey) mediaBufferCache.delete(firstKey);
+  }
+  mediaBufferCache.set(key, { expiresAt: Date.now() + MEDIA_CACHE_TTL_MS, contentType, buffer });
+}
+
+function parseByteRangeHeader(rangeHeader, totalLength) {
+  if (!rangeHeader || typeof rangeHeader !== 'string' || totalLength <= 0) return null;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!match) return null;
+  const [, rawStart, rawEnd] = match;
+  if (!rawStart && !rawEnd) return null;
+  let start = 0;
+  let end = totalLength - 1;
+  if (rawStart === '') {
+    const suffixLen = Number(rawEnd);
+    if (!Number.isFinite(suffixLen) || suffixLen <= 0) return 'unsatisfiable';
+    start = Math.max(0, totalLength - suffixLen);
+  } else {
+    start = Number(rawStart);
+    if (!Number.isFinite(start) || start < 0 || start >= totalLength) return 'unsatisfiable';
+    if (rawEnd !== '') {
+      const parsedEnd = Number(rawEnd);
+      if (!Number.isFinite(parsedEnd) || parsedEnd < start) return 'unsatisfiable';
+      end = Math.min(totalLength - 1, parsedEnd);
+    }
+  }
+  return { start, end, length: end - start + 1 };
+}
+
+function sendRangedBuffer(req, res, buffer, contentType, cacheControl = 'public, s-maxage=3600, max-age=3600') {
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Cache-Control', cacheControl);
+  res.setHeader('Accept-Ranges', 'bytes');
+
+  const rawRange = req.headers?.range;
+  const rangeStr = Array.isArray(rawRange) ? rawRange[0] : rawRange;
+  const parsed = parseByteRangeHeader(rangeStr, buffer.length);
+  if (parsed === 'unsatisfiable') {
+    res.setHeader('Content-Range', `bytes */${buffer.length}`);
+    return res.status(416).end();
+  }
+  if (parsed) {
+    res.setHeader('Content-Range', `bytes ${parsed.start}-${parsed.end}/${buffer.length}`);
+    res.setHeader('Content-Length', String(parsed.length));
+    return res.status(206).send(buffer.subarray(parsed.start, parsed.end + 1));
+  }
+  res.setHeader('Content-Length', String(buffer.length));
+  return res.status(200).send(buffer);
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, Range');
+  res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length, Content-Disposition');
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
@@ -605,11 +666,24 @@ export default async function handler(req, res) {
       const upstream = await fetch(target, { headers: { Referer: 'https://www.pinterest.com/' } });
       if (!upstream.ok) return res.status(502).send('Download error');
       const contentType = upstream.headers.get('content-type') || 'image/jpeg';
-      const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
+      if (contentType.includes('text/html')) return res.status(400).send('Invalid media');
+      const lowerUrl = target.toLowerCase();
+      const ext = contentType.includes('mp4') || lowerUrl.includes('.mp4')
+        ? 'mp4'
+        : contentType.includes('webm')
+        ? 'webm'
+        : contentType.includes('png')
+        ? 'png'
+        : contentType.includes('webp')
+        ? 'webp'
+        : contentType.includes('gif')
+        ? 'gif'
+        : 'jpg';
+      const buffer = Buffer.from(await upstream.arrayBuffer());
       res.setHeader('Content-Type', contentType);
       res.setHeader('Content-Disposition', `attachment; filename="${safeName}.${ext}"`);
+      res.setHeader('Content-Length', String(buffer.length));
       res.setHeader('Cache-Control', 'public, max-age=3600');
-      const buffer = Buffer.from(await upstream.arrayBuffer());
       return res.status(200).send(buffer);
     }
 
@@ -618,20 +692,27 @@ export default async function handler(req, res) {
       if (!target || !isAllowedPhotoProxyHost(target)) {
         return res.status(403).send('Host not allowed');
       }
+      const isPlaylistTarget = target.toLowerCase().includes('.m3u8');
+      const cached = !isPlaylistTarget ? mediaBufferCache.get(`hls:${target}`) : undefined;
+      if (cached && cached.expiresAt > Date.now()) {
+        return sendRangedBuffer(req, res, cached.buffer, cached.contentType);
+      }
+
       const upstream = await fetch(`${PHOTO_LAB_UPSTREAM}/hls?url=${encodeURIComponent(target)}`);
       if (!upstream.ok) return res.status(502).send('Video stream unavailable');
       const contentType = upstream.headers.get('content-type') || '';
-      if (contentType.includes('mpegurl') || target.toLowerCase().includes('.m3u8')) {
+      if (contentType.includes('mpegurl') || isPlaylistTarget) {
         const playlist = await upstream.text();
-        const rewritten = playlist.replace(/\/api\/hls\?url=/g, '/api/photo-lab/hls?url=');
+        const rewritten = playlist.replace(/(?:https?:\/\/[^/\s"']+)?\/api\/hls\?url=/g, '/api/photo-lab/hls?url=');
         res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
         res.setHeader('Cache-Control', 'public, s-maxage=300, max-age=300');
         return res.status(200).send(rewritten);
       }
-      res.setHeader('Content-Type', contentType || 'video/mp2t');
-      res.setHeader('Cache-Control', 'public, s-maxage=3600, max-age=3600');
+      const resolvedType =
+        contentType || (target.toLowerCase().includes('.cmfv') || target.toLowerCase().includes('.mp4') ? 'video/mp4' : 'video/mp2t');
       const buffer = Buffer.from(await upstream.arrayBuffer());
-      return res.status(200).send(buffer);
+      setMediaBufferCache(`hls:${target}`, resolvedType, buffer);
+      return sendRangedBuffer(req, res, buffer, resolvedType);
     }
 
     if (action === 'video') {
@@ -644,18 +725,33 @@ export default async function handler(req, res) {
       if (!target || !isAllowedPhotoProxyHost(target)) {
         return res.status(403).send('Host not allowed');
       }
-      const upstream = await fetch(
-        `${PHOTO_LAB_UPSTREAM}/video?url=${encodeURIComponent(target)}&name=${encodeURIComponent(safeName)}`
-      );
-      if (!upstream.ok) return res.status(502).send('Video unavailable');
-      res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp4');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.setHeader(
-        'Content-Disposition',
-        download ? `attachment; filename="${safeName}.mp4"` : 'inline'
-      );
-      const buffer = Buffer.from(await upstream.arrayBuffer());
-      return res.status(200).send(buffer);
+      const cacheKey = `vid:${target}`;
+      const cached = mediaBufferCache.get(cacheKey);
+      let buffer;
+      let resolvedType = 'video/mp4';
+
+      if (cached && cached.expiresAt > Date.now()) {
+        buffer = cached.buffer;
+        resolvedType = cached.contentType;
+      } else {
+        const upstream = await fetch(
+          `${PHOTO_LAB_UPSTREAM}/video?url=${encodeURIComponent(target)}&name=${encodeURIComponent(safeName)}`
+        );
+        if (!upstream.ok) return res.status(502).send('Video unavailable');
+        resolvedType = upstream.headers.get('content-type') || 'video/mp4';
+        buffer = Buffer.from(await upstream.arrayBuffer());
+        setMediaBufferCache(cacheKey, resolvedType, buffer);
+      }
+
+      if (download) {
+        res.setHeader('Content-Type', resolvedType);
+        res.setHeader('Content-Disposition', `attachment; filename="${safeName}.mp4"`);
+        res.setHeader('Content-Length', String(buffer.length));
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        return res.status(200).send(buffer);
+      }
+      res.setHeader('Content-Disposition', 'inline');
+      return sendRangedBuffer(req, res, buffer, resolvedType);
     }
 
     return res.status(404).json({ error: 'Unknown Photo Lab action' });

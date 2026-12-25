@@ -1034,9 +1034,12 @@ html.dark #root {
 }
 
 /* Base surface overrides in dark mode (excluding profile page & chat view) */
-html.dark :is(div, article, nav, header, footer, aside, section, form).bg-white:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *),
-html.dark article:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
+html.dark :is(div, article, nav, header, footer, aside, section, form).bg-white:not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
   background-color: #090c12;
+}
+
+html.dark #home-scroll-container article {
+  background-color: transparent !important;
 }
 
 html.dark :is(.bg-white\/95, .bg-white\/90, .bg-white\/85, .bg-white\/80):not(.profile-page-root, .profile-page-root *, .chat-view-container, .chat-view-container *) {
@@ -1052,7 +1055,7 @@ html.dark :is(.bg-slate-50, .bg-gray-50, .bg-\[\#faf5ff\]):not(.profile-page-roo
 }
 
 html.dark #home-scroll-container {
-  background-color: #07090d !important;
+  background-color: #080b12 !important;
 }
 
 /* Borders in dark mode */

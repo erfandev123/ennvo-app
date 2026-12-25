@@ -1,4 +1,5 @@
 import React, { memo, useRef, useState, useCallback, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Film, Image as ImageIcon, Music2, Sparkles } from 'lucide-react';
 import { useAppStore } from '../store';
 import {
@@ -43,6 +44,8 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
   const [showCreateMenu, setShowCreateMenu] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const createMenuRef = useRef<HTMLDivElement>(null);
+  const createBtnRef = useRef<HTMLButtonElement>(null);
+  const [createMenuPos, setCreateMenuPos] = useState<{ top: number; left: number } | null>(null);
 
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
@@ -54,16 +57,46 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  const updateCreateMenuPos = useCallback(() => {
+    if (!createBtnRef.current || typeof window === 'undefined') return;
+    const rect = createBtnRef.current.getBoundingClientRect();
+    const menuHeight = 196;
+    const menuWidth = 196;
+    const top = Math.max(12, Math.min(window.innerHeight - menuHeight - 12, rect.top + rect.height / 2 - menuHeight / 2));
+    const left = Math.min(window.innerWidth - menuWidth - 12, rect.right + 12);
+    setCreateMenuPos({ top: Math.round(top), left: Math.round(left) });
+  }, []);
+
   useEffect(() => {
     if (!showCreateMenu) return;
+    updateCreateMenuPos();
+    const rafId = window.requestAnimationFrame(updateCreateMenuPos);
+    const timerId = window.setTimeout(updateCreateMenuPos, 210);
+    window.addEventListener('resize', updateCreateMenuPos);
+    let observer: ResizeObserver | null = null;
+    if (dockRef.current && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateCreateMenuPos);
+      observer.observe(dockRef.current);
+    }
     const handleClickOutside = (e: MouseEvent) => {
-      if (createMenuRef.current && !createMenuRef.current.contains(e.target as Node)) {
-        setShowCreateMenu(false);
+      const target = e.target as Node;
+      if (
+        (createMenuRef.current && createMenuRef.current.contains(target)) ||
+        (createBtnRef.current && createBtnRef.current.contains(target))
+      ) {
+        return;
       }
+      setShowCreateMenu(false);
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showCreateMenu]);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+      window.removeEventListener('resize', updateCreateMenuPos);
+      observer?.disconnect();
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showCreateMenu, updateCreateMenuPos]);
 
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -237,12 +270,15 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
           return (
             <div key={item.id} className="relative w-full">
               <button
+                ref={item.id === 'create' ? createBtnRef : undefined}
                 type="button"
                 onClick={() => {
                   if (!hasDraggedRef.current) handleNavigate(item.id);
                 }}
                 onPointerEnter={() => prefetchPage(item.id)}
                 onPointerDown={() => prefetchPage(item.id)}
+                aria-expanded={item.id === 'create' ? showCreateMenu : undefined}
+                aria-haspopup={item.id === 'create' ? 'menu' : undefined}
                 className={`ultra-glass-pc-item group ${
                   isActive || (item.id === 'create' && showCreateMenu) ? 'active' : ''
                 } ${isHoveredInDrag ? 'is-drag-hovered' : ''}`}
@@ -305,59 +341,70 @@ const Sidebar = memo(({ currentPage }: { currentPage: string }) => {
                 </span>
               </button>
 
-              {/* PC Create Options Flyout */}
-              {item.id === 'create' && showCreateMenu && (
-                <div
-                  ref={createMenuRef}
-                  className="absolute left-full ml-3 top-1/2 -translate-y-1/2 z-[100] w-48 rounded-[22px] p-2 bg-white/95 dark:bg-[#141821]/95 backdrop-blur-2xl border border-slate-200/80 dark:border-white/15 shadow-[0_14px_36px_rgba(15,23,42,0.2)] flex flex-col space-y-1"
-                >
-                  <div className="px-3 py-1.5 border-b border-gray-100/80 dark:border-white/10 mb-0.5">
-                    <p className="text-[11px] font-medium text-gray-400 uppercase tracking-wider">Create New</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowCreateMenu(false);
-                      setSelectedCreateMode('reel');
-                      setShowReelCamera(true);
-                    }}
-                    className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-sky-50 dark:hover:bg-white/10 text-gray-700 dark:text-neutral-200 hover:text-[#0a84ff] transition-all text-xs font-medium cursor-pointer text-left"
+              {/* PC Create Options Flyout (portaled outside overflow-y dock so never clipped) */}
+              {item.id === 'create' &&
+                showCreateMenu &&
+                createMenuPos &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                  <div
+                    ref={createMenuRef}
+                    role="menu"
+                    aria-label="Create New"
+                    style={{ top: createMenuPos.top, left: createMenuPos.left }}
+                    className="fixed z-[9999] w-48 rounded-[22px] p-2 bg-white/95 dark:bg-[#141821]/95 backdrop-blur-2xl border border-slate-200/80 dark:border-white/15 shadow-[0_14px_36px_rgba(15,23,42,0.28)] flex flex-col space-y-1"
                   >
-                    <div className="w-7 h-7 rounded-lg bg-purple-100/70 dark:bg-purple-500/20 text-purple-600 dark:text-purple-300 flex items-center justify-center">
-                      <Film className="w-3.5 h-3.5" />
+                    <div className="px-3 py-1.5 border-b border-gray-100/80 dark:border-white/10 mb-0.5">
+                      <p className="text-[11px] font-medium text-gray-400 uppercase tracking-wider">Create New</p>
                     </div>
-                    <span>Reel</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowCreateMenu(false);
-                      setSelectedCreateMode('post');
-                      pushPage('create');
-                    }}
-                    className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-sky-50 dark:hover:bg-white/10 text-gray-700 dark:text-neutral-200 hover:text-[#0a84ff] transition-all text-xs font-medium cursor-pointer text-left"
-                  >
-                    <div className="w-7 h-7 rounded-lg bg-blue-100/70 dark:bg-blue-500/20 text-blue-600 dark:text-blue-300 flex items-center justify-center">
-                      <ImageIcon className="w-3.5 h-3.5" />
-                    </div>
-                    <span>Post</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowCreateMenu(false);
-                      setSelectedCreateMode('story');
-                      setShowReelCamera(true);
-                    }}
-                    className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-sky-50 dark:hover:bg-white/10 text-gray-700 dark:text-neutral-200 hover:text-[#0a84ff] transition-all text-xs font-medium cursor-pointer text-left"
-                  >
-                    <div className="w-7 h-7 rounded-lg bg-amber-100/70 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300 flex items-center justify-center">
-                      <Sparkles className="w-3.5 h-3.5" />
-                    </div>
-                    <span>Story</span>
-                  </button>
-                </div>
-              )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowCreateMenu(false);
+                        setSelectedCreateMode('reel');
+                        setShowReelCamera(true);
+                      }}
+                      className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-sky-50 dark:hover:bg-white/10 text-gray-700 dark:text-neutral-200 hover:text-[#0a84ff] transition-all text-xs font-medium cursor-pointer text-left"
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-purple-100/70 dark:bg-purple-500/20 text-purple-600 dark:text-purple-300 flex items-center justify-center">
+                        <Film className="w-3.5 h-3.5" />
+                      </div>
+                      <span>Reel</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowCreateMenu(false);
+                        setSelectedCreateMode('post');
+                        pushPage('create');
+                      }}
+                      className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-sky-50 dark:hover:bg-white/10 text-gray-700 dark:text-neutral-200 hover:text-[#0a84ff] transition-all text-xs font-medium cursor-pointer text-left"
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-blue-100/70 dark:bg-blue-500/20 text-blue-600 dark:text-blue-300 flex items-center justify-center">
+                        <ImageIcon className="w-3.5 h-3.5" />
+                      </div>
+                      <span>Post</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowCreateMenu(false);
+                        setSelectedCreateMode('story');
+                        setShowReelCamera(true);
+                      }}
+                      className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl hover:bg-sky-50 dark:hover:bg-white/10 text-gray-700 dark:text-neutral-200 hover:text-[#0a84ff] transition-all text-xs font-medium cursor-pointer text-left"
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-amber-100/70 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300 flex items-center justify-center">
+                        <Sparkles className="w-3.5 h-3.5" />
+                      </div>
+                      <span>Story</span>
+                    </button>
+                  </div>,
+                  document.body
+                )}
             </div>
           );
         })}

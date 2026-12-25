@@ -14,6 +14,7 @@ import {
   mapEnnvoLabPin,
   normalizePhotoCategory,
   normalizePhotoMediaFilter,
+  parseByteRangeHeader,
   recordPhotoAffinityTerms,
   sanitizePhotoQuery,
 } from './photoLab';
@@ -128,4 +129,13 @@ test('recordPhotoAffinityTerms ranks frequent interests and skips stop words', (
       (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
     }
   }
+});
+
+test('parseByteRangeHeader slices standard, open-ended, suffix, and unsatisfiable byte ranges accurately', () => {
+  assert.deepEqual(parseByteRangeHeader('bytes=0-988', 50000), { start: 0, end: 988, length: 989 });
+  assert.deepEqual(parseByteRangeHeader('bytes=989-', 2000), { start: 989, end: 1999, length: 1011 });
+  assert.deepEqual(parseByteRangeHeader('bytes=-200', 1000), { start: 800, end: 999, length: 200 });
+  assert.deepEqual(parseByteRangeHeader('bytes=50-99999', 100), { start: 50, end: 99, length: 50 });
+  assert.equal(parseByteRangeHeader('bytes=5000-6000', 1000), 'unsatisfiable');
+  assert.equal(parseByteRangeHeader(undefined, 1000), null);
 });

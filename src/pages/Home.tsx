@@ -104,10 +104,7 @@ export const FeedUserSearchBar: React.FC<{ className?: string; placeholder?: str
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Warm the directory cache once cleanly
-  useEffect(() => {
-    ensureSearchDirectory().catch(() => {});
-  }, []);
+  // Directory loads lazily on search focus or typing (zero blocking on Feed mount)
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -1448,8 +1445,9 @@ export default function Home() {
     cachedFeed, 
     setCachedFeed, 
     setViewingUser, 
-    setIsBottomNavHidden 
-  } = useAppStore(useShallow((s: any) => ({ setViewingStory: s.setViewingStory, showCreatePost: s.showCreatePost, setShowCreatePost: s.setShowCreatePost, pushPage: s.pushPage, currentUser: s.currentUser, notificationCount: s.notificationCount, cachedFeed: s.cachedFeed, setCachedFeed: s.setCachedFeed, setViewingUser: s.setViewingUser, setIsBottomNavHidden: s.setIsBottomNavHidden })));
+    setIsBottomNavHidden,
+    appTheme,
+  } = useAppStore(useShallow((s: any) => ({ setViewingStory: s.setViewingStory, showCreatePost: s.showCreatePost, setShowCreatePost: s.setShowCreatePost, pushPage: s.pushPage, currentUser: s.currentUser, notificationCount: s.notificationCount, cachedFeed: s.cachedFeed, setCachedFeed: s.setCachedFeed, setViewingUser: s.setViewingUser, setIsBottomNavHidden: s.setIsBottomNavHidden, appTheme: s.appTheme })));
 
   const feedScrollY = useAppStore(state => state.feedScrollY);
   const [showCreateStory, setShowCreateStory] = useState(false);
@@ -1633,12 +1631,12 @@ export default function Home() {
       <div 
         ref={scrollContainerRef} 
         id="home-scroll-container" 
-        className="h-full w-full overflow-y-auto overflow-x-hidden bg-white dark:bg-black flex flex-col items-center px-0 md:px-4 md:pl-24 relative" 
+        className="h-full w-full overflow-y-auto overflow-x-hidden bg-white dark:bg-[#080b12] flex flex-col items-center px-0 md:px-4 md:pl-24 relative" 
         onScroll={handleScroll}
       >
         {/* Unified, subtle, lag-free ambient soft blue glow from top fading down - FIXED so scrolling down stays in place */}
         <div 
-          className="pointer-events-none fixed top-0 left-0 right-0 h-[260px] sm:h-[300px] bg-gradient-to-b from-sky-400/[0.14] via-blue-500/[0.05] to-transparent dark:from-blue-600/[0.20] dark:via-blue-800/[0.05] dark:to-transparent z-0" 
+          className="pointer-events-none fixed top-0 left-0 right-0 h-[260px] sm:h-[300px] bg-gradient-to-b from-sky-400/[0.14] via-blue-500/[0.05] to-transparent dark:from-sky-500/[0.12] dark:via-blue-800/[0.04] dark:to-transparent z-0" 
           aria-hidden="true" 
         />
 
@@ -1709,7 +1707,7 @@ export default function Home() {
             {/* 1. TOP: Stories Section - Clean Vertical Squircle Cards */}
             <div className="w-full py-1 overflow-x-auto no-scrollbar select-none">
               {isStoriesLoading && stories.length === 0 ? (
-                <FacebookStorySkeleton />
+                <FacebookStorySkeleton dark={appTheme === 'dark'} />
               ) : (
                 <div className="flex items-center space-x-3 sm:space-x-3.5 px-1 overflow-x-auto no-scrollbar">
                   <StoryItem 
@@ -1784,9 +1782,9 @@ export default function Home() {
             <div className="flex flex-col space-y-6 sm:space-y-7 pb-20">
               {isFeedLoading && posts.length === 0 ? (
                 <div className="space-y-6 sm:space-y-7">
-                  <FacebookPostSkeleton hasMedia={true} />
-                  <FacebookPostSkeleton hasMedia={true} />
-                  <FacebookPostSkeleton hasMedia={false} />
+                  <FacebookPostSkeleton dark={appTheme === 'dark'} hasMedia={true} />
+                  <FacebookPostSkeleton dark={appTheme === 'dark'} hasMedia={true} />
+                  <FacebookPostSkeleton dark={appTheme === 'dark'} hasMedia={false} />
                 </div>
               ) : (
                 <div className="space-y-6 sm:space-y-7">
@@ -1800,7 +1798,7 @@ export default function Home() {
                   {/* Infinite scroll bottom loader when user reaches bottom of feed */}
                   {visiblePostsCount < posts.length && (
                     <div className="pt-1">
-                      <FacebookPostSkeleton hasMedia={true} />
+                      <FacebookPostSkeleton dark={appTheme === 'dark'} hasMedia={true} />
                     </div>
                   )}
 
