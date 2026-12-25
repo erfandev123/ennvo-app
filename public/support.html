@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <script src="/boot.js"></script>
+    <script src="/boot.js?v=20"></script>
     <title>Ennvo App Support – Create a Ticket or Send Feedback</title>
     <meta
       name="description"
@@ -36,7 +36,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="/static-pages.css" />
+    <link rel="stylesheet" href="/static-pages.css?v=20" />
     <link rel="author" href="https://ennvo.vercel.app/about" />
     <link rel="alternate" type="application/json" href="/company.json" title="Ennvo company profile" />
 
@@ -212,7 +212,7 @@
         padding: 16px;
         border: 1px solid var(--line);
         border-radius: 18px;
-        background: rgba(255, 255, 255, 0.86);
+        background: var(--surface);
         color: var(--ink);
         font: inherit;
         text-align: left;
@@ -220,8 +220,8 @@
         box-shadow: var(--shadow-soft);
         transition: transform 0.2s ease, border-color 0.2s ease;
       }
-      .support-choice:hover { transform: translateY(-2px); border-color: #bae6fd; }
-      .support-choice strong { font-family: var(--font-display); font-size: 14px; }
+      .support-choice:hover { transform: translateY(-2px); border-color: var(--brand); }
+      .support-choice strong { font-family: var(--font-display); font-size: 14px; color: var(--ink); }
       .support-choice span { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
       .support-layout {
         display: grid;
@@ -239,10 +239,10 @@
         padding: 20px;
         border: 1px solid var(--line);
         border-radius: 20px;
-        background: #ffffff;
+        background: var(--surface);
         box-shadow: var(--shadow-soft);
       }
-      .support-side-card h3 { margin: 0 0 8px; font-size: 16px; }
+      .support-side-card h3 { margin: 0 0 8px; font-size: 16px; color: var(--ink); }
       .support-side-card p,
       .support-side-card li { color: var(--muted); font-size: 12.5px; line-height: 1.58; }
       .support-side-card ul { margin: 0; padding-left: 17px; }
@@ -254,10 +254,10 @@
         padding: 20px;
         border: 1px solid var(--line);
         border-radius: 20px;
-        background: #ffffff;
+        background: var(--surface);
         box-shadow: var(--shadow-soft);
       }
-      .ticket-history h3 { margin-top: 0; }
+      .ticket-history h3 { margin-top: 0; color: var(--ink); }
       .ticket-history-list { display: grid; gap: 8px; }
       .ticket-history-item {
         display: flex;
@@ -266,15 +266,17 @@
         justify-content: space-between;
         gap: 8px;
         padding: 10px 12px;
-        border: 1px solid #e2e8f0;
+        border: 1px solid var(--line);
         border-radius: 12px;
-        background: #f8fafc;
+        background: var(--bg-subtle);
+        color: var(--ink);
         font-size: 12px;
       }
-      .ticket-history-item code { color: var(--brand-dark); font-weight: 800; }
+      .ticket-history-item code { color: var(--brand-strong); font-weight: 800; }
+      html.dark .ticket-history-item code { color: var(--brand); }
       .ticket-history-item span { color: var(--muted); }
       .ticket-history-empty { margin: 0; color: var(--muted); font-size: 12px; }
-      .required-note { color: #b91c1c; font-weight: 800; }
+      .required-note { color: #ef4444; font-weight: 800; }
       @media (max-width: 980px) {
         .support-layout { grid-template-columns: 1fr; }
         .support-aside { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -624,7 +626,7 @@
       </div>
     </footer>
 
-    <script src="/site.js" defer></script>
+    <script src="/site.js?v=20" defer></script>
     <script>
       (function () {
         var form = document.getElementById('support-form');

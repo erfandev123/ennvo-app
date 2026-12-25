@@ -4,12 +4,17 @@ import {
   CURATED_PHOTO_LAB_ITEMS,
   buildRelatedQuery,
   decodeHtmlEntities,
+  decodePhotoLabCursor,
+  encodePhotoLabCursor,
   filterCuratedPhotos,
   formatVideoDuration,
+  getTopPhotoAffinityTerms,
+  interleaveMediaItems,
   isAllowedPhotoProxyHost,
   mapEnnvoLabPin,
   normalizePhotoCategory,
   normalizePhotoMediaFilter,
+  recordPhotoAffinityTerms,
   sanitizePhotoQuery,
 } from './photoLab';
 
@@ -73,4 +78,54 @@ test('isAllowedPhotoProxyHost allows pinimg and stock hosts over HTTPS only', ()
 test('buildRelatedQuery creates concise related search terms', () => {
   const q = buildRelatedQuery({ title: 'Bangladesh Sunset Boat', tags: ['bangladesh', 'sunset', 'river', 'boat'], category: 'bangladesh' });
   assert.equal(q, 'bangladesh sunset river boat');
+});
+
+test('encodePhotoLabCursor and decodePhotoLabCursor preserve long 2500+ char cursors and seed index accurately', () => {
+  const longCursor = 'GQL_' + 'x'.repeat(2500) + '_END';
+  const encoded = encodePhotoLabCursor({ mc: longCursor, vc: 'vid_cursor_123', hc: '2', si: 7, p: 3 });
+  assert.ok(encoded.startsWith('c2:'));
+  const decoded = decodePhotoLabCursor(encoded);
+  assert.equal(decoded.mc, longCursor);
+  assert.equal(decoded.vc, 'vid_cursor_123');
+  assert.equal(decoded.hc, '2');
+  assert.equal(decoded.si, 7);
+  assert.equal(decoded.p, 3);
+  assert.deepEqual(decodePhotoLabCursor('plain-token'), { mc: 'plain-token' });
+});
+
+test('interleaveMediaItems mixes photos and videos smoothly without duplicate IDs', () => {
+  const photos = CURATED_PHOTO_LAB_ITEMS.slice(0, 5);
+  const videos = [
+    { ...CURATED_PHOTO_LAB_ITEMS[0], id: 'vid-1', isVideo: true, category: 'videos' as const },
+    { ...CURATED_PHOTO_LAB_ITEMS[1], id: 'vid-2', isVideo: true, category: 'videos' as const },
+    { ...CURATED_PHOTO_LAB_ITEMS[2], id: 'pl-dhaka-sunset', isVideo: true, category: 'videos' as const },
+  ];
+  const merged = interleaveMediaItems(photos, videos, 3);
+  assert.equal(merged.length, 7);
+  assert.ok(merged.some((x) => x.id === 'vid-1'));
+  assert.ok(merged.some((x) => x.id === 'vid-2'));
+});
+
+test('recordPhotoAffinityTerms ranks frequent interests and skips stop words', () => {
+  const store = new Map<string, string>();
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  (globalThis as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+  };
+  try {
+    recordPhotoAffinityTerms(['dhaka rain', 'the', 'sylhet', 'dhaka rain']);
+    const top = getTopPhotoAffinityTerms(2);
+    assert.equal(top[0], 'dhaka rain');
+    assert.equal(top.includes('sylhet'), true);
+    assert.equal(top.includes('the'), false);
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
+  }
 });

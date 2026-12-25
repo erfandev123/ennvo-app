@@ -341,6 +341,40 @@ export function mapDeezerTrack(
   };
 }
 
+export function mapAudiusTrack(
+  raw: {
+    id?: string;
+    title?: string;
+    duration?: number;
+    genre?: string;
+    artwork?: { '150x150'?: string; '480x480'?: string; '1000x1000'?: string } | null;
+    user?: { name?: string; handle?: string } | null;
+  },
+  fallbackCategory: Exclude<SongLabCategory, 'all' | 'saved' | 'studio'> = 'trending'
+): SongLabTrack | null {
+  if (!raw?.id || !raw?.title) return null;
+  const cover =
+    raw.artwork?.['480x480'] ||
+    raw.artwork?.['1000x1000'] ||
+    raw.artwork?.['150x150'] ||
+    '/images/photo-lab/studio-audio.jpg';
+  const durationSec = Math.max(1, Math.round(Number(raw.duration) || 180));
+  return {
+    id: `au-${raw.id}`,
+    title: decodeHtmlEntities(raw.title),
+    artist: decodeHtmlEntities(raw.user?.name || raw.user?.handle || 'Independent Artist'),
+    album: raw.genre ? `${raw.genre} Release` : 'Single',
+    duration: durationSec,
+    category: fallbackCategory,
+    coverUrl: cover,
+    audioUrl: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(String(raw.id))}/stream?app_name=ennvo`,
+    accentColor: pickAccent(String(raw.id)),
+    genre: raw.genre || 'Music',
+    isFullLength: true,
+    source: 'live',
+  };
+}
+
 export function filterSongLabTracks(
   tracks: SongLabTrack[],
   query: string,
@@ -362,4 +396,38 @@ export function filterSongLabTracks(
       track.category.toLowerCase().includes(q)
     );
   });
+}
+
+const SONG_AFFINITY_KEY = 'ennvo_song_affinity_v1';
+
+export function recordSongAffinityTerms(terms: string[]): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(SONG_AFFINITY_KEY);
+    const map: Record<string, number> = raw ? JSON.parse(raw) : {};
+    for (const t of terms) {
+      const clean = normalizeSongLabQuery(t).toLowerCase();
+      if (clean.length < 3) continue;
+      map[clean] = Math.min(999, (map[clean] || 0) + 1);
+    }
+    const entries = Object.entries(map)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 18);
+    localStorage.setItem(SONG_AFFINITY_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {}
+}
+
+export function getTopSongAffinityTerms(limit = 3): string[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(SONG_AFFINITY_KEY);
+    if (!raw) return [];
+    const map: Record<string, number> = JSON.parse(raw);
+    return Object.entries(map)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([k]) => k);
+  } catch {
+    return [];
+  }
 }

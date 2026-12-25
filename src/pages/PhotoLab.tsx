@@ -29,6 +29,8 @@ import {
   PHOTO_CATEGORIES,
   buildRelatedQuery,
   formatVideoDuration,
+  getTopPhotoAffinityTerms,
+  recordPhotoAffinityTerms,
   type PhotoCategory,
   type PhotoLabItem,
   type PhotoMediaFilter,
@@ -209,6 +211,9 @@ export default function PhotoLab() {
   const detailScrollRef = useRef<HTMLDivElement | null>(null);
   const commentInputRef = useRef<HTMLInputElement | null>(null);
   const loadingMoreRef = useRef(false);
+  const fetchGenRef = useRef(0);
+  const cursorRef = useRef('');
+  const hasMoreRef = useRef(false);
 
   const savedIdSet = useMemo(() => new Set(savedPins.map((p) => p.id)), [savedPins]);
   const likedIdSet = useMemo(() => new Set(likedIds), [likedIds]);
@@ -281,24 +286,39 @@ export default function PhotoLab() {
     async (opts: { reset: boolean; nextCursor?: string; overrideQuery?: string }) => {
       const q = opts.overrideQuery !== undefined ? opts.overrideQuery : submittedQuery;
       if (category === 'saved') return;
-      if (!opts.reset && loadingMoreRef.current) return;
+      if (!opts.reset && (loadingMoreRef.current || !hasMoreRef.current)) return;
+
+      const reqGen = opts.reset ? ++fetchGenRef.current : fetchGenRef.current;
 
       if (opts.reset) {
         setLoading(true);
         setLoadFailed(false);
+        cursorRef.current = '';
+        hasMoreRef.current = false;
+        loadingMoreRef.current = false;
       } else {
         loadingMoreRef.current = true;
         setLoadingMore(true);
       }
 
+      const activeCursor = opts.reset ? '' : opts.nextCursor || cursorRef.current;
+      const affinityParam =
+        !q && category === 'all' && opts.reset
+          ? (() => {
+              const terms = getTopPhotoAffinityTerms(3);
+              return terms.length > 0 ? `&affinity=${encodeURIComponent(terms.join(','))}` : '';
+            })()
+          : '';
       const endpoint = q
-        ? `/api/photo-lab/search?q=${encodeURIComponent(q)}&category=${encodeURIComponent(category)}&media=${mediaFilter}${opts.nextCursor ? `&cursor=${encodeURIComponent(opts.nextCursor)}` : ''}`
-        : `/api/photo-lab/featured?category=${encodeURIComponent(category)}&media=${mediaFilter}${opts.nextCursor ? `&cursor=${encodeURIComponent(opts.nextCursor)}` : ''}`;
+        ? `/api/photo-lab/search?q=${encodeURIComponent(q)}&category=${encodeURIComponent(category)}&media=${mediaFilter}${activeCursor ? `&cursor=${encodeURIComponent(activeCursor)}` : ''}`
+        : `/api/photo-lab/featured?category=${encodeURIComponent(category)}&media=${mediaFilter}${affinityParam}${activeCursor ? `&cursor=${encodeURIComponent(activeCursor)}` : ''}`;
 
       try {
         const resp = await fetch(endpoint);
         if (!resp.ok) throw new Error('load');
         const data = await resp.json();
+        if (reqGen !== fetchGenRef.current) return;
+
         const incoming: PhotoLabItem[] = Array.isArray(data?.items) ? data.items : [];
         if (opts.reset) {
           setItems(incoming);
@@ -310,18 +330,32 @@ export default function PhotoLab() {
             return unique.length > 0 ? [...prev, ...unique] : prev;
           });
         }
-        setCursor(data?.cursor ? String(data.cursor) : '');
-        setHasMore(Boolean(data?.hasMore && data?.cursor));
+        const nextCur = data?.cursor ? String(data.cursor) : '';
+        const nextMore = Boolean(data?.hasMore && nextCur);
+        cursorRef.current = nextCur;
+        hasMoreRef.current = nextMore;
+        setCursor(nextCur);
+        setHasMore(nextMore);
       } catch {
+        if (reqGen !== fetchGenRef.current) return;
         if (opts.reset) {
           setItems([]);
           setLoadFailed(true);
+          cursorRef.current = '';
+          hasMoreRef.current = false;
+          setCursor('');
+          setHasMore(false);
+        } else {
+          // Keep current items and allow manual retry if a scroll page transiently failed
+          hasMoreRef.current = Boolean(cursorRef.current);
+          setHasMore(Boolean(cursorRef.current));
         }
-        setHasMore(false);
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
-        loadingMoreRef.current = false;
+        if (reqGen === fetchGenRef.current) {
+          setLoading(false);
+          setLoadingMore(false);
+          loadingMoreRef.current = false;
+        }
       }
     },
     [category, mediaFilter, submittedQuery]
@@ -332,26 +366,48 @@ export default function PhotoLab() {
       setLoading(false);
       return;
     }
+    scrollContainerRef.current?.scrollTo({ top: 0 });
     fetchPins({ reset: true });
   }, [category, mediaFilter, submittedQuery, fetchPins]);
 
-  // Smooth Infinite Scroll: loads lots more photos & videos automatically while scrolling down
+  // Smooth Infinite Scroll: IntersectionObserver + passive scroll fallback so more pins ALWAYS load
   useEffect(() => {
     if (category === 'saved' || !hasMore || !cursor || loading) return;
     const sentinel = loadMoreSentinelRef.current;
     const root = scrollContainerRef.current;
-    if (!sentinel) return;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting && !loadingMoreRef.current) {
-          fetchPins({ reset: false, nextCursor: cursor });
-        }
-      },
-      { root, rootMargin: '650px 0px', threshold: 0.01 }
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
+    const triggerLoadMore = () => {
+      if (!loadingMoreRef.current && hasMoreRef.current && cursorRef.current) {
+        fetchPins({ reset: false, nextCursor: cursorRef.current });
+      }
+    };
+
+    let observer: IntersectionObserver | null = null;
+    if (sentinel && 'IntersectionObserver' in window) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries[0]?.isIntersecting) {
+            triggerLoadMore();
+          }
+        },
+        { root, rootMargin: '900px 0px', threshold: 0.01 }
+      );
+      observer.observe(sentinel);
+    }
+
+    const onScroll = () => {
+      if (!root) return;
+      const distanceToBottom = root.scrollHeight - root.scrollTop - root.clientHeight;
+      if (distanceToBottom < 950) {
+        triggerLoadMore();
+      }
+    };
+    root?.addEventListener('scroll', onScroll, { passive: true });
+
+    return () => {
+      observer?.disconnect();
+      root?.removeEventListener('scroll', onScroll);
+    };
   }, [category, hasMore, cursor, loading, fetchPins]);
 
   // Load related pins whenever a photo or video is opened
@@ -410,7 +466,9 @@ export default function PhotoLab() {
     e.preventDefault();
     setShowSuggestions(false);
     if (category === 'saved') setCategory('all');
-    setSubmittedQuery(query.trim());
+    const clean = query.trim();
+    if (clean) recordPhotoAffinityTerms([clean]);
+    setSubmittedQuery(clean);
   };
 
   const handleAddComment = (e: React.FormEvent) => {
@@ -503,25 +561,25 @@ export default function PhotoLab() {
       <div className="relative z-10 max-w-7xl mx-auto px-3 sm:px-6 pt-4 space-y-4">
         {/* Compact Headerless Top Row: Left controls + Upload + Right-aligned flat search bar */}
         <div className="relative z-30 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="flex items-center justify-between md:justify-start gap-2.5 min-w-0">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center justify-between md:justify-start gap-2 sm:gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
               <button
                 type="button"
                 onClick={backPage}
                 aria-label="Go back"
-                className="md:hidden w-9 h-9 rounded-full flex items-center justify-center bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer shrink-0 active:scale-95 transition-transform"
+                className="md:hidden w-8.5 h-8.5 rounded-full flex items-center justify-center bg-white dark:bg-white/[0.08] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer shrink-0 active:scale-95 transition-transform"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
-              <h1 className="text-lg sm:text-[21px] font-extrabold tracking-tight flex items-center gap-2 truncate">
-                <span className="w-7 h-7 rounded-full bg-[#0a84ff] text-white inline-flex items-center justify-center shrink-0">
+              <h1 className="text-[16.5px] sm:text-[21px] font-extrabold tracking-tight flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0">
+                <span className="w-6.5 h-6.5 sm:w-7 sm:h-7 rounded-full bg-[#0a84ff] text-white inline-flex items-center justify-center shrink-0">
                   <ImageIcon className="w-3.5 h-3.5 stroke-[2.3]" />
                 </span>
                 <span>Photo Lab</span>
               </h1>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {/* All / Photos / Videos segmented toggle */}
               <div className="inline-flex items-center p-0.5 rounded-full bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/10 shrink-0">
                 {(['all', 'photo', 'video'] as PhotoMediaFilter[]).map((m) => (
@@ -529,7 +587,7 @@ export default function PhotoLab() {
                     key={m}
                     type="button"
                     onClick={() => setMediaFilter(m)}
-                    className={`h-7 px-2.5 sm:px-3 rounded-full text-[11.5px] font-semibold capitalize transition-colors cursor-pointer ${
+                    className={`h-7 px-2 sm:px-3 rounded-full text-[11px] sm:text-[11.5px] font-semibold capitalize transition-colors cursor-pointer ${
                       mediaFilter === m
                         ? 'bg-[#0a84ff] text-white'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
@@ -544,7 +602,7 @@ export default function PhotoLab() {
                 type="button"
                 onClick={() => setUploadOpen(true)}
                 data-testid="photo-lab-upload-btn"
-                className="h-8.5 px-3 sm:px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                className="h-8 px-2.5 sm:px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span className="hidden xs:inline">Upload</span>
@@ -606,6 +664,7 @@ export default function PhotoLab() {
                     type="button"
                     onMouseDown={(e) => {
                       e.preventDefault();
+                      recordPhotoAffinityTerms([s.text]);
                       setQuery(s.text);
                       setSubmittedQuery(s.text);
                       setCategory('all');
@@ -703,7 +762,10 @@ export default function PhotoLab() {
               return (
                 <div
                   key={item.id}
-                  onClick={() => setActivePin(item)}
+                  onClick={() => {
+                    recordPhotoAffinityTerms(item.tags?.slice(0, 3) || [item.title]);
+                    setActivePin(item);
+                  }}
                   className="group relative break-inside-avoid rounded-2xl overflow-hidden bg-slate-200 dark:bg-white/[0.05] cursor-pointer shadow-xs hover:shadow-2xl transition-all duration-300"
                   style={{ aspectRatio: item.aspect }}
                 >
@@ -712,6 +774,12 @@ export default function PhotoLab() {
                     alt={item.title}
                     loading="lazy"
                     decoding="async"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (item.url && img.src !== item.url) {
+                        img.src = item.url;
+                      }
+                    }}
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                   />
 

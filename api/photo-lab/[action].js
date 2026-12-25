@@ -14,12 +14,91 @@ const PHOTO_CATEGORIES = {
   all: { query: 'bangladesh aesthetic photography', media: 'all' },
   trending: { query: 'aesthetic wallpaper south asia', media: 'all' },
   aesthetic: { query: 'aesthetic moody photography', media: 'all' },
-  videos: { query: 'bangladesh aesthetic video', media: 'video' },
+  videos: { query: 'aesthetic video', media: 'video' },
   bangladesh: { query: 'dhaka bangladesh aesthetic', media: 'all' },
   nature: { query: 'nature misty river sunset', media: 'all' },
   style: { query: 'south asian street style outfit', media: 'all' },
   travel: { query: 'coxs bazar sylhet travel', media: 'all' },
 };
+
+const PHOTO_INFINITY_SEEDS = [
+  'bangladesh street photography',
+  'sylhet misty tea garden',
+  'dhaka neon night',
+  'coxs bazar ocean waves',
+  'aesthetic moody portrait',
+  'cinematic blue hour',
+  'minimal cozy workspace',
+  'south asian bridal fashion',
+  'rainy window coffee aesthetic',
+  'floral macro wallpaper',
+  'mountain clouds sunrise',
+  'vintage film camera aesthetic',
+  'studio purple lighting',
+  'architectural minimal sky',
+];
+
+function encodeCompositeCursor(payload) {
+  const clean = {};
+  if (payload?.mc) clean.mc = String(payload.mc).slice(0, 6000);
+  if (payload?.vc) clean.vc = String(payload.vc).slice(0, 6000);
+  if (payload?.hc) clean.hc = String(payload.hc).slice(0, 64);
+  if (typeof payload?.si === 'number' && Number.isFinite(payload.si) && payload.si >= 0) {
+    clean.si = Math.floor(payload.si);
+  }
+  if (typeof payload?.p === 'number' && Number.isFinite(payload.p) && payload.p > 0) {
+    clean.p = Math.floor(payload.p);
+  }
+  if (!clean.mc && !clean.vc && !clean.hc && clean.si === undefined && !clean.p) return '';
+  try {
+    return `c2:${Buffer.from(JSON.stringify(clean), 'utf8').toString('base64url')}`;
+  } catch {
+    return '';
+  }
+}
+
+function decodeCompositeCursor(raw) {
+  const str = String(raw ?? '').trim().slice(0, 12000);
+  if (!str) return {};
+  if (str.startsWith('c2:')) {
+    try {
+      const b64 = str.slice(3).replace(/-/g, '+').replace(/_/g, '/');
+      const parsed = JSON.parse(Buffer.from(b64, 'base64').toString('utf8'));
+      if (parsed && typeof parsed === 'object') {
+        return {
+          mc: typeof parsed.mc === 'string' ? parsed.mc : undefined,
+          vc: typeof parsed.vc === 'string' ? parsed.vc : undefined,
+          hc: typeof parsed.hc === 'string' ? parsed.hc : undefined,
+          si: typeof parsed.si === 'number' && Number.isFinite(parsed.si) ? parsed.si : undefined,
+          p: typeof parsed.p === 'number' && Number.isFinite(parsed.p) ? parsed.p : undefined,
+        };
+      }
+    } catch {
+      return {};
+    }
+  }
+  return { mc: str };
+}
+
+function interleaveMediaItems(photos, videos, videoStride = 4) {
+  const seen = new Set();
+  const out = [];
+  let pIdx = 0;
+  let vIdx = 0;
+  let counter = 0;
+  while (pIdx < photos.length || vIdx < videos.length) {
+    const shouldInsertVideo =
+      vIdx < videos.length &&
+      (pIdx >= photos.length || (counter > 0 && counter % Math.max(2, videoStride) === 0));
+    const candidate = shouldInsertVideo ? videos[vIdx++] : photos[pIdx++];
+    counter += 1;
+    if (candidate && !seen.has(candidate.id)) {
+      seen.add(candidate.id);
+      out.push(candidate);
+    }
+  }
+  return out;
+}
 
 function decodeHtmlEntities(input) {
   return String(input || '')
@@ -172,63 +251,179 @@ export default async function handler(req, res) {
       res.setHeader('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=300');
       const category = normalizePhotoCategory(req.query?.category ?? parsedUrl.searchParams.get('category'));
       const media = normalizePhotoMediaFilter(req.query?.media ?? parsedUrl.searchParams.get('media'));
-      const cursor = String(req.query?.cursor ?? parsedUrl.searchParams.get('cursor') ?? '').trim().slice(0, 120);
+      const rawAffinity = sanitizePhotoQuery(req.query?.affinity ?? parsedUrl.searchParams.get('affinity'));
+      const rawCursor = String(req.query?.cursor ?? parsedUrl.searchParams.get('cursor') ?? '').trim().slice(0, 12000);
+      const decoded = decodeCompositeCursor(rawCursor);
       const preset = PHOTO_CATEGORIES[category] || PHOTO_CATEGORIES.all;
       const effectiveMedia = media !== 'all' ? media : preset.media || 'all';
       const fallbackCat = category === 'all' || category === 'saved' ? 'bangladesh' : category;
+      const isFirstPage = !rawCursor;
+      const seedIdx = typeof decoded.si === 'number' ? decoded.si : 0;
 
-      if (category === 'all' && effectiveMedia === 'all' && !cursor) {
-        const [bdRes, homeRes] = await Promise.all([
-          fetchUpstreamJson(`/search?q=${encodeURIComponent('bangladesh aesthetic photography')}&limit=24&media=all`),
-          fetchUpstreamJson('/home?limit=24&cursor=0'),
-        ]);
-        const bdItems = mapPinList(bdRes?.items, 'bangladesh');
-        const homeItems = mapPinList(homeRes?.items, 'aesthetic');
-        const merged = [];
-        const seen = new Set();
-        const maxLen = Math.max(bdItems.length, homeItems.length);
-        for (let i = 0; i < maxLen; i += 1) {
-          for (const candidate of [bdItems[i], homeItems[i]]) {
-            if (candidate && !seen.has(candidate.id)) {
-              seen.add(candidate.id);
-              merged.push(candidate);
-            }
-          }
+      // 1. Unified "For You" feed: personalized affinity + BD aesthetic + global home + interleaved playable videos
+      if (category === 'all' && effectiveMedia === 'all') {
+        const homeCursor = decoded.hc || (decoded.mc && /^\d+$/.test(decoded.mc) ? decoded.mc : '') || (isFirstPage ? '0' : String(decoded.p || 1));
+        const vidCursor = decoded.vc || '';
+
+        if (isFirstPage) {
+          const affinitySeed = rawAffinity
+            ? `${rawAffinity.split(',').slice(0, 2).join(' ')} aesthetic`
+            : 'bangladesh aesthetic photography';
+          const [bdRes, homeRes, vidRes] = await Promise.all([
+            fetchUpstreamJson(`/search?q=${encodeURIComponent(affinitySeed)}&limit=50&media=all`),
+            fetchUpstreamJson('/home?limit=50&cursor=0'),
+            fetchUpstreamJson(`/search?q=${encodeURIComponent('aesthetic video')}&limit=30&media=video`),
+          ]);
+          const bdItems = mapPinList(bdRes?.items, 'bangladesh');
+          const homeItems = mapPinList(homeRes?.items, 'aesthetic');
+          const vidItems = mapPinList(vidRes?.items, 'videos').filter((x) => x.isVideo);
+          const mergedPhotos = interleaveMediaItems(homeItems, bdItems, 3);
+          const merged = interleaveMediaItems(mergedPhotos, vidItems, 4);
+          const nextCursor = encodeCompositeCursor({
+            hc: String(homeRes?.cursor || '1'),
+            vc: vidRes?.cursor ? String(vidRes.cursor) : '',
+            si: 0,
+            p: 2,
+          });
+          return res.status(200).json({
+            items: merged,
+            source: merged.length > 0 ? 'live' : 'empty',
+            region: DEFAULT_REGION,
+            cursor: merged.length > 0 ? nextCursor : '',
+            hasMore: merged.length > 0,
+          });
         }
+
+        const nextPageNum = (decoded.p || 2) + 1;
+        const rotSeed = PHOTO_INFINITY_SEEDS[seedIdx % PHOTO_INFINITY_SEEDS.length];
+        const [homeRes, rotRes, vidRes] = await Promise.all([
+          fetchUpstreamJson(`/home?limit=50&cursor=${encodeURIComponent(homeCursor)}`),
+          fetchUpstreamJson(`/search?q=${encodeURIComponent(rotSeed)}&limit=36&media=all`),
+          fetchUpstreamJson(
+            `/search?q=${encodeURIComponent('aesthetic video')}&limit=30&media=video${
+              vidCursor ? `&cursor=${encodeURIComponent(vidCursor)}` : ''
+            }`
+          ),
+        ]);
+        const homeItems = mapPinList(homeRes?.items, 'aesthetic');
+        const rotItems = mapPinList(rotRes?.items, 'bangladesh');
+        const combinedPhotos = interleaveMediaItems(homeItems, rotItems, 3);
+        const vidItems = mapPinList(vidRes?.items, 'videos').filter((x) => x.isVideo);
+        const merged = interleaveMediaItems(combinedPhotos, vidItems, 4);
+        const nextHc = homeRes?.cursor ? String(homeRes.cursor) : String(nextPageNum);
+        const nextVc = vidRes?.cursor ? String(vidRes.cursor) : '';
+        const nextCursor = encodeCompositeCursor({
+          hc: nextHc,
+          vc: nextVc,
+          si: seedIdx + 1,
+          p: nextPageNum,
+        });
         return res.status(200).json({
           items: merged,
           source: merged.length > 0 ? 'live' : 'empty',
           region: DEFAULT_REGION,
-          cursor: merged.length > 0 ? String(homeRes?.cursor || '1') : '',
-          hasMore: merged.length > 0 ? Boolean(homeRes?.hasMore ?? true) : false,
+          cursor: merged.length > 0 ? nextCursor : '',
+          hasMore: merged.length > 0 && nextPageNum < 60,
         });
       }
 
-      const q = preset.query || 'bangladesh aesthetic photography';
-      const isHomeFeed = category === 'all' && effectiveMedia === 'all';
-      const endpoint = isHomeFeed
-        ? `/home?limit=24&cursor=${encodeURIComponent(cursor || '1')}`
-        : `/search?q=${encodeURIComponent(q)}&limit=24&media=${effectiveMedia}${
-            cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
-          }`;
+      // 2. Videos tab or Videos filter: endless rich video streams
+      if (effectiveMedia === 'video') {
+        const q1 = category === 'videos' ? 'aesthetic video' : `${preset.query || 'aesthetic'} video`;
+        const q2 = category === 'videos' ? 'pinterest video' : 'short aesthetic clips';
+        const c1 = decoded.mc || '';
+        const c2 = decoded.vc || '';
+        const videoSeeds = ['aesthetic video', 'pinterest video', 'nature video reel', 'short aesthetic clips', 'city rain video aesthetic'];
+        const useRot = !isFirstPage && !c1 && !c2;
+        const rq1 = useRot ? videoSeeds[seedIdx % videoSeeds.length] : q1;
+        const rq2 = useRot ? videoSeeds[(seedIdx + 1) % videoSeeds.length] : q2;
 
-      let data = await fetchUpstreamJson(endpoint);
-      let items = mapPinList(data?.items, fallbackCat);
-      if (items.length === 0 && !cursor && effectiveMedia === 'all') {
-        data = await fetchUpstreamJson('/home?limit=24&cursor=0');
-        items = mapPinList(data?.items, fallbackCat);
+        const [r1, r2] = await Promise.all([
+          c1 || isFirstPage || useRot
+            ? fetchUpstreamJson(`/search?q=${encodeURIComponent(rq1)}&limit=50&media=video${c1 ? `&cursor=${encodeURIComponent(c1)}` : ''}`)
+            : Promise.resolve(null),
+          c2 || isFirstPage || useRot
+            ? fetchUpstreamJson(`/search?q=${encodeURIComponent(rq2)}&limit=50&media=video${c2 ? `&cursor=${encodeURIComponent(c2)}` : ''}`)
+            : Promise.resolve(null),
+        ]);
+        const v1 = mapPinList(r1?.items, 'videos').filter((x) => x.isVideo);
+        const v2 = mapPinList(r2?.items, 'videos').filter((x) => x.isVideo);
+        const items = interleaveMediaItems(v1, v2, 2);
+        const nextC1 = r1?.cursor ? String(r1.cursor) : '';
+        const nextC2 = r2?.cursor ? String(r2.cursor) : '';
+        const nextCursor = encodeCompositeCursor({
+          mc: nextC1,
+          vc: nextC2,
+          si: useRot ? seedIdx + 2 : seedIdx,
+          p: (decoded.p || 1) + 1,
+        });
+        return res.status(200).json({
+          items,
+          source: items.length > 0 ? 'live' : 'empty',
+          region: DEFAULT_REGION,
+          cursor: items.length > 0 ? nextCursor : '',
+          hasMore: items.length > 0 && (decoded.p || 1) < 50,
+        });
       }
-      const nextCursor = data?.cursor
-        ? String(data.cursor)
-        : isHomeFeed && items.length > 0
-          ? String((Number(cursor || 0) || 0) + 1)
-          : '';
+
+      // 3. Specific category tabs with seamless endless continuation
+      const baseQ = preset.query || 'bangladesh aesthetic photography';
+      const rotatedQ = `${baseQ} ${PHOTO_INFINITY_SEEDS[seedIdx % PHOTO_INFINITY_SEEDS.length].split(' ')[0]}`;
+      const mainCursor = decoded.mc || '';
+      const vidCursor = decoded.vc || '';
+      const useSeedFallback = !isFirstPage && !mainCursor;
+      const activeQ = useSeedFallback ? rotatedQ : baseQ;
+      const videoQuery = category === 'bangladesh' ? 'bangladesh aesthetic video' : 'aesthetic video';
+
+      const [mainRes, vidRes] = await Promise.all([
+        fetchUpstreamJson(
+          `/search?q=${encodeURIComponent(activeQ)}&limit=50&media=${effectiveMedia}${
+            mainCursor ? `&cursor=${encodeURIComponent(mainCursor)}` : ''
+          }`
+        ),
+        effectiveMedia === 'all' && (isFirstPage || vidCursor || useSeedFallback)
+          ? fetchUpstreamJson(
+              `/search?q=${encodeURIComponent(videoQuery)}&limit=24&media=video${
+                vidCursor ? `&cursor=${encodeURIComponent(vidCursor)}` : ''
+              }`
+            )
+          : Promise.resolve(null),
+      ]);
+
+      let mainItems = mapPinList(mainRes?.items, fallbackCat);
+      let nextMainCursor = mainRes?.cursor ? String(mainRes.cursor) : '';
+
+      if (isFirstPage && mainItems.length < 28 && nextMainCursor) {
+        const extraRes = await fetchUpstreamJson(
+          `/search?q=${encodeURIComponent(activeQ)}&limit=50&media=${effectiveMedia}&cursor=${encodeURIComponent(nextMainCursor)}`
+        );
+        const extraItems = mapPinList(extraRes?.items, fallbackCat);
+        mainItems = interleaveMediaItems(mainItems, extraItems, 2);
+        nextMainCursor = extraRes?.cursor ? String(extraRes.cursor) : '';
+      }
+
+      if (mainItems.length === 0 && isFirstPage && effectiveMedia === 'all') {
+        const fallbackHome = await fetchUpstreamJson('/home?limit=50&cursor=0');
+        mainItems = mapPinList(fallbackHome?.items, fallbackCat);
+        nextMainCursor = fallbackHome?.cursor ? String(fallbackHome.cursor) : '';
+      }
+
+      const vidItems = mapPinList(vidRes?.items, 'videos').filter((x) => x.isVideo);
+      const items = effectiveMedia === 'all' ? interleaveMediaItems(mainItems, vidItems, 4) : mainItems;
+      const nextVc = vidRes?.cursor ? String(vidRes.cursor) : '';
+      const nextCursor = encodeCompositeCursor({
+        mc: nextMainCursor,
+        vc: nextVc,
+        si: !nextMainCursor ? seedIdx + 1 : seedIdx,
+        p: (decoded.p || 1) + 1,
+      });
+
       return res.status(200).json({
         items,
         source: items.length > 0 ? 'live' : 'empty',
         region: DEFAULT_REGION,
-        cursor: nextCursor,
-        hasMore: items.length > 0 ? Boolean(data?.hasMore ?? Boolean(nextCursor)) : false,
+        cursor: items.length > 0 ? nextCursor : '',
+        hasMore: items.length > 0 && (decoded.p || 1) < 50,
       });
     }
 
@@ -237,34 +432,101 @@ export default async function handler(req, res) {
       const query = sanitizePhotoQuery(req.query?.q ?? parsedUrl.searchParams.get('q'));
       const category = normalizePhotoCategory(req.query?.category ?? parsedUrl.searchParams.get('category'));
       const media = normalizePhotoMediaFilter(req.query?.media ?? parsedUrl.searchParams.get('media'));
-      const cursor = String(req.query?.cursor ?? parsedUrl.searchParams.get('cursor') ?? '').trim().slice(0, 120);
+      const rawCursor = String(req.query?.cursor ?? parsedUrl.searchParams.get('cursor') ?? '').trim().slice(0, 12000);
+      const decoded = decodeCompositeCursor(rawCursor);
+      const isFirstPage = !rawCursor;
+      const seedIdx = typeof decoded.si === 'number' ? decoded.si : 0;
+
       const preset = PHOTO_CATEGORIES[category] || PHOTO_CATEGORIES.all;
       const effectiveMedia = media !== 'all' ? media : preset.media || 'all';
       const effectiveQuery = query || preset.query || 'bangladesh aesthetic';
       const fallbackCat = category === 'all' || category === 'saved' ? 'aesthetic' : category;
 
-      const endpoint = `/search?q=${encodeURIComponent(effectiveQuery)}&limit=24&media=${effectiveMedia}${
-        cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
-      }`;
-      let data = await fetchUpstreamJson(endpoint);
-      let items = mapPinList(data?.items, fallbackCat);
+      const mainCursor = decoded.mc || '';
+      const vidCursor = decoded.vc || '';
+      const useRelatedExpansion = !isFirstPage && !mainCursor;
+      const suffixes = ['aesthetic', 'photography', 'wallpaper', 'moody', 'art', 'portrait'];
+      const expandedQ = useRelatedExpansion
+        ? `${effectiveQuery} ${suffixes[seedIdx % suffixes.length]}`
+        : effectiveQuery;
+
+      const [mainRes, vidRes] = await Promise.all([
+        fetchUpstreamJson(
+          `/search?q=${encodeURIComponent(expandedQ)}&limit=50&media=${effectiveMedia}${
+            mainCursor ? `&cursor=${encodeURIComponent(mainCursor)}` : ''
+          }`
+        ),
+        effectiveMedia === 'all' && (vidCursor || isFirstPage)
+          ? fetchUpstreamJson(
+              `/search?q=${encodeURIComponent(effectiveQuery)}&limit=24&media=video${
+                vidCursor ? `&cursor=${encodeURIComponent(vidCursor)}` : ''
+              }`
+            )
+          : Promise.resolve(null),
+      ]);
+
+      let activeData = mainRes;
+      let mainItems = mapPinList(activeData?.items, fallbackCat);
+      let activeQuery = expandedQ;
 
       // If an overly narrow multi-word search returns 0 items on first page, broaden slightly
-      if (items.length === 0 && !cursor && effectiveQuery.includes(' ')) {
+      if (mainItems.length === 0 && isFirstPage && effectiveQuery.includes(' ')) {
         const broadQuery = effectiveQuery.split(' ').slice(0, 2).join(' ');
         if (broadQuery && broadQuery !== effectiveQuery) {
-          data = await fetchUpstreamJson(`/search?q=${encodeURIComponent(broadQuery)}&limit=24&media=${effectiveMedia}`);
-          items = mapPinList(data?.items, fallbackCat);
+          activeData = await fetchUpstreamJson(`/search?q=${encodeURIComponent(broadQuery)}&limit=50&media=${effectiveMedia}`);
+          mainItems = mapPinList(activeData?.items, fallbackCat);
+          activeQuery = broadQuery;
         }
       }
+
+      let nextMainCursor = activeData?.cursor ? String(activeData.cursor) : '';
+
+      // Immediately pull batch 2 on sparse search results (< 28 items) while keeping trailing cursor
+      if (isFirstPage && mainItems.length < 28 && nextMainCursor) {
+        const extraRes = await fetchUpstreamJson(
+          `/search?q=${encodeURIComponent(activeQuery)}&limit=50&media=${effectiveMedia}&cursor=${encodeURIComponent(nextMainCursor)}`
+        );
+        const extraItems = mapPinList(extraRes?.items, fallbackCat);
+        mainItems = interleaveMediaItems(mainItems, extraItems, 2);
+        nextMainCursor = extraRes?.cursor ? String(extraRes.cursor) : '';
+      }
+
+      let vidItems = mapPinList(vidRes?.items, 'videos').filter((x) => x.isVideo);
+      let nextVc = vidRes?.cursor ? String(vidRes.cursor) : '';
+
+      // Ensure video search or 'all' media search includes playable videos even for niche queries
+      if (isFirstPage && effectiveMedia === 'all' && vidItems.length < 4) {
+        const altVidRes = await fetchUpstreamJson(
+          `/search?q=${encodeURIComponent(`${activeQuery} video`)}&limit=24&media=video`
+        );
+        const altVids = mapPinList(altVidRes?.items, 'videos').filter((x) => x.isVideo);
+        vidItems = interleaveMediaItems(vidItems, altVids, 2);
+        if (altVidRes?.cursor) nextVc = String(altVidRes.cursor);
+      }
+      if (isFirstPage && effectiveMedia === 'video' && mainItems.length < 15) {
+        const supVidRes = await fetchUpstreamJson(
+          `/search?q=${encodeURIComponent(`${activeQuery} aesthetic`)}&limit=30&media=video`
+        );
+        const supVids = mapPinList(supVidRes?.items, 'videos').filter((x) => x.isVideo);
+        mainItems = interleaveMediaItems(mainItems, supVids, 2);
+        if (!nextMainCursor && supVidRes?.cursor) nextMainCursor = String(supVidRes.cursor);
+      }
+
+      const items = effectiveMedia === 'all' ? interleaveMediaItems(mainItems, vidItems, 4) : mainItems;
+      const nextCursor = encodeCompositeCursor({
+        mc: nextMainCursor,
+        vc: nextVc,
+        si: !nextMainCursor ? seedIdx + 1 : seedIdx,
+        p: (decoded.p || 1) + 1,
+      });
 
       return res.status(200).json({
         items,
         source: items.length > 0 ? 'live' : 'empty',
         region: DEFAULT_REGION,
         query,
-        cursor: data?.cursor ? String(data.cursor) : '',
-        hasMore: items.length > 0 ? Boolean(data?.hasMore ?? Boolean(data?.cursor)) : false,
+        cursor: items.length > 0 ? nextCursor : '',
+        hasMore: items.length > 0 && (decoded.p || 1) < 50,
       });
     }
 

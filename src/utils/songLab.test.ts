@@ -6,10 +6,13 @@ import {
   filterSongLabTracks,
   formatTrackDuration,
   getStepIntervalMs,
+  getTopSongAffinityTerms,
+  mapAudiusTrack,
   mapItunesTrack,
   mapSaavnTrack,
   normalizeSongLabCategory,
   normalizeSongLabQuery,
+  recordSongAffinityTerms,
   upgradeItunesArtwork,
 } from './songLab';
 
@@ -61,6 +64,27 @@ test('mapSaavnTrack picks highest bitrate full-length stream and decodes entitie
   assert.equal(mapSaavnTrack({ id: 'x', name: 'No Audio' }), null);
 });
 
+test('mapAudiusTrack maps full-length stream metadata safely', () => {
+  const track = mapAudiusTrack({
+    id: 'track999',
+    title: 'Midnight &amp; Lights',
+    duration: 245,
+    genre: 'Electronic',
+    artwork: { '480x480': 'https://creatornode.audius.co/art.jpg' },
+    user: { name: 'Nova Wave' },
+  }, 'pop');
+  assert.ok(track);
+  assert.equal(track.id, 'au-track999');
+  assert.equal(track.title, 'Midnight & Lights');
+  assert.equal(track.artist, 'Nova Wave');
+  assert.equal(track.isFullLength, true);
+  assert.equal(
+    track.audioUrl,
+    'https://discoveryprovider.audius.co/v1/tracks/track999/stream?app_name=ennvo'
+  );
+  assert.equal(mapAudiusTrack({ id: 'missing-title' }), null);
+});
+
 test('upgradeItunesArtwork and mapItunesTrack remain valid fallback helpers', () => {
   assert.equal(
     upgradeItunesArtwork('https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg', 600),
@@ -79,4 +103,27 @@ test('filterSongLabTracks filters by saved and search query', () => {
   const saved = new Set([LOCAL_CURATED_TRACKS[1].id]);
   assert.equal(filterSongLabTracks(LOCAL_CURATED_TRACKS, '', 'saved', saved).length, 1);
   assert.equal(filterSongLabTracks(LOCAL_CURATED_TRACKS, 'dhaka', 'all', saved).length, 1);
+});
+
+test('recordSongAffinityTerms tracks top listened artists', () => {
+  const store = new Map<string, string>();
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  (globalThis as { localStorage: Partial<Storage> }).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+  };
+  try {
+    recordSongAffinityTerms(['Tahsan', 'Arijit Singh', 'Tahsan']);
+    const top = getTopSongAffinityTerms(2);
+    assert.equal(top[0], 'tahsan');
+    assert.equal(top[1], 'arijit singh');
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
+  }
 });

@@ -126,6 +126,13 @@
     if (reduceMotion || !('IntersectionObserver' in window)) {
       revealItems.forEach((item) => item.classList.add('is-visible'));
     } else {
+      const vh = window.innerHeight || 900;
+      revealItems.forEach((item) => {
+        const rect = item.getBoundingClientRect();
+        if (rect.top < vh + 120) {
+          item.classList.add('is-visible');
+        }
+      });
       const observer = new IntersectionObserver(
         (entries) => {
           entries.forEach((entry) => {
@@ -135,10 +142,12 @@
             }
           });
         },
-        { rootMargin: '0px 0px -6% 0px', threshold: 0.06 }
+        { rootMargin: '140px 0px 140px 0px', threshold: 0.01 }
       );
-      revealItems.forEach((item) => observer.observe(item));
-      window.setTimeout(() => revealItems.forEach((item) => item.classList.add('is-visible')), 1800);
+      revealItems.forEach((item) => {
+        if (!item.classList.contains('is-visible')) observer.observe(item);
+      });
+      window.setTimeout(() => revealItems.forEach((item) => item.classList.add('is-visible')), 450);
     }
   }
 
@@ -170,37 +179,8 @@
     counters.forEach((counter) => counterObserver.observe(counter));
   }
 
-  // Zero-reflow, GPU-composited mouse tracking spotlight (keeps native cursor for usability)
+  // Keep native pointer rock-solid; enhance cards and stage directly via hover
   if (finePointer && !reduceMotion) {
-    const glow = document.querySelector('[data-cursor-glow]');
-    if (glow) {
-      let mx = 0;
-      let my = 0;
-      let glowTick = false;
-      const paintGlow = () => {
-        glowTick = false;
-        glow.style.transform = `translate3d(${mx}px, ${my}px, 0)`;
-      };
-      window.addEventListener(
-        'pointermove',
-        (event) => {
-          mx = event.clientX;
-          my = event.clientY;
-          if (!glow.classList.contains('is-active')) {
-            glow.classList.add('is-active');
-          }
-          if (!glowTick) {
-            glowTick = true;
-            requestAnimationFrame(paintGlow);
-          }
-        },
-        { passive: true }
-      );
-      document.documentElement.addEventListener('mouseleave', () => {
-        glow.classList.remove('is-active');
-      });
-    }
-
     // Subtle card spotlight via cached bounds on pointerenter (zero reflow during pointermove)
     document.querySelectorAll('.spotlight-card').forEach((card) => {
       let rect = null;

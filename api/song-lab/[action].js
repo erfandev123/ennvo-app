@@ -34,6 +34,18 @@ const POPULAR_DISCOVERY_ROTATION = [
   { query: 'the weeknd', cat: 'pop' },
   { query: 'arnob', cat: 'bangla' },
   { query: 'imran mahmudul', cat: 'bangla' },
+  { query: 'james nagar baul', cat: 'bangla' },
+  { query: 'artcell', cat: 'bangla' },
+  { query: 'darshan raval', cat: 'hindi' },
+  { query: 'jubin nautiyal', cat: 'hindi' },
+  { query: 'balam', cat: 'bangla' },
+  { query: 'armaan malik', cat: 'hindi' },
+  { query: 'warfaze', cat: 'bangla' },
+  { query: 'shironamhin', cat: 'bangla' },
+  { query: 'coldplay', cat: 'pop' },
+  { query: 'ed sheeran', cat: 'pop' },
+  { query: 'ap dhillon', cat: 'trending' },
+  { query: 'tanveer evan', cat: 'lofi' },
 ];
 
 function decodeHtmlEntities(input) {
@@ -64,7 +76,7 @@ function normalizeCategory(raw) {
 function normalizePage(raw) {
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed < 1) return 1;
-  return Math.min(25, Math.floor(parsed));
+  return Math.min(100, Math.floor(parsed));
 }
 
 function pickAccent(seed) {
@@ -166,6 +178,29 @@ function mapItunesTrack(raw, fallbackCategory = 'trending') {
   };
 }
 
+function mapAudiusTrack(raw, fallbackCategory = 'trending') {
+  if (!raw?.id || !raw?.title) return null;
+  const cover =
+    raw.artwork?.['480x480'] ||
+    raw.artwork?.['1000x1000'] ||
+    raw.artwork?.['150x150'] ||
+    '/images/photo-lab/studio-audio.jpg';
+  return {
+    id: `au-${raw.id}`,
+    title: decodeHtmlEntities(raw.title),
+    artist: decodeHtmlEntities(raw.user?.name || raw.user?.handle || 'Independent Artist'),
+    album: raw.genre ? `${raw.genre} Release` : 'Single',
+    duration: Math.max(1, Math.round(Number(raw.duration) || 180)),
+    category: fallbackCategory,
+    coverUrl: cover,
+    audioUrl: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(String(raw.id))}/stream?app_name=ennvo`,
+    accentColor: pickAccent(String(raw.id)),
+    genre: raw.genre || 'Music',
+    isFullLength: true,
+    source: 'live',
+  };
+}
+
 async function fetchJsonWithTimeout(url, timeoutMs = 6500) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
@@ -180,21 +215,47 @@ async function fetchJsonWithTimeout(url, timeoutMs = 6500) {
   }
 }
 
-async function fetchFullLengthSongs(term, fallbackCategory, limit = 22, page = 1) {
+async function fetchFullLengthSongs(term, fallbackCategory, limit = 30, page = 1) {
   const safeLimit = Math.min(30, Math.max(8, limit));
   const safePage = normalizePage(page);
 
-  // 1. Primary: Saavn full-length (320kbps) with real pagination + 1 quick retry
+  // 1. Primary: Saavn full-length (320kbps) with 1 fast retry
   const saavnUrl = `${MUSIC_LAB_UPSTREAM}/search/songs?query=${encodeURIComponent(term)}&limit=${safeLimit}&page=${safePage}`;
+  let saavnItems = [];
+  let saavnTotal = 0;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const json = await fetchJsonWithTimeout(saavnUrl, 7000);
     const rawResults = json?.data?.results || [];
-    const items = rawResults.map((r) => mapSaavnTrack(r, fallbackCategory)).filter(Boolean);
-    if (items.length > 0) {
-      const total = Number(json?.data?.total || 0);
-      const hasMore = total > safePage * safeLimit || items.length >= Math.min(10, safeLimit);
-      return { items, source: 'live', hasMore };
+    saavnItems = rawResults.map((r) => mapSaavnTrack(r, fallbackCategory)).filter(Boolean);
+    saavnTotal = Number(json?.data?.total || 0);
+    if (saavnItems.length > 0) break;
+  }
+
+  // Supplement sparse English/electronic/global results on page 1 with full-length Audius streams
+  if (saavnItems.length < 10 && safePage === 1) {
+    const audiusUrl = `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(term)}&app_name=ennvo`;
+    const auJson = await fetchJsonWithTimeout(audiusUrl, 5000);
+    if (Array.isArray(auJson?.data)) {
+      const auItems = auJson.data
+        .map((r) => mapAudiusTrack(r, fallbackCategory))
+        .filter(Boolean)
+        .slice(0, 15);
+      if (auItems.length > 0) {
+        const seen = new Set(saavnItems.map((t) => `${t.title.toLowerCase()}::${t.artist.toLowerCase()}`));
+        for (const t of auItems) {
+          const k = `${t.title.toLowerCase()}::${t.artist.toLowerCase()}`;
+          if (!seen.has(k)) {
+            seen.add(k);
+            saavnItems.push(t);
+          }
+        }
+      }
     }
+  }
+
+  if (saavnItems.length > 0) {
+    const hasMore = saavnTotal > safePage * safeLimit || saavnItems.length >= Math.min(10, safeLimit);
+    return { items: saavnItems, source: 'live', hasMore };
   }
 
   // 2. Secondary: Deezer live catalog with offset index
@@ -240,6 +301,7 @@ export default async function handler(req, res) {
     if (action === 'featured') {
       res.setHeader('Cache-Control', 'public, s-maxage=180, stale-while-revalidate=600');
       const rawCat = normalizeCategory(req.query?.category ?? parsedUrl.searchParams.get('category'));
+      const rawAffinity = normalizeQuery(req.query?.affinity ?? parsedUrl.searchParams.get('affinity'));
       const category = rawCat === 'all' || rawCat === 'saved' || rawCat === 'studio' ? 'bangla' : rawCat;
 
       if (rawCat === 'all') {
@@ -249,10 +311,16 @@ export default async function handler(req, res) {
           POPULAR_DISCOVERY_ROTATION[(startIdx + 1) % POPULAR_DISCOVERY_ROTATION.length],
           POPULAR_DISCOVERY_ROTATION[(startIdx + 2) % POPULAR_DISCOVERY_ROTATION.length],
         ];
+        if (page === 1 && rawAffinity) {
+          const affTerm = rawAffinity.split(',')[0]?.trim();
+          if (affTerm && affTerm.length >= 3) {
+            picks[0] = { query: affTerm, cat: 'bangla' };
+          }
+        }
         const subPage = Math.max(1, Math.ceil((page * 3) / POPULAR_DISCOVERY_ROTATION.length));
 
         const results = await Promise.all(
-          picks.map((p) => fetchFullLengthSongs(p.query, p.cat, 10, subPage))
+          picks.map((p) => fetchFullLengthSongs(p.query, p.cat, 14, subPage))
         );
         const merged = [];
         const seen = new Set();
@@ -272,19 +340,19 @@ export default async function handler(req, res) {
           region: DEFAULT_REGION,
           category: rawCat,
           page,
-          hasMore: page < 12 && merged.length > 0,
+          hasMore: page < 80 && merged.length > 0,
         });
       }
 
       const preset = CATEGORY_PRESETS[rawCat] || CATEGORY_PRESETS.bangla;
-      const result = await fetchFullLengthSongs(preset.query, category, 24, page);
+      const result = await fetchFullLengthSongs(preset.query, category, 30, page);
       return res.status(200).json({
         items: result.items,
         source: result.source,
         region: DEFAULT_REGION,
         category: rawCat,
         page,
-        hasMore: result.hasMore && page < 15,
+        hasMore: result.hasMore && page < 80,
       });
     }
 
@@ -295,13 +363,13 @@ export default async function handler(req, res) {
       const category = rawCat === 'all' || rawCat === 'saved' || rawCat === 'studio' ? 'bangla' : rawCat;
       const preset = CATEGORY_PRESETS[rawCat] || CATEGORY_PRESETS.bangla;
       const term = query || preset.query || 'tahsan';
-      let result = await fetchFullLengthSongs(term, category, 24, page);
+      let result = await fetchFullLengthSongs(term, category, 30, page);
 
       // Broaden query slightly on page 1 if a multi-word search was overly narrow
       if (result.items.length === 0 && page === 1 && term.includes(' ')) {
         const shortTerm = term.split(' ').slice(0, 2).join(' ');
         if (shortTerm && shortTerm !== term) {
-          result = await fetchFullLengthSongs(shortTerm, category, 24, 1);
+          result = await fetchFullLengthSongs(shortTerm, category, 30, 1);
         }
       }
 
@@ -311,8 +379,27 @@ export default async function handler(req, res) {
         region: DEFAULT_REGION,
         query,
         page,
-        hasMore: result.hasMore && page < 15,
+        hasMore: result.hasMore && page < 80,
       });
+    }
+
+    if (action === 'suggest') {
+      res.setHeader('Cache-Control', 'public, s-maxage=180, stale-while-revalidate=400');
+      const q = normalizeQuery(req.query?.q ?? parsedUrl.searchParams.get('q'));
+      if (!q || q.length < 2) {
+        return res.status(200).json({ suggestions: [] });
+      }
+      const json = await fetchJsonWithTimeout(
+        `${MUSIC_LAB_UPSTREAM}/search/songs?query=${encodeURIComponent(q)}&limit=6&page=1`,
+        4500
+      );
+      const rawResults = json?.data?.results || [];
+      const suggestions = rawResults
+        .map((r) => mapSaavnTrack(r, 'bangla'))
+        .filter(Boolean)
+        .slice(0, 6)
+        .map((t) => ({ text: t.title, subtitle: t.artist, image: t.coverUrl }));
+      return res.status(200).json({ suggestions });
     }
 
     return res.status(404).json({ error: 'Unknown Song Lab action' });

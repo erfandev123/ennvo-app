@@ -980,7 +980,9 @@ export default function App() {
     !!viewingMedia || 
     !!viewingReel || 
     (currentPage === 'messages' && activeChat !== null && window.innerWidth < 768) ||
-    ((currentPage === 'search' || currentPage === 'notifications' || currentPage === 'song-lab' || currentPage === 'photo-lab') && window.innerWidth < 768);
+    currentPage === 'song-lab' ||
+    currentPage === 'photo-lab' ||
+    ((currentPage === 'search' || currentPage === 'notifications') && window.innerWidth < 768);
 
   const isSidebarHidden =
     currentPage === 'edit-profile' ||

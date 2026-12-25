@@ -97,8 +97,8 @@ export const routeUrl = (rawUrl: string): boolean => {
   try {
     const parsed = new URL(url, window.location.href);
     if (/^https?:$/i.test(parsed.protocol) && isStaticPagePath(parsed.pathname)) {
-      const target = parsed.pathname.endsWith('.html') ? parsed.pathname : `${parsed.pathname.replace(/\/+$/, '')}.html`;
-      window.location.assign(`${target}${parsed.search}${parsed.hash}`);
+      const cleanPath = parsed.pathname.replace(/\/+$/, '') || '/';
+      window.location.assign(`${cleanPath}${parsed.search}${parsed.hash}`);
       return true;
     }
   } catch {

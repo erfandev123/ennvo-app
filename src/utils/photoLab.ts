@@ -39,13 +39,26 @@ export interface PhotoLabItem {
   uploadedAt?: number;
 }
 
+export interface PhotoLabCompositeCursor {
+  /** Main photo or search stream cursor */
+  mc?: string;
+  /** Video stream cursor */
+  vc?: string;
+  /** Optional home feed numeric cursor */
+  hc?: string;
+  /** Infinity discovery seed rotation index */
+  si?: number;
+  /** Current page index */
+  p?: number;
+}
+
 export const PHOTO_LAB_DEFAULT_REGION = 'BD';
 
 export const PHOTO_CATEGORIES: { id: PhotoCategory; label: string; query?: string; media?: PhotoMediaFilter }[] = [
   { id: 'all', label: 'For You', query: 'bangladesh aesthetic photography' },
   { id: 'trending', label: 'Trending', query: 'aesthetic wallpaper south asia' },
   { id: 'aesthetic', label: 'Aesthetic', query: 'aesthetic moody photography' },
-  { id: 'videos', label: 'Videos', query: 'bangladesh aesthetic video', media: 'video' },
+  { id: 'videos', label: 'Videos', query: 'aesthetic video', media: 'video' },
   { id: 'bangladesh', label: 'Bangladesh', query: 'dhaka bangladesh aesthetic' },
   { id: 'nature', label: 'Nature', query: 'nature misty river sunset' },
   { id: 'style', label: 'Style', query: 'south asian street style outfit' },
@@ -189,6 +202,120 @@ export function formatVideoDuration(durationMs?: number): string {
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
   return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+export function encodePhotoLabCursor(payload: PhotoLabCompositeCursor): string {
+  const clean: PhotoLabCompositeCursor = {};
+  if (payload.mc) clean.mc = String(payload.mc).slice(0, 6000);
+  if (payload.vc) clean.vc = String(payload.vc).slice(0, 6000);
+  if (payload.hc) clean.hc = String(payload.hc).slice(0, 64);
+  if (typeof payload.si === 'number' && Number.isFinite(payload.si) && payload.si >= 0) {
+    clean.si = Math.floor(payload.si);
+  }
+  if (typeof payload.p === 'number' && Number.isFinite(payload.p) && payload.p > 0) {
+    clean.p = Math.floor(payload.p);
+  }
+  if (!clean.mc && !clean.vc && !clean.hc && clean.si === undefined && !clean.p) return '';
+  try {
+    const json = JSON.stringify(clean);
+    if (typeof Buffer !== 'undefined') {
+      return `c2:${Buffer.from(json, 'utf8').toString('base64url')}`;
+    }
+    return `c2:${btoa(json).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  } catch {
+    return '';
+  }
+}
+
+export function decodePhotoLabCursor(raw: unknown): PhotoLabCompositeCursor {
+  const str = String(raw ?? '').trim().slice(0, 12000);
+  if (!str) return {};
+  if (str.startsWith('c2:')) {
+    try {
+      const b64 = str.slice(3).replace(/-/g, '+').replace(/_/g, '/');
+      const jsonStr =
+        typeof Buffer !== 'undefined' ? Buffer.from(b64, 'base64').toString('utf8') : atob(b64);
+      const parsed = JSON.parse(jsonStr) as PhotoLabCompositeCursor;
+      if (parsed && typeof parsed === 'object') {
+        return {
+          mc: typeof parsed.mc === 'string' ? parsed.mc : undefined,
+          vc: typeof parsed.vc === 'string' ? parsed.vc : undefined,
+          hc: typeof parsed.hc === 'string' ? parsed.hc : undefined,
+          si: typeof parsed.si === 'number' && Number.isFinite(parsed.si) ? parsed.si : undefined,
+          p: typeof parsed.p === 'number' && Number.isFinite(parsed.p) ? parsed.p : undefined,
+        };
+      }
+    } catch {
+      return {};
+    }
+  }
+  return { mc: str };
+}
+
+const PHOTO_AFFINITY_KEY = 'ennvo_photo_affinity_v1';
+const PHOTO_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'this', 'that', 'pin', 'featured', 'trending', 'video', 'photo', 'image', 'jpg', 'png',
+]);
+
+export function recordPhotoAffinityTerms(terms: string[]): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(PHOTO_AFFINITY_KEY);
+    const map: Record<string, number> = raw ? JSON.parse(raw) : {};
+    for (const t of terms) {
+      const clean = sanitizePhotoQuery(t).toLowerCase();
+      if (clean.length < 3 || PHOTO_STOP_WORDS.has(clean)) continue;
+      map[clean] = Math.min(999, (map[clean] || 0) + 1);
+    }
+    const entries = Object.entries(map)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 24);
+    localStorage.setItem(PHOTO_AFFINITY_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {}
+}
+
+export function getTopPhotoAffinityTerms(limit = 4): string[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(PHOTO_AFFINITY_KEY);
+    if (!raw) return [];
+    const map: Record<string, number> = JSON.parse(raw);
+    return Object.entries(map)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([k]) => k);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Interleaves photo and video pins cleanly (with deduplication) so every
+ * feed page contains abundant photos plus playable videos at balanced intervals.
+ */
+export function interleaveMediaItems(
+  photos: PhotoLabItem[],
+  videos: PhotoLabItem[],
+  videoStride = 4
+): PhotoLabItem[] {
+  const seen = new Set<string>();
+  const out: PhotoLabItem[] = [];
+  let pIdx = 0;
+  let vIdx = 0;
+  let counter = 0;
+
+  while (pIdx < photos.length || vIdx < videos.length) {
+    const shouldInsertVideo =
+      vIdx < videos.length &&
+      (pIdx >= photos.length || (counter > 0 && counter % Math.max(2, videoStride) === 0));
+    const candidate = shouldInsertVideo ? videos[vIdx++] : photos[pIdx++];
+    counter += 1;
+    if (candidate && !seen.has(candidate.id)) {
+      seen.add(candidate.id);
+      out.push(candidate);
+    }
+  }
+  return out;
 }
 
 export function filterCuratedPhotos(

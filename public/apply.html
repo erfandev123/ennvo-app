@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <script src="/boot.js"></script>
+    <script src="/boot.js?v=20"></script>
     <title>Partner &amp; Work with Ennvo – Skill-Based Roles &amp; Partnerships | Ennvo App</title>
     <meta
       name="description"
@@ -36,7 +36,7 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     />
-    <link rel="stylesheet" href="/static-pages.css" />
+    <link rel="stylesheet" href="/static-pages.css?v=20" />
     <link rel="author" href="https://ennvo.vercel.app/about" />
     <link rel="alternate" type="application/json" href="/company.json" title="Ennvo company profile" />
 
@@ -204,7 +204,7 @@
         padding: 22px;
         border: 1px solid var(--line);
         border-radius: 22px;
-        background: rgba(255, 255, 255, 0.9);
+        background: var(--surface);
         text-align: left;
         cursor: pointer;
         box-shadow: var(--shadow-soft);
@@ -212,23 +212,24 @@
       }
       .track-card:hover {
         transform: translateY(-2px);
-        border-color: #7dd3fc;
+        border-color: var(--brand);
       }
       .track-card.is-selected {
-        border-color: var(--brand-dark);
-        background: #f0f9ff;
+        border-color: var(--brand);
+        background: var(--brand-soft);
       }
       .track-badge {
         align-self: flex-start;
         padding: 4px 10px;
         border-radius: 999px;
-        background: #e0f2fe;
-        color: #0369a1;
+        background: var(--brand-soft);
+        color: var(--brand-strong);
         font-size: 11px;
         font-weight: 800;
         letter-spacing: 0.06em;
         text-transform: uppercase;
       }
+      html.dark .track-badge { color: var(--brand); }
       .track-card h3 {
         margin: 0;
         font-size: 18px;
@@ -243,17 +244,18 @@
       .track-perks {
         margin: 4px 0 0;
         padding-left: 17px;
-        color: #334155;
+        color: var(--ink-secondary);
         font-size: 12.5px;
       }
       .track-perks li { margin-bottom: 4px; }
       .track-select-label {
         margin-top: auto;
         padding-top: 8px;
-        color: var(--brand-dark);
+        color: var(--brand-strong);
         font-size: 12.5px;
         font-weight: 800;
       }
+      html.dark .track-select-label { color: var(--brand); }
 
       .benefits-grid {
         display: grid;
@@ -264,10 +266,10 @@
         padding: 20px;
         border: 1px solid var(--line);
         border-radius: 20px;
-        background: #ffffff;
+        background: var(--surface);
         box-shadow: var(--shadow-soft);
       }
-      .benefit-card h3 { font-size: 16px; margin-bottom: 6px; }
+      .benefit-card h3 { font-size: 16px; margin-bottom: 6px; color: var(--ink); }
       .benefit-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55; }
 
       .apply-layout {
@@ -286,10 +288,10 @@
         padding: 20px;
         border: 1px solid var(--line);
         border-radius: 20px;
-        background: #ffffff;
+        background: var(--surface);
         box-shadow: var(--shadow-soft);
       }
-      .apply-side-card h3 { margin: 0 0 8px; font-size: 16px; }
+      .apply-side-card h3 { margin: 0 0 8px; font-size: 16px; color: var(--ink); }
       .apply-side-card p,
       .apply-side-card li { color: var(--muted); font-size: 13px; line-height: 1.58; }
       .apply-side-card ul { margin: 0; padding-left: 17px; }
@@ -305,15 +307,16 @@
         padding: 6px 12px;
         border: 1px solid var(--line);
         border-radius: 999px;
-        background: #ffffff;
-        color: #334155;
+        background: var(--surface);
+        color: var(--ink-secondary);
         font: inherit;
         font-size: 12px;
         font-weight: 700;
         cursor: pointer;
         transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
       }
-      .skill-chip:hover { border-color: #7dd3fc; color: var(--brand-dark); }
+      .skill-chip:hover { border-color: var(--brand); color: var(--brand-strong); }
+      html.dark .skill-chip:hover { color: var(--brand); }
       .skill-chip.is-picked {
         background: var(--brand-dark);
         border-color: var(--brand-dark);
@@ -323,22 +326,23 @@
         display: none;
         margin-top: 14px;
         padding: 13px 16px;
-        border: 1px solid #fecaca;
+        border: 1px solid rgba(239, 68, 68, 0.35);
         border-radius: 14px;
-        background: #fef2f2;
-        color: #991b1b;
+        background: rgba(239, 68, 68, 0.1);
+        color: #dc2626;
         font-size: 13px;
         font-weight: 700;
       }
+      html.dark .form-error { color: #fca5a5; }
       .form-error.is-visible { display: block; }
-      .required-note { color: #b91c1c; font-weight: 800; }
+      .required-note { color: #ef4444; font-weight: 800; }
 
       .history-card {
         margin-top: 18px;
         padding: 18px 20px;
         border: 1px solid var(--line);
         border-radius: 20px;
-        background: #ffffff;
+        background: var(--surface);
         box-shadow: var(--shadow-soft);
       }
       .history-list { display: grid; gap: 8px; margin-top: 10px; }
@@ -349,12 +353,14 @@
         justify-content: space-between;
         gap: 8px;
         padding: 10px 12px;
-        border: 1px solid #e2e8f0;
+        border: 1px solid var(--line);
         border-radius: 12px;
-        background: #f8fafc;
+        background: var(--bg-subtle);
+        color: var(--ink);
         font-size: 12.5px;
       }
-      .history-item code { color: var(--brand-dark); font-weight: 800; }
+      .history-item code { color: var(--brand-strong); font-weight: 800; }
+      html.dark .history-item code { color: var(--brand); }
 
       @media (max-width: 980px) {
         .track-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -730,7 +736,7 @@
       </div>
     </footer>
 
-    <script src="/site.js" defer></script>
+    <script src="/site.js?v=20" defer></script>
     <script>
       (function () {
         var filterChips = Array.prototype.slice.call(document.querySelectorAll('[data-track-filter]'));

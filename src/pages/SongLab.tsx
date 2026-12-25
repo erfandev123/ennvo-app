@@ -43,6 +43,8 @@ import {
   clampBpm,
   formatTrackDuration,
   getStepIntervalMs,
+  getTopSongAffinityTerms,
+  recordSongAffinityTerms,
   type SongLabCategory,
   type SongLabTrack,
 } from '../utils/songLab';
@@ -124,6 +126,8 @@ export default function SongLab() {
   const [category, setCategory] = useState<SongLabCategory>('all');
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
+  const [suggestions, setSuggestions] = useState<Array<{ text: string; subtitle?: string; image?: string }>>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [tracks, setTracks] = useState<SongLabTrack[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -141,6 +145,9 @@ export default function SongLab() {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const loadingMoreRef = useRef(false);
+  const fetchGenRef = useRef(0);
+  const pageRef = useRef(1);
+  const hasMoreRef = useRef(false);
   const commentInputRef = useRef<HTMLInputElement | null>(null);
 
   // Beat pad state
@@ -189,28 +196,61 @@ export default function SongLab() {
     };
   }, []);
 
-  // Load live full-length songs with pagination & zero demo fallback
+  // Debounced live autocomplete suggestions
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      fetch(`/api/song-lab/suggest?q=${encodeURIComponent(trimmed)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.suggestions)) setSuggestions(d.suggestions);
+        })
+        .catch(() => {});
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  // Load live full-length songs with pagination, affinity ranking, & zero demo fallback
   const fetchLiveSongs = useCallback(
     async (pageToLoad: number, reset: boolean) => {
       if (category === 'saved' || category === 'studio') return;
-      if (!reset && loadingMoreRef.current) return;
+      if (!reset && (loadingMoreRef.current || !hasMoreRef.current)) return;
+
+      const reqGen = reset ? ++fetchGenRef.current : fetchGenRef.current;
 
       if (reset) {
         setLoading(true);
         setLoadFailed(false);
+        pageRef.current = 1;
+        hasMoreRef.current = false;
+        loadingMoreRef.current = false;
       } else {
         loadingMoreRef.current = true;
         setLoadingMore(true);
       }
 
+      const affinityParam =
+        !submittedQuery && category === 'all' && reset
+          ? (() => {
+              const terms = getTopSongAffinityTerms(2);
+              return terms.length > 0 ? `&affinity=${encodeURIComponent(terms.join(','))}` : '';
+            })()
+          : '';
+
       const endpoint = submittedQuery
         ? `/api/song-lab/search?q=${encodeURIComponent(submittedQuery)}&category=${encodeURIComponent(category)}&page=${pageToLoad}`
-        : `/api/song-lab/featured?category=${encodeURIComponent(category)}&page=${pageToLoad}`;
+        : `/api/song-lab/featured?category=${encodeURIComponent(category)}&page=${pageToLoad}${affinityParam}`;
 
       try {
         const res = await fetch(endpoint);
         if (!res.ok) throw new Error('load');
         const data = await res.json();
+        if (reqGen !== fetchGenRef.current) return;
+
         const incoming: SongLabTrack[] = Array.isArray(data?.items) ? data.items : [];
 
         if (reset) {
@@ -227,18 +267,28 @@ export default function SongLab() {
             return merged;
           });
         }
+        const nextMore = Boolean(data?.hasMore && incoming.length > 0);
+        pageRef.current = pageToLoad;
+        hasMoreRef.current = nextMore;
         setPage(pageToLoad);
-        setHasMore(Boolean(data?.hasMore && incoming.length > 0));
+        setHasMore(nextMore);
       } catch {
+        if (reqGen !== fetchGenRef.current) return;
         if (reset) {
           setTracks([]);
           setLoadFailed(true);
+          hasMoreRef.current = false;
+          setHasMore(false);
+        } else {
+          hasMoreRef.current = true;
+          setHasMore(true);
         }
-        setHasMore(false);
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
-        loadingMoreRef.current = false;
+        if (reqGen === fetchGenRef.current) {
+          setLoading(false);
+          setLoadingMore(false);
+          loadingMoreRef.current = false;
+        }
       }
     },
     [category, submittedQuery, setQueue, primeTrack]
@@ -249,26 +299,48 @@ export default function SongLab() {
       setLoading(false);
       return;
     }
+    scrollContainerRef.current?.scrollTo({ top: 0 });
     fetchLiveSongs(1, true);
   }, [category, submittedQuery, fetchLiveSongs]);
 
-  // Infinite scroll observer for loading more live tracks seamlessly
+  // Smooth Infinite Scroll: IntersectionObserver + passive scroll listener
   useEffect(() => {
     if (category === 'saved' || category === 'studio' || !hasMore || loading) return;
     const sentinel = loadMoreSentinelRef.current;
     const root = scrollContainerRef.current;
-    if (!sentinel) return;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting && !loadingMoreRef.current) {
-          fetchLiveSongs(page + 1, false);
-        }
-      },
-      { root, rootMargin: '420px 0px', threshold: 0.01 }
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
+    const triggerLoadMore = () => {
+      if (!loadingMoreRef.current && hasMoreRef.current) {
+        fetchLiveSongs(pageRef.current + 1, false);
+      }
+    };
+
+    let observer: IntersectionObserver | null = null;
+    if (sentinel && 'IntersectionObserver' in window) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries[0]?.isIntersecting) {
+            triggerLoadMore();
+          }
+        },
+        { root, rootMargin: '850px 0px', threshold: 0.01 }
+      );
+      observer.observe(sentinel);
+    }
+
+    const onScroll = () => {
+      if (!root) return;
+      const distanceToBottom = root.scrollHeight - root.scrollTop - root.clientHeight;
+      if (distanceToBottom < 950) {
+        triggerLoadMore();
+      }
+    };
+    root?.addEventListener('scroll', onScroll, { passive: true });
+
+    return () => {
+      observer?.disconnect();
+      root?.removeEventListener('scroll', onScroll);
+    };
   }, [category, hasMore, loading, page, fetchLiveSongs]);
 
   // Close full-screen player on Escape
@@ -317,13 +389,20 @@ export default function SongLab() {
 
   const handlePlay = (track: SongLabTrack, openPlayer = false) => {
     stopBeatPad();
+    const artistLead = track.artist.split(',')[0]?.trim();
+    if (artistLead && artistLead !== 'Featured Artist' && artistLead !== 'Independent Artist') {
+      recordSongAffinityTerms([artistLead]);
+    }
     playTrack(track, openPlayer, visibleTracks);
   };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setShowSuggestions(false);
     if (category === 'studio') setCategory('all');
-    setSubmittedQuery(query.trim());
+    const clean = query.trim();
+    if (clean) recordSongAffinityTerms([clean]);
+    setSubmittedQuery(clean);
   };
 
   const useInApp = (track: SongLabTrack, mode: 'reel' | 'post') => {
@@ -473,18 +552,18 @@ export default function SongLab() {
       <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 pt-4 space-y-5">
         {/* Compact Headerless Top Row: Left controls + Right-aligned flat search bar */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="flex items-center justify-between md:justify-start gap-2.5 min-w-0">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center justify-between md:justify-start gap-2 sm:gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
               <button
                 type="button"
                 onClick={backPage}
                 aria-label="Go back"
-                className="md:hidden w-9 h-9 rounded-full flex items-center justify-center bg-white dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer shrink-0 active:scale-95 transition-transform"
+                className="md:hidden w-8.5 h-8.5 rounded-full flex items-center justify-center bg-white dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer shrink-0 active:scale-95 transition-transform"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
-              <h1 className="text-lg sm:text-[21px] font-extrabold tracking-tight flex items-center gap-2 truncate">
-                <span className="w-7 h-7 rounded-full bg-[#0a84ff] text-white inline-flex items-center justify-center shrink-0">
+              <h1 className="text-[16.5px] sm:text-[21px] font-extrabold tracking-tight flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0">
+                <span className="w-6.5 h-6.5 sm:w-7 sm:h-7 rounded-full bg-[#0a84ff] text-white inline-flex items-center justify-center shrink-0">
                   <Music2 className="w-3.5 h-3.5 stroke-[2.4]" />
                 </span>
                 <span>Song Lab</span>
@@ -501,7 +580,7 @@ export default function SongLab() {
                 }}
                 aria-pressed={bgPlayEnabled}
                 title="Keep music playing while browsing other pages (auto-pauses on videos)"
-                className={`h-8.5 px-2.5 sm:px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`h-8 px-2 sm:px-3 rounded-full text-[11.5px] sm:text-xs font-semibold inline-flex items-center gap-1 sm:gap-1.5 cursor-pointer transition-colors ${
                   bgPlayEnabled
                     ? 'bg-[#0a84ff]/14 text-[#0a84ff] dark:text-sky-300 border border-[#0a84ff]/35'
                     : 'bg-white dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-white/10'
@@ -519,7 +598,7 @@ export default function SongLab() {
                   setUploadOpen(true);
                 }}
                 title="Extract audio from a video file and publish to Song Lab"
-                className="h-8.5 px-2.5 sm:px-3 rounded-full bg-white dark:bg-white/[0.07] hover:bg-slate-100 dark:hover:bg-white/[0.12] border border-slate-200 dark:border-white/12 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                className="h-8 px-2 sm:px-3 rounded-full bg-white dark:bg-white/[0.07] hover:bg-slate-100 dark:hover:bg-white/[0.12] border border-slate-200 dark:border-white/12 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
               >
                 <Film className="w-3.5 h-3.5 text-[#0a84ff]" />
                 <span className="hidden sm:inline">Extract Audio</span>
@@ -532,7 +611,7 @@ export default function SongLab() {
                   setUploadOpen(true);
                 }}
                 data-testid="song-lab-upload-btn"
-                className="h-8.5 px-3 sm:px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                className="h-8 px-2.5 sm:px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1 sm:gap-1.5 cursor-pointer transition-colors shrink-0"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>Upload</span>
@@ -540,41 +619,81 @@ export default function SongLab() {
             </div>
           </div>
 
-          <form onSubmit={handleSearchSubmit} className="w-full md:w-[350px] lg:w-[400px] shrink-0">
-            <div className="flex items-center h-10 rounded-full bg-white dark:bg-[#0c1424] border border-slate-200 dark:border-white/12 focus-within:border-[#0a84ff]/70 transition-colors pl-3.5 pr-1.5 gap-2">
-              <Search className="w-4 h-4 text-slate-400 shrink-0" />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  if (!e.target.value.trim()) setSubmittedQuery('');
-                }}
-                placeholder="Search songs or artists..."
-                aria-label="Search songs or artists"
-                className="flex-1 bg-transparent border-0 outline-none text-[13.5px] text-slate-900 dark:text-white placeholder:text-slate-400 min-w-0"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery('');
-                    setSubmittedQuery('');
+          <div className="relative z-30 w-full md:w-[350px] lg:w-[400px] shrink-0">
+            <form onSubmit={handleSearchSubmit}>
+              <div className="flex items-center h-10 rounded-full bg-white dark:bg-[#0c1424] border border-slate-200 dark:border-white/12 focus-within:border-[#0a84ff]/70 transition-colors pl-3.5 pr-1.5 gap-2">
+                <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                <input
+                  type="search"
+                  value={query}
+                  onFocus={() => setShowSuggestions(true)}
+                  onBlur={() => window.setTimeout(() => setShowSuggestions(false), 180)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setShowSuggestions(true);
+                    if (!e.target.value.trim()) setSubmittedQuery('');
                   }}
-                  aria-label="Clear search"
-                  className="w-6 h-6 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-slate-500 dark:text-slate-300 cursor-pointer shrink-0"
+                  placeholder="Search any song or artist..."
+                  aria-label="Search songs or artists"
+                  className="flex-1 bg-transparent border-0 outline-none text-[13.5px] text-slate-900 dark:text-white placeholder:text-slate-400 min-w-0"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      setSubmittedQuery('');
+                      setSuggestions([]);
+                    }}
+                    aria-label="Clear search"
+                    className="w-6 h-6 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-slate-500 dark:text-slate-300 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="h-7.5 px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold cursor-pointer transition-colors shrink-0"
                 >
-                  <X className="w-3 h-3" />
+                  Search
                 </button>
-              )}
-              <button
-                type="submit"
-                className="h-7.5 px-3.5 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold cursor-pointer transition-colors shrink-0"
-              >
-                Search
-              </button>
-            </div>
-          </form>
+              </div>
+            </form>
+
+            {showSuggestions && suggestions.length > 0 && (
+              <div className="absolute left-0 right-0 mt-2 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0f172a] shadow-xl overflow-hidden py-2 z-40">
+                <p className="px-4 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[#0a84ff]">
+                  Instant Matches
+                </p>
+                {suggestions.map((s) => (
+                  <button
+                    key={`${s.text}-${s.subtitle || ''}`}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      const term = s.text;
+                      recordSongAffinityTerms([term]);
+                      setQuery(term);
+                      setSubmittedQuery(term);
+                      setCategory('all');
+                      setShowSuggestions(false);
+                    }}
+                    className="w-full px-4 py-2 text-left text-sm flex items-center gap-3 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    {s.image ? (
+                      <img src={s.image} alt="" className="w-8 h-8 rounded-lg object-cover shrink-0" />
+                    ) : (
+                      <Music2 className="w-4 h-4 text-slate-400 shrink-0" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium text-slate-900 dark:text-white">{s.text}</p>
+                      {s.subtitle && <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{s.subtitle}</p>}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Category + Quick Artist Pills */}
@@ -608,6 +727,7 @@ export default function SongLab() {
                   key={chip}
                   type="button"
                   onClick={() => {
+                    recordSongAffinityTerms([chip]);
                     setQuery(chip);
                     setSubmittedQuery(chip);
                   }}
