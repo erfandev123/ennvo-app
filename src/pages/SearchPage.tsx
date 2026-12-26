@@ -41,6 +41,8 @@ import {
   RankedNearbyUser
 } from '../utils/pcUiUtils';
 import { formatCount, formatTime } from '../utils';
+import { trackSearchQueryTerm, fetchTrendingSearchTerms } from '../services/searchIndexService';
+import { matchesSearchIndexItem } from '../utils/searchIndex';
 
 const triggerHaptic = (ms = 10) => {
   if (typeof window !== 'undefined' && window.navigator?.vibrate) {
@@ -805,7 +807,7 @@ export default function SearchPage() {
     return Array.from(merged.values());
   }, [searchTerm, localUsersPool, remoteUsers, currentUser?.uid]);
 
-  // Combined instant + remote Content separated cleanly into Posts vs Reels
+  // Combined instant + remote Content separated cleanly into Posts vs Reels (supports OCR text & keywords)
   const matchedContent = useMemo(() => {
     const merged = new Map<string, any>();
     localContentPool.forEach((p) => merged.set(p.id, p));
@@ -814,10 +816,13 @@ export default function SearchPage() {
     });
     const combined = Array.from(merged.values());
     const tabFilter = activeTab === 'Posts' ? 'Posts' : activeTab === 'Reels' ? 'Reels' : 'All';
-    return filterDiscoveryItems(combined, {
-      query: searchTerm,
+    const baseFiltered = filterDiscoveryItems(combined, {
+      query: '',
       tab: tabFilter,
     });
+    const q = searchTerm.trim();
+    if (!q) return baseFiltered;
+    return baseFiltered.filter((item) => matchesSearchIndexItem(item, q));
   }, [localContentPool, remotePosts, searchTerm, activeTab]);
 
   const matchedPosts = useMemo(
@@ -887,10 +892,30 @@ export default function SearchPage() {
     [currentUser, setActiveChat, pushPage]
   );
 
+  const [liveTrendingTerms, setLiveTrendingTerms] = useState<Array<{ term: string; count: number }>>([]);
+
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => {
+      fetchTrendingSearchTerms(searchTerm, 8)
+        .then((terms) => {
+          if (active) setLiveTrendingTerms(terms);
+        })
+        .catch(() => {});
+    }, 150);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [searchTerm]);
+
   const triggerSearchSelect = useCallback(
     (term: string) => {
       setSearchTerm(term);
       saveRecentSearch(term);
+      if (term.trim().length >= 2) {
+        trackSearchQueryTerm(term.trim());
+      }
       setIsInputFocused(false);
       searchInputRef.current?.blur();
     },
@@ -1180,17 +1205,25 @@ export default function SearchPage() {
                   <div className="p-3.5">
                     <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400 flex items-center gap-1 mb-2">
                       <Sparkles className="w-3 h-3 text-[#0a84ff]" />
-                      <span>Quick topics</span>
+                      <span>{liveTrendingTerms.length > 0 ? 'Most searched' : 'Quick topics'}</span>
                     </span>
                     <div className="flex flex-wrap gap-1.5">
-                      {SUGGESTED_KEYWORDS.map((kw) => (
+                      {(liveTrendingTerms.length > 0
+                        ? liveTrendingTerms.map((t) => ({ label: t.term, count: t.count }))
+                        : SUGGESTED_KEYWORDS.map((kw) => ({ label: kw, count: 0 }))
+                      ).map((item) => (
                         <button
-                          key={kw}
+                          key={item.label}
                           type="button"
-                          onClick={() => triggerSearchSelect(kw)}
-                          className="px-3 py-1 rounded-full bg-slate-100 dark:bg-white/10 hover:bg-sky-50 dark:hover:bg-white/15 text-[12px] font-normal text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                          onClick={() => triggerSearchSelect(item.label)}
+                          className="px-3 py-1 rounded-full bg-slate-100 dark:bg-white/10 hover:bg-sky-50 dark:hover:bg-white/15 text-[12px] font-normal text-slate-700 dark:text-slate-200 transition-colors cursor-pointer inline-flex items-center gap-1.5"
                         >
-                          {kw}
+                          <span>{item.label}</span>
+                          {item.count > 1 && (
+                            <span className="text-[10px] text-sky-600 dark:text-sky-400 font-semibold tabular-nums">
+                              {item.count}
+                            </span>
+                          )}
                         </button>
                       ))}
                     </div>

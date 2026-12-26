@@ -7,7 +7,15 @@ import { Post } from '../types';
 import { ReelItem, DesktopReelCommentsDrawer } from '../components/ReelItem';
 import { FacebookReelSkeleton } from '../components/Skeletons';
 import { useShallow } from 'zustand/react/shallow';
+import {
+  buildSmartReelQueue,
+  EMPTY_REEL_ALGO_STATE,
+  recordReelInteraction,
+  type ReelAlgorithmState,
+} from '../utils/reelAlgorithm';
+import { getCachedAppConfig, subscribeAppConfig, type RankingAlgorithmConfig } from '../services/appConfigService';
 
+const REEL_ALGO_STORAGE_KEY = 'ennvo_reel_algo_v1';
 const SEEN_REELS_STORAGE_KEY = 'ennvo_seen_reels_v2';
 const NOT_INTERESTED_STORAGE_KEY = 'ennvo_not_interested_reels';
 
@@ -101,8 +109,50 @@ export default function Reels() {
   // scrollbar and snap points stay intact without hundreds of players alive.
   const REEL_WINDOW = 1;
   const [seenIds, setSeenIds] = useState<Set<string>>(getSeenReelIds);
+  const [algoState, setAlgoState] = useState<ReelAlgorithmState>(() => {
+    try {
+      const raw = localStorage.getItem(REEL_ALGO_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.watched && parsed.creatorAffinity) return parsed;
+      }
+    } catch {}
+    return EMPTY_REEL_ALGO_STATE;
+  });
+  const [photoLabClips, setPhotoLabClips] = useState<Post[]>([]);
   const reelsContainerRef = useRef<HTMLDivElement>(null);
   const initialLoadDone = useRef(false);
+
+  // Lazily fetch curated Photo Lab vertical videos to fill gaps when real reels run low
+  useEffect(() => {
+    let active = true;
+    fetch('/api/photo-lab/featured?media=video&limit=8')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!active || !Array.isArray(d?.items)) return;
+        const mapped: Post[] = d.items
+          .filter((item: any) => item?.videoUrl)
+          .map((item: any) => ({
+            id: `photolab-reel-${item.id}`,
+            authorId: `photolab-${item.id}`,
+            authorName: item.photographer || 'Ennvo Photo Lab',
+            authorAvatar: '/icon-192.png?v=8',
+            text: item.title || 'Aesthetic clip from Ennvo Photo Lab',
+            media: [item.videoUrl],
+            thumbnailUrl: item.thumbUrl || item.url,
+            type: 'reel' as const,
+            likesCount: 0,
+            commentsCount: 0,
+            createdAt: Date.now() - 86_400_000,
+            isPhotoLabClip: true,
+          } as any));
+        setPhotoLabClips(mapped);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const activeReelTimerRef = useRef<any>(null);
   const scrollTickingRef = useRef(false);
   const programmaticTargetRef = useRef<{ index: number; until: number } | null>(null);
@@ -299,55 +349,85 @@ export default function Reels() {
     };
   }, []);
 
-  const filteredReels = useMemo(() => {
-    const notInterested = getNotInterestedIds();
-    // 1. Filter out private and not-interested items
-    let rawList = reels.filter(r => r.privacy !== 'private' && !(r as any).isPrivate && !notInterested.has(r.id));
+  const [liveRankingConfig, setLiveRankingConfig] = useState<RankingAlgorithmConfig>(
+    () => getCachedAppConfig().rankingConfig
+  );
 
-    // 2. Strict ID Deduplication: Never allow duplicate reel videos in the feed
+  useEffect(() => {
+    const unsub = subscribeAppConfig((cfg) => {
+      if (cfg?.rankingConfig) setLiveRankingConfig(cfg.rankingConfig);
+    });
+    return () => unsub();
+  }, []);
+
+  const { filteredReels, allCaughtUp } = useMemo(() => {
+    const notInterested = getNotInterestedIds();
+    let rawList = reels.filter(
+      (r) => r.privacy !== 'private' && !(r as any).isPrivate && (r as any).status !== 'hidden' && !notInterested.has(r.id)
+    );
+
     const dedupeMap = new Map<string, typeof reels[0]>();
-    rawList.forEach(item => {
-      if (!dedupeMap.has(item.id)) {
-        dedupeMap.set(item.id, item);
-      }
+    rawList.forEach((item) => {
+      if (!dedupeMap.has(item.id)) dedupeMap.set(item.id, item);
     });
     let list = Array.from(dedupeMap.values());
 
     if (activeTab === 'following') {
-      list = list.filter(r => followingSet.has(r.authorId));
+      list = list.filter((r) => followingSet.has(r.authorId));
     }
 
-    // 3. Smart Algorithm: Promoted items at Top (#1), followed by Fresh & Viral
-    const currentSeen = seenIds;
-    list.sort((a, b) => {
-      const isPromotedA = !!(a.isPromoted || (a as any).promoted);
-      const isPromotedB = !!(b.isPromoted || (b as any).promoted);
-      if (isPromotedA && !isPromotedB) return -1;
-      if (!isPromotedA && isPromotedB) return 1;
-
-      const isSeenA = currentSeen.has(a.id);
-      const isSeenB = currentSeen.has(b.id);
-
-      const viralA = ((a.likesCount || 0) * 1.5) + ((a.commentsCount || 0) * 3) + ((a.viewsCount || 0) * 0.1);
-      const viralB = ((b.likesCount || 0) * 1.5) + ((b.commentsCount || 0) * 3) + ((b.viewsCount || 0) * 0.1);
-
-      // Heavy penalty if already seen so the user always sees fresh viral videos
-      const scoreA = (isSeenA ? 0 : 500) + viralA + ((a.id.charCodeAt(0) % 30));
-      const scoreB = (isSeenB ? 0 : 500) + viralB + ((b.id.charCodeAt(0) % 30));
-
-      return scoreB - scoreA;
-    });
-
     if (selectedCategory !== 'All') {
-      list = list.filter(r => {
+      list = list.filter((r) => {
         const txt = (r.text || '').toLowerCase();
-        const cat = r.category || (txt.includes('music') ? 'Music' : txt.includes('funny') ? 'Comedy' : txt.includes('game') ? 'Gaming' : txt.includes('tech') ? 'Tech' : txt.includes('life') ? 'Lifestyle' : 'Trending');
+        const cat =
+          r.category ||
+          (txt.includes('music')
+            ? 'Music'
+            : txt.includes('funny')
+            ? 'Comedy'
+            : txt.includes('game')
+            ? 'Gaming'
+            : txt.includes('tech')
+            ? 'Tech'
+            : txt.includes('life')
+            ? 'Lifestyle'
+            : 'Trending');
         return cat.toLowerCase() === selectedCategory.toLowerCase();
       });
     }
 
-    return list;
-  }, [reels, activeTab, followingSet, selectedCategory, seenIds]);
+    const useClips = activeTab === 'forYou' && selectedCategory === 'All' ? photoLabClips : [];
+    const rankingWeights = liveRankingConfig || getCachedAppConfig().rankingConfig;
+    const smart = buildSmartReelQueue({
+      realReels: list,
+      photoLabClips: useClips,
+      state: algoState,
+      maxPhotoLabClips: rankingWeights?.maxPhotoLabClips ?? 6,
+      weights: rankingWeights,
+    });
+
+    return { filteredReels: smart.queue, allCaughtUp: smart.allCaughtUp };
+  }, [reels, activeTab, followingSet, selectedCategory, algoState, photoLabClips, seenIds, liveRankingConfig]);
+
+  // Persist watch progress when the user spends time on a reel
+  useEffect(() => {
+    const current = filteredReels[activeIndex];
+    if (!current?.id) return;
+    const timer = window.setTimeout(() => {
+      setAlgoState((prev) => {
+        const next = recordReelInteraction(prev, {
+          reelId: current.id,
+          authorId: current.authorId,
+          completionRatio: 0.75,
+        });
+        try {
+          localStorage.setItem(REEL_ALGO_STORAGE_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    }, 2200);
+    return () => window.clearTimeout(timer);
+  }, [activeIndex, filteredReels]);
 
 
   const activeReel = useMemo(() => {
@@ -555,22 +635,58 @@ export default function Reels() {
               <button type="button" onClick={() => setActiveTab('forYou')} className="bg-[#0a84ff] text-white px-8 py-2.5 rounded-full font-normal cursor-pointer">Discover Creators</button>
             </div>
           ) : (
-            filteredReels.slice(0, visibleCount).map((reel, index) => {
-              const inWindow = Math.abs(index - activeIndex) <= REEL_WINDOW;
-              return (
+            <>
+              {filteredReels.slice(0, visibleCount).map((reel, index) => {
+                const inWindow = Math.abs(index - activeIndex) <= REEL_WINDOW;
+                return (
+                  <div
+                    key={reel.id}
+                    className="reel-snap-item w-full h-full shrink-0 reel-cv"
+                    style={{ scrollSnapAlign: 'start', scrollSnapStop: 'always' }}
+                  >
+                    {inWindow ? (
+                      <ReelItem reel={reel} isNext={index === activeIndex + 1} />
+                    ) : (
+                      <div className="w-full h-full bg-black md:bg-transparent" />
+                    )}
+                  </div>
+                );
+              })}
+              {(allCaughtUp || filteredReels.length > 0) && (
                 <div
-                  key={reel.id}
-                  className="reel-snap-item w-full h-full shrink-0 reel-cv"
+                  className="reel-snap-item w-full h-full shrink-0 flex flex-col items-center justify-center bg-black/95 md:bg-slate-950/95 text-white p-6 text-center"
                   style={{ scrollSnapAlign: 'start', scrollSnapStop: 'always' }}
                 >
-                  {inWindow ? (
-                    <ReelItem reel={reel} isNext={index === activeIndex + 1} />
-                  ) : (
-                    <div className="w-full h-full bg-black md:bg-transparent" />
-                  )}
+                  <Sparkles className="w-12 h-12 text-sky-400 mb-3" />
+                  <h2 className="text-xl font-bold mb-1.5">You&rsquo;re all caught up!</h2>
+                  <p className="text-xs text-slate-300 max-w-xs mb-6 leading-relaxed">
+                    You&rsquo;ve finished watching the latest Ennvo reels and curated Photo Lab clips.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAlgoState(EMPTY_REEL_ALGO_STATE);
+                        try {
+                          localStorage.removeItem(REEL_ALGO_STORAGE_KEY);
+                        } catch {}
+                        scrollToIndex(0);
+                      }}
+                      className="px-5 py-2.5 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Watch Again
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => pushPage('photo-lab')}
+                      className="px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Explore Photo Lab
+                    </button>
+                  </div>
                 </div>
-              );
-            })
+              )}
+            </>
           )}
         </div>
       </div>

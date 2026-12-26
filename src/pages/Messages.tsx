@@ -95,7 +95,10 @@ import {
   getDeletedMessageIds,
 } from "../services/chatService";
 import { ChatThemeStudioModal } from "../components/ChatThemeStudioModal";
+import { ChatSongPickerModal } from "../components/ChatSongPickerModal";
 import { StickerPickerModal, StickerViewerModal } from "../components/StickerPickerModal";
+import { useSongPlayerStore } from "../stores/songPlayerStore";
+import type { SongLabTrack } from "../utils/songLab";
 import Notifications from "./Notifications";
 import { ActivityStackView, FollowerStackView } from "../components/ActivityStackView";
 import {
@@ -1778,6 +1781,7 @@ export default function Messages() {
     }
   });
   const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [showSongPicker, setShowSongPicker] = useState(false);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
   const [presenceData, setPresenceData] = useState<{
     [uid: string]: { isOnline: boolean; lastSeen: number };
@@ -6118,6 +6122,126 @@ export default function Messages() {
                 );
               })()}
 
+              {/* Real-time Permission-Based Listen Together Bar */}
+              {(() => {
+                const listenSession = (activeConversation as any)?.listenSession;
+                if (!activeChat || !listenSession || !listenSession.track) return null;
+                if (listenSession.status === 'ended' || listenSession.status === 'declined') return null;
+                const isHost = listenSession.hostUid === currentUser?.uid;
+                const track: SongLabTrack = listenSession.track;
+                const songStore = useSongPlayerStore.getState();
+
+                const handleAcceptListen = async () => {
+                  try {
+                    await updateDoc(doc(db, 'conversations', activeChat), {
+                      'listenSession.status': 'active',
+                      'listenSession.acceptedByUid': currentUser?.uid || '',
+                      'listenSession.updatedAt': Date.now(),
+                    });
+                    songStore.setBgPlayEnabled(true);
+                    songStore.playTrack(track, false);
+                  } catch {}
+                };
+
+                const handleDeclineListen = async () => {
+                  try {
+                    await updateDoc(doc(db, 'conversations', activeChat), {
+                      'listenSession.status': 'declined',
+                      'listenSession.updatedAt': Date.now(),
+                    });
+                  } catch {}
+                };
+
+                const handleStopListen = async () => {
+                  try {
+                    songStore.pause();
+                    await updateDoc(doc(db, 'conversations', activeChat), {
+                      'listenSession.status': 'ended',
+                      'listenSession.updatedAt': Date.now(),
+                    });
+                  } catch {}
+                };
+
+                const handleToggleSyncPlay = async () => {
+                  const nextPlaying = !listenSession.isPlaying;
+                  if (nextPlaying) {
+                    songStore.setBgPlayEnabled(true);
+                    if (songStore.activeTrack?.id === track.id) songStore.resume();
+                    else songStore.playTrack(track, false);
+                  } else {
+                    songStore.pause();
+                  }
+                  try {
+                    await updateDoc(doc(db, 'conversations', activeChat), {
+                      'listenSession.isPlaying': nextPlaying,
+                      'listenSession.updatedAt': Date.now(),
+                    });
+                  } catch {}
+                };
+
+                return (
+                  <div className="px-3 py-2 bg-sky-50/95 dark:bg-[#0d1c30]/95 border-b border-sky-200/70 dark:border-sky-500/20 flex items-center justify-between gap-2 z-20 shrink-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-7 h-7 rounded-lg bg-[#0a84ff] text-white flex items-center justify-center shrink-0">
+                        <Music className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[12px] font-bold text-slate-900 dark:text-white truncate">
+                          {listenSession.status === 'invited'
+                            ? isHost
+                              ? `Waiting for approval: ${track.title}`
+                              : `Listen Together invite: ${track.title}`
+                            : `Listening Together: ${track.title}`}
+                        </p>
+                        <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                          {track.artist || 'Ennvo Song Lab'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {listenSession.status === 'invited' && !isHost ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleAcceptListen}
+                          className="px-2.5 py-1 rounded-lg bg-[#0a84ff] text-white text-[11px] font-bold cursor-pointer border-0"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDeclineListen}
+                          className="px-2 py-1 rounded-lg bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer border-0"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {listenSession.status === 'active' && (
+                          <button
+                            type="button"
+                            onClick={handleToggleSyncPlay}
+                            className="p-1.5 rounded-lg bg-[#0a84ff]/15 text-[#0a84ff] cursor-pointer border-0"
+                            title={listenSession.isPlaying ? 'Pause together' : 'Play together'}
+                          >
+                            {listenSession.isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleStopListen}
+                          className="p-1.5 rounded-lg bg-rose-500/15 text-rose-500 cursor-pointer border-0"
+                          title="End Listen Together"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Messages & Input Container */}
               <div className="flex-1 relative w-full h-full overflow-hidden">
                 {/* Messages Area - Scrolls Cleanly Below Fixed Header */}
@@ -6668,6 +6792,20 @@ export default function Messages() {
                                         <FileText className="w-4 h-4" />
                                       </div>
                                       <span className="text-xs font-bold text-neutral-900 dark:text-white">Document</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowAttachMenu(false);
+                                        setShowSongPicker(true);
+                                      }}
+                                      className="flex items-center space-x-2.5 px-3 py-2 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-all text-left cursor-pointer border-0 touch-manipulation"
+                                    >
+                                      <div className="w-7.5 h-7.5 rounded-full bg-pink-100 dark:bg-pink-950/60 text-pink-600 dark:text-pink-300 flex items-center justify-center shrink-0">
+                                        <Music className="w-4 h-4" />
+                                      </div>
+                                      <span className="text-xs font-bold text-neutral-900 dark:text-white">Song / Listen</span>
                                     </button>
                                   </motion.div>
                                 </>
@@ -8834,6 +8972,39 @@ export default function Messages() {
         onDeleteSticker={(url) => {
           setCommunityStickersCache((prev) => prev.filter((s) => s.url !== url));
           setViewingStickerUrl(null);
+        }}
+      />
+
+      {/* Song Lab Picker & Permission-Based Listen Together Modal */}
+      <ChatSongPickerModal
+        open={showSongPicker}
+        onClose={() => setShowSongPicker(false)}
+        friendName={activeContact?.name || 'your friend'}
+        onInviteListenTogether={async (track) => {
+          if (!activeChat || activeChat === 'jarvis' || !currentUser?.uid) return;
+          try {
+            await updateDoc(doc(db, 'conversations', activeChat), {
+              listenSession: {
+                status: 'invited',
+                hostUid: currentUser.uid,
+                hostName: currentUser.name || 'Friend',
+                isPlaying: true,
+                track: {
+                  id: track.id,
+                  title: track.title,
+                  artist: track.artist,
+                  coverUrl: track.coverUrl || '',
+                  audioUrl: track.audioUrl || '',
+                  duration: Number(track.duration || 180),
+                  category: track.category || 'bangla',
+                  source: track.source || 'live',
+                },
+                updatedAt: Date.now(),
+              },
+            });
+          } catch (err) {
+            console.warn('Listen Together invite notice:', err);
+          }
         }}
       />
     </div>

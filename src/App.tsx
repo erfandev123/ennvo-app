@@ -69,6 +69,8 @@ import {
 } from './services/notificationCenter';
 import { initDeepLinkListeners } from './services/deepLinkService';
 import { subscribeAppConfig, WebAppConfig } from './services/appConfigService';
+import { PlatformNoticeHost } from './components/PlatformNoticeHost';
+import { initTelemetryTracker, trackPageView, trackAuthLogin } from './utils/analyticsTracker';
 import { ErrorBoundary, initGlobalErrorHandlers } from './components/ErrorBoundary';
 import { 
   BannedSuspendedModal, 
@@ -513,13 +515,28 @@ export default function App() {
   const [appConfig, setAppConfig] = useState<WebAppConfig | null>(null);
   const [bannedInfo, setBannedInfo] = useState<BannedInfo | null>(null);
 
-  // 1. Initialize Error Handlers & Web Deep Links
+  // 1. Initialize Error Handlers, Deep Links & Zero-Lag Telemetry
   useEffect(() => {
     initGlobalErrorHandlers();
     initDeepLinkListeners();
+    return initTelemetryTracker(currentPage);
   }, []);
 
-  // 2. Listen for Remote Maintenance & RTC Configuration
+  const lastTrackedUidRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isAuthenticated && currentUser?.uid && lastTrackedUidRef.current !== currentUser.uid) {
+      lastTrackedUidRef.current = currentUser.uid;
+      trackAuthLogin(currentUser.authProvider || 'session', currentUser.uid);
+    } else if (!isAuthenticated) {
+      lastTrackedUidRef.current = null;
+    }
+  }, [isAuthenticated, currentUser?.uid, currentUser?.authProvider]);
+
+  useEffect(() => {
+    trackPageView(currentPage, currentUser?.uid);
+  }, [currentPage, currentUser?.uid]);
+
+  // 2. Listen for Remote Maintenance, Feature Flags, Global Notices & RTC Config
   useEffect(() => {
     const unsub = subscribeAppConfig((cfg) => {
       setAppConfig(cfg);
@@ -1036,6 +1053,21 @@ export default function App() {
   }, [viewingStory, viewingMedia, viewingReel, currentPage, appTheme]);
 
   if (!isAuthenticated && !isAuthLoading) {
+    if (currentPage === 'admin') {
+      return (
+        <ErrorBoundary screenName="Ennvo Admin Console">
+          <Suspense
+            fallback={
+              <div className="h-[100dvh] w-full flex items-center justify-center bg-slate-50 dark:bg-[#090b10] text-xs font-bold text-slate-500">
+                Loading Ennvo Admin Console...
+              </div>
+            }
+          >
+            <AdminApp onExitAdmin={() => pushPage('home')} />
+          </Suspense>
+        </ErrorBoundary>
+      );
+    }
     return <Auth />;
   }
 
@@ -1097,24 +1129,59 @@ export default function App() {
             }>
               {Array.from(visitedPages).map((pageKey) => {
                 const isActive = currentPage === pageKey;
+                const pageFlagMap: Record<string, { flag: keyof NonNullable<WebAppConfig['flags']>; label: string }> = {
+                  home: { flag: 'reelsEnabled', label: 'Reels' },
+                  reels: { flag: 'homeEnabled', label: 'Home Feed' },
+                  search: { flag: 'searchEnabled', label: 'Search' },
+                  messages: { flag: 'messagesEnabled', label: 'Messages' },
+                  notifications: { flag: 'notificationsEnabled', label: 'Notifications' },
+                  create: { flag: 'createEnabled', label: 'Create & Upload' },
+                  profile: { flag: 'profileEnabled', label: 'Profile' },
+                  'song-lab': { flag: 'songLabEnabled', label: 'Song Lab' },
+                  'photo-lab': { flag: 'photoLabEnabled', label: 'Photo Lab' },
+                };
+                const meta = pageFlagMap[pageKey];
+                const isPagePaused = Boolean(
+                  meta &&
+                  appConfig?.flags &&
+                  appConfig.flags[meta.flag] === false &&
+                  !currentUser?.isAdmin
+                );
+                const pausedMessage =
+                  (meta && appConfig?.flags?.disabledPageMessages?.[meta.flag]) ||
+                  `Administrators have temporarily paused ${meta?.label || 'this page'} for updates.`;
                 return (
                   <div 
                     key={pageKey} 
                     style={{ display: isActive ? 'block' : 'none', opacity: isActive ? 1 : 0 }}
                     className={`w-full h-full absolute inset-0 ${isActive ? 'z-10 pointer-events-auto opacity-100' : 'z-0 pointer-events-none opacity-0 hidden'} ${pageKey === 'messages' ? '' : 'transform-gpu'} ${pageKey === 'admin' ? 'overflow-y-auto' : ''}`}
                   >
-                    {pageKey === 'home' && <Reels />}
-                    {pageKey === 'search' && <SearchPage />}
-                    {pageKey === 'reels' && <Home />}
-                    {pageKey === 'messages' && <Messages />}
-                    {pageKey === 'notifications' && <Notifications />}
-                    {pageKey === 'create' && (isActive ? <Create /> : null)}
-                    {pageKey === 'profile' && <Profile />}
-                    {pageKey === 'edit-profile' && (isActive ? <EditProfile /> : null)}
-                    {pageKey === 'settings' && (isActive ? <Settings /> : null)}
-                    {pageKey === 'song-lab' && <SongLab />}
-                    {pageKey === 'photo-lab' && <PhotoLab />}
-                    {pageKey === 'admin' && (isActive ? <AdminApp onExitAdmin={() => popPage()} /> : null)}
+                    {isPagePaused ? (
+                      <div className="h-full flex items-center justify-center p-6 text-center bg-slate-50 dark:bg-[#090b10] text-slate-700 dark:text-slate-200">
+                        <div className="max-w-sm bg-white dark:bg-[#11151d] border border-slate-200 dark:border-white/10 rounded-3xl p-6 shadow-sm space-y-2.5">
+                          <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto text-lg font-black">
+                            !
+                          </div>
+                          <h2 className="text-lg font-bold text-slate-900 dark:text-white">{meta?.label} Paused</h2>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{pausedMessage}</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {pageKey === 'home' && <Reels />}
+                        {pageKey === 'search' && <SearchPage />}
+                        {pageKey === 'reels' && <Home />}
+                        {pageKey === 'messages' && <Messages />}
+                        {pageKey === 'notifications' && <Notifications />}
+                        {pageKey === 'create' && (isActive ? <Create /> : null)}
+                        {pageKey === 'profile' && <Profile />}
+                        {pageKey === 'edit-profile' && (isActive ? <EditProfile /> : null)}
+                        {pageKey === 'settings' && (isActive ? <Settings /> : null)}
+                        {pageKey === 'song-lab' && <SongLab />}
+                        {pageKey === 'photo-lab' && <PhotoLab />}
+                        {pageKey === 'admin' && (isActive ? <AdminApp onExitAdmin={() => popPage()} /> : null)}
+                      </>
+                    )}
                   </div>
                 );
               })}
@@ -1125,6 +1192,7 @@ export default function App() {
         </div>
 
         <AccountSwitcherModal />
+        <PlatformNoticeHost notice={appConfig?.notice} hidden={currentPage === 'admin'} />
 
       {/* Banned or Suspended Account Screen (PROMPT-1 Task 11) */}
       {bannedInfo && (
@@ -1138,10 +1206,29 @@ export default function App() {
         />
       )}
 
-      {/* Full-Screen Maintenance Mode Screen */}
-      {appConfig?.maintenance?.enabled && !currentUser?.isAdmin && (
-        <MaintenanceScreen message={appConfig.maintenance.message} />
-      )}
+      {/* Full-Screen / Scoped Maintenance Mode Screen */}
+      {(() => {
+        const maint = appConfig?.maintenance;
+        if (!maint?.enabled || currentPage === 'admin') return null;
+        if (maint.allowAdminAccess !== false && currentUser?.isAdmin) return null;
+        const scope = maint.scope || 'full';
+        const isAndroid =
+          typeof window !== 'undefined' &&
+          Boolean((window as any).Capacitor?.isNativePlatform?.() || /Android.*wv/i.test(navigator.userAgent));
+        const applies =
+          scope === 'full' ||
+          (scope === 'android' && isAndroid) ||
+          (scope === 'web' && !isAndroid);
+        if (!applies) return null;
+        return (
+          <MaintenanceScreen
+            title={maint.title}
+            message={maint.message}
+            estimatedEndAt={maint.estimatedEndAt}
+            scope={scope}
+          />
+        );
+      })()}
 
       {/* Global Media Viewer */}
       {viewingMedia && (

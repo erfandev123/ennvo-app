@@ -11,6 +11,7 @@ import {
 import { db } from '../firebase';
 import { uploadMedia } from './githubStorage';
 import { extractAudioFromVideoFile, isVideoFile, cleanMediaTitle } from '../utils/audioExtractor';
+import { analyzeContentForSearchIndex } from './searchIndexService';
 import type { SongLabCategory, SongLabTrack } from '../utils/songLab';
 import type { PhotoCategory, PhotoLabItem } from '../utils/photoLab';
 
@@ -232,6 +233,15 @@ export async function publishSongLabTrack(params: {
   const now = Date.now();
   let docId = `user-song-${now}-${Math.random().toString(36).slice(2, 7)}`;
 
+  const analysis = await analyzeContentForSearchIndex({
+    title: cleanTitle,
+    text: `${cleanArtist} ${album || ''} ${category}`,
+    fileName: file.name,
+    imageUrl: coverUrl.startsWith('http') ? coverUrl : undefined,
+    category,
+    mediaType: 'audio',
+  });
+
   const payload = {
     title: cleanTitle,
     artist: cleanArtist,
@@ -248,6 +258,10 @@ export async function publishSongLabTrack(params: {
     uploadedByUid: uid,
     uploadedByName: uploaderName,
     uploadedAt: now,
+    searchKeywords: analysis.searchKeywords,
+    autoTags: analysis.autoTags,
+    ocrText: analysis.ocrText,
+    detectedCategory: analysis.detectedCategory,
     createdAt: serverTimestamp(),
   };
 
@@ -348,6 +362,16 @@ export async function publishPhotoLabItem(params: {
     .filter((t) => t.length > 2)
     .slice(0, 10);
 
+  const analysis = await analyzeContentForSearchIndex({
+    title: cleanTitle,
+    text: cleanDesc,
+    fileName: file.name,
+    imageUrl: !isVideo && mediaUrl.startsWith('http') ? mediaUrl : thumbUrl.startsWith('http') ? thumbUrl : undefined,
+    category: isVideo ? 'videos' : category,
+    mediaType: isVideo ? 'video' : 'image',
+  });
+  const mergedTags = Array.from(new Set([...tags, ...analysis.autoTags])).slice(0, 16);
+
   const now = Date.now();
   let docId = `user-pin-${now}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -360,7 +384,11 @@ export async function publishPhotoLabItem(params: {
     thumbUrl,
     width,
     height,
-    tags,
+    tags: mergedTags,
+    ocrText: analysis.ocrText || undefined,
+    autoTags: analysis.autoTags,
+    detectedCategory: analysis.detectedCategory,
+    searchKeywords: analysis.searchKeywords,
     color: '#0a84ff',
     aspect: `${Math.round(ratio * 100)} / 100`,
     isVideo,
@@ -422,12 +450,20 @@ export async function fetchCommunitySongLabTracks(): Promise<SongLabTrack[]> {
   const local = readList<SongLabTrack>(COMMUNITY_SONGS_KEY);
   try {
     const snap = await getDocs(
-      query(collection(db, 'song_lab_tracks'), orderBy('uploadedAt', 'desc'), limit(24))
+      query(collection(db, 'song_lab_tracks'), orderBy('uploadedAt', 'desc'), limit(60))
     );
     const remote = snap.docs.map((d) => ({ ...(d.data() as SongLabTrack), id: d.id }));
     return mergeById(remote, local);
   } catch {
-    return local;
+    try {
+      const snap = await getDocs(query(collection(db, 'song_lab_tracks'), limit(60)));
+      const remote = snap.docs
+        .map((d) => ({ ...(d.data() as SongLabTrack), id: d.id }))
+        .sort((a, b) => (b.uploadedAt || 0) - (a.uploadedAt || 0));
+      return mergeById(remote, local);
+    } catch {
+      return local;
+    }
   }
 }
 
@@ -435,12 +471,20 @@ export async function fetchCommunityPhotoLabItems(): Promise<PhotoLabItem[]> {
   const local = readList<PhotoLabItem>(COMMUNITY_PHOTOS_KEY);
   try {
     const snap = await getDocs(
-      query(collection(db, 'photo_lab_items'), orderBy('uploadedAt', 'desc'), limit(24))
+      query(collection(db, 'photo_lab_items'), orderBy('uploadedAt', 'desc'), limit(60))
     );
     const remote = snap.docs.map((d) => ({ ...(d.data() as PhotoLabItem), id: d.id }));
     return mergeById(remote, local);
   } catch {
-    return local;
+    try {
+      const snap = await getDocs(query(collection(db, 'photo_lab_items'), limit(60)));
+      const remote = snap.docs
+        .map((d) => ({ ...(d.data() as PhotoLabItem), id: d.id }))
+        .sort((a, b) => (b.uploadedAt || 0) - (a.uploadedAt || 0));
+      return mergeById(remote, local);
+    } catch {
+      return local;
+    }
   }
 }
 

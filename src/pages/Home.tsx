@@ -54,6 +54,11 @@ import { playMessageSentSound } from '../services/soundService';
 import { formatTime } from '../utils';
 import { Post, Comment, User as AppUser, Message } from '../types';
 import { PostItem } from '../components/PostItem';
+import { PhotoLabFeedCard } from '../components/PhotoLabFeedCard';
+import { fetchCommunityPhotoLabItems } from '../services/labService';
+import type { PhotoLabItem } from '../utils/photoLab';
+import { getCachedAppConfig, subscribeAppConfig, type CuratedFeedConfig } from '../services/appConfigService';
+import { rankFeedPosts } from '../utils/feedAlgorithm';
 import { CreatePostModal } from '../components/CreatePostModal';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { FacebookStorySkeleton, FacebookPostSkeleton } from '../components/Skeletons';
@@ -1422,7 +1427,42 @@ export default function Home() {
   const [fallbackReels, setFallbackReels] = useState<Post[]>([]);
   const [loading, setLoading] = useState(false);
   const [isFeedLoading, setIsFeedLoading] = useState(initialCached.length === 0);
+  const [photoLabFeedItems, setPhotoLabFeedItems] = useState<PhotoLabItem[]>([]);
+  const [curatedFeedCfg, setCuratedFeedCfg] = useState<CuratedFeedConfig>(() => getCachedAppConfig().curatedFeed);
   const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' ? !navigator.onLine : false);
+
+  // Lazily load aesthetic & anime Photo Lab items to enrich the feed below real posts
+  useEffect(() => {
+    let active = true;
+    const loadFeedPhotoLab = async () => {
+      try {
+        const [uploads, resA, resB] = await Promise.all([
+          fetchCommunityPhotoLabItems().catch(() => []),
+          fetch('/api/photo-lab/featured?category=aesthetic&limit=10').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          fetch('/api/photo-lab/search?q=anime+aesthetic&limit=10').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        ]);
+        if (!active) return;
+        const apiItems: PhotoLabItem[] = [
+          ...(Array.isArray(resA?.items) ? resA.items : []),
+          ...(Array.isArray(resB?.items) ? resB.items : []),
+        ];
+        const seen = new Set<string>();
+        const merged: PhotoLabItem[] = [];
+        for (const item of [...uploads, ...apiItems]) {
+          if (item?.id && (item.url || item.videoUrl) && !seen.has(item.id)) {
+            seen.add(item.id);
+            merged.push(item);
+          }
+        }
+        setPhotoLabFeedItems(merged.slice(0, 18));
+      } catch {}
+    };
+    const timer = window.setTimeout(loadFeedPhotoLab, 600);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -1504,20 +1544,14 @@ export default function Home() {
         if (!map.has(p.id)) map.set(p.id, p);
       });
       const deduplicated = Array.from(map.values());
-      deduplicated.sort((a, b) => {
-        const aProm = !!(a.isPromoted || (a as any).promoted);
-        const bProm = !!(b.isPromoted || (b as any).promoted);
-        if (aProm && !bProm) return -1;
-        if (!aProm && bProm) return 1;
-        const tA = a.createdAt?.seconds || (typeof a.createdAt === 'string' ? new Date(a.createdAt).getTime() / 1000 : 0);
-        const tB = b.createdAt?.seconds || (typeof b.createdAt === 'string' ? new Date(b.createdAt).getTime() / 1000 : 0);
-        return tB - tA;
-      });
-      setPosts(deduplicated);
-      useAppStore.getState().setCachedFeed(deduplicated);
+      const weights = getCachedAppConfig().rankingConfig;
+      const followed = useAppStore.getState().followingIds || [];
+      const ranked = rankFeedPosts(deduplicated, weights, followed);
+      setPosts(ranked);
+      useAppStore.getState().setCachedFeed(ranked);
       setIsFeedLoading(false);
       try {
-        localStorage.setItem('cached_posts', JSON.stringify(deduplicated.slice(0, 20)));
+        localStorage.setItem('cached_posts', JSON.stringify(ranked.slice(0, 20)));
       } catch (e) {}
     });
     const unsubscribeStories = subscribeStories((newStories) => {
@@ -1535,9 +1569,18 @@ export default function Home() {
       setFallbackReels(cached.slice(0, 4));
       setIsStoriesLoading(false);
     }
+    const unsubConfig = subscribeAppConfig((cfg) => {
+      if (cfg?.curatedFeed) {
+        setCuratedFeedCfg(cfg.curatedFeed);
+      }
+      if (!cfg?.rankingConfig) return;
+      const followed = useAppStore.getState().followingIds || [];
+      setPosts((prev) => (prev.length > 0 ? rankFeedPosts(prev, cfg.rankingConfig, followed) : prev));
+    });
     return () => {
       unsubscribeFeed();
       unsubscribeStories();
+      unsubConfig();
       window.removeEventListener('ennvo:story-deleted', handleStoryDeleted);
     };
   }, [currentUser?.uid]);
@@ -1554,17 +1597,11 @@ export default function Home() {
         if (!map.has(p.id)) map.set(p.id, p);
       });
       const deduplicated = Array.from(map.values());
-      deduplicated.sort((a, b) => {
-        const aProm = !!(a.isPromoted || (a as any).promoted);
-        const bProm = !!(b.isPromoted || (b as any).promoted);
-        if (aProm && !bProm) return -1;
-        if (!aProm && bProm) return 1;
-        const tA = a.createdAt?.seconds || (typeof a.createdAt === 'string' ? new Date(a.createdAt).getTime() / 1000 : 0);
-        const tB = b.createdAt?.seconds || (typeof b.createdAt === 'string' ? new Date(b.createdAt).getTime() / 1000 : 0);
-        return tB - tA;
-      });
-      setPosts(deduplicated);
-      setCachedFeed(deduplicated);
+      const weights = getCachedAppConfig().rankingConfig;
+      const followed = useAppStore.getState().followingIds || [];
+      const ranked = rankFeedPosts(deduplicated, weights, followed);
+      setPosts(ranked);
+      setCachedFeed(ranked);
     } catch (e) {
       console.error(e);
     }
@@ -1772,6 +1809,41 @@ export default function Home() {
                       );
                     });
                   })()}
+                  {/* Fallback aesthetic stories from Admin Curated Picks or Photo Lab when empty */}
+                  {stories.length < 1 && (() => {
+                    const curatedStories = (curatedFeedCfg?.curatedStories || []).map((cs) => ({
+                      id: `curated-st-${cs.id}`,
+                      authorId: 'ennvo_aesthetic',
+                      authorName: cs.authorName || cs.category || 'Ennvo Aesthetic',
+                      authorAvatar: cs.thumbUrl || cs.imageUrl,
+                      mediaUrl: cs.mediaType === 'video' ? cs.videoUrl || cs.imageUrl : cs.imageUrl,
+                      thumbnailUrl: cs.thumbUrl || cs.imageUrl,
+                      type: cs.mediaType === 'video' ? ('video' as const) : ('image' as const),
+                      text: cs.title,
+                    }));
+                    const photoFallbackStories = curatedStories.length > 0
+                      ? curatedStories
+                      : photoLabFeedItems
+                          .filter((p) => !p.isVideo && (p.url || p.thumbUrl))
+                          .slice(0, 6)
+                          .map((p) => ({
+                            id: `pl-st-${p.id}`,
+                            authorId: 'ennvo_aesthetic',
+                            authorName: (p.category || 'Aesthetic').replace(/^\w/, (c) => c.toUpperCase()),
+                            authorAvatar: p.thumbUrl || p.url,
+                            mediaUrl: p.url || p.thumbUrl,
+                            thumbnailUrl: p.thumbUrl || p.url,
+                            type: 'image' as const,
+                            text: p.title,
+                          }));
+                    return photoFallbackStories.map((st) => (
+                      <StoryItem
+                        key={st.id}
+                        story={st}
+                        onClick={() => setViewingStory(st)}
+                      />
+                    ));
+                  })()}
                 </div>
               )}
             </div>
@@ -1788,12 +1860,58 @@ export default function Home() {
                 </div>
               ) : (
                 <div className="space-y-6 sm:space-y-7">
-                  {posts.slice(0, visiblePostsCount).map((post, index) => (
-                    <React.Fragment key={post.id}>
-                      <PostItem post={post} />
-                      {index === 1 && <SuggestedAccounts />}
-                    </React.Fragment>
-                  ))}
+                  {(() => {
+                    const adminItems: PhotoLabItem[] = (curatedFeedCfg?.curatedFeedPosts || []).map((c) => ({
+                      id: c.id,
+                      title: c.title,
+                      description: c.title,
+                      photographer: c.authorName || 'Ennvo Curated',
+                      url: c.imageUrl,
+                      thumbUrl: c.thumbUrl || c.imageUrl,
+                      width: 1080,
+                      height: 1350,
+                      color: '#0a84ff',
+                      isVideo: c.mediaType === 'video',
+                      videoUrl: c.videoUrl || '',
+                      videoHlsUrl: c.videoHlsUrl || '',
+                      aspect: '4 / 5',
+                      category: (c.category as any) || 'aesthetic',
+                      source: 'curated',
+                      tags: [c.category || 'aesthetic'],
+                    }));
+                    const weavePool = curatedFeedCfg?.enabled === false
+                      ? []
+                      : [...adminItems, ...photoLabFeedItems];
+                    const interval = Math.max(2, curatedFeedCfg?.injectEveryNPosts || 4);
+
+                    return (
+                      <>
+                        {posts.slice(0, visiblePostsCount).map((post, index) => {
+                          const shouldWeavePhotoLab =
+                            weavePool.length > 0 && (index + 1) % interval === 0;
+                          const wovenItem = shouldWeavePhotoLab
+                            ? weavePool[Math.floor(index / interval) % weavePool.length]
+                            : null;
+                          return (
+                            <React.Fragment key={post.id}>
+                              <PostItem post={post} />
+                              {index === 1 && <SuggestedAccounts />}
+                              {wovenItem && <PhotoLabFeedCard item={wovenItem} />}
+                            </React.Fragment>
+                          );
+                        })}
+
+                        {/* Aesthetic Photo Lab & Admin-Curated discovery continuation below real posts */}
+                        {visiblePostsCount >= posts.length && weavePool.length > 0 && (
+                          <div className="space-y-6 sm:space-y-7 pt-2">
+                            {weavePool.slice(0, Math.min(10, Math.max(4, weavePool.length))).map((item) => (
+                              <PhotoLabFeedCard key={`tail-pl-${item.id}`} item={item} />
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
 
                   {/* Infinite scroll bottom loader when user reaches bottom of feed */}
                   {visiblePostsCount < posts.length && (
@@ -1802,7 +1920,7 @@ export default function Home() {
                     </div>
                   )}
 
-                  {posts.length === 0 && (
+                  {posts.length === 0 && photoLabFeedItems.length === 0 && (
                     <div className="flex flex-col items-center justify-center py-20 text-gray-400 dark:text-gray-500">
                       <Globe className="w-12 h-12 mb-3 opacity-30" />
                       <p className="font-medium text-sm">No posts yet. Share something with your friends!</p>

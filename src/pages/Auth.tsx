@@ -27,6 +27,7 @@ import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
 import { applyRouteSEO } from '../services/seoService';
 import { CITY_COORDINATE_PRESETS, resolveLocationMeta, GeoCoords } from '../utils/pcUiUtils';
 import { useShallow } from 'zustand/react/shallow';
+import { getCachedAppConfig, subscribeAppConfig } from '../services/appConfigService';
 
 // Official Multicolor Google Icon
 const GoogleIcon: React.FC<{ className?: string }> = ({ className = "w-5 h-5" }) => (
@@ -220,6 +221,18 @@ export default function Auth() {
     return () => window.clearTimeout(timer);
   }, [setCurrentUser]);
 
+  const [signupsAllowed, setSignupsAllowed] = useState<boolean>(() => {
+    const cfg = getCachedAppConfig();
+    return cfg.flags.signupsEnabled !== false && cfg.platformSettings.registrationEnabled !== false;
+  });
+
+  useEffect(() => {
+    const unsub = subscribeAppConfig((cfg) => {
+      setSignupsAllowed(cfg.flags.signupsEnabled !== false && cfg.platformSettings.registrationEnabled !== false);
+    });
+    return () => unsub();
+  }, []);
+
   // Synchronize SEO metadata
   useEffect(() => {
     applyRouteSEO('auth', { authScreen: screen === 'signup' || screen === 'landing' ? 'signup' : 'welcome' });
@@ -261,6 +274,10 @@ export default function Auth() {
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!signupsAllowed) {
+      setError('New account registrations are temporarily paused by administrators. Please check back later.');
+      return;
+    }
 
     const cleanName = name.trim();
     const cleanIdentifier = email.trim();
@@ -330,7 +347,7 @@ export default function Auth() {
     setError(null);
     setIsLoading(true);
     try {
-      const res = await signInWithGoogle({ allowNewUserOnboarding: true });
+      const res = await signInWithGoogle({ allowNewUserOnboarding: signupsAllowed });
       if (!res) {
         setIsLoading(false);
         return;
@@ -389,6 +406,10 @@ export default function Auth() {
     e.preventDefault();
     if (!googleUserData) return;
     setError(null);
+    if (!signupsAllowed) {
+      setError('New account registrations are temporarily paused by administrators.');
+      return;
+    }
 
     const uName = googleUsername.trim().toLowerCase();
     if (!uName || uName.length < 3) {

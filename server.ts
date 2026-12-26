@@ -7,7 +7,7 @@ import multer from "multer";
 import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 import { createServer as createViteServer } from "vite";
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { GoogleGenAI } from "@google/genai";
 import { validateApplySubmission, generateApplicationId } from "./src/utils/applyValidation";
@@ -38,6 +38,30 @@ import {
   type SongLabTrack,
 } from "./src/utils/songLab";
 
+import { getApps as getAdminApps, getApp as getAdminApp, initializeApp as initializeAdminApp } from "firebase-admin/app";
+import { getAuth as getAdminAuth } from "firebase-admin/auth";
+import {
+  ADMIN_STAFF_EMAILS,
+  applyTelemetryEvents,
+  buildTelemetrySummary,
+  createEmptyTelemetryStore,
+  hashPasscodeScrypt,
+  sanitizeTelemetryBatch,
+  signAdminToken,
+  timingSafeStringEqual,
+  verifyAdminToken,
+  verifyPasscodeScrypt,
+  type AdminTokenPayload,
+  type PersistedTelemetryStore,
+} from "./src/utils/adminTelemetry";
+import {
+  extractSearchKeywords,
+  inferCategoryFromText,
+  recordSearchTermInStore,
+  suggestSearchTermsFromStore,
+  type PersistedSearchTrendStore,
+} from "./src/utils/searchIndex";
+
 dotenv.config();
 
 const app = express();
@@ -46,7 +70,13 @@ const PORT =
     ? Number(process.env.PORT) || 3000
     : 3000;
 
+// Anti-hack security headers & hide Express fingerprint
+app.disable("x-powered-by");
 app.use((req: Request, res: Response, next: NextFunction) => {
+  res.header("X-Content-Type-Options", "nosniff");
+  res.header("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.header("X-XSS-Protection", "1; mode=block");
+  res.header("Permissions-Policy", "geolocation=(), usb=(), serial=()");
   res.header("Access-Control-Allow-Origin", "*");
   res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, Range");
@@ -56,6 +86,44 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   }
   next();
 });
+
+// Lightweight in-memory per-IP rate limiter (anti-bot / anti-spam / brute-force shield)
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+const cleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of rateBuckets.entries()) {
+    if (now > v.resetAt) rateBuckets.delete(k);
+  }
+}, 60_000);
+if (typeof (cleanupTimer as any).unref === "function") (cleanupTimer as any).unref();
+
+function createRateLimiter(bucketName: string, maxReq: number, windowMs: number) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const ip =
+      String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() ||
+      req.socket.remoteAddress ||
+      "unknown";
+    const key = `${bucketName}:${ip}`;
+    const now = Date.now();
+    const entry = rateBuckets.get(key);
+    if (!entry || now > entry.resetAt) {
+      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+    entry.count += 1;
+    if (entry.count > maxReq) {
+      res.setHeader("Retry-After", String(Math.ceil((entry.resetAt - now) / 1000)));
+      return res.status(429).json({ error: "Too many requests. Please slow down and try again." });
+    }
+    return next();
+  };
+}
+
+app.use("/api/admin/auth", createRateLimiter("admin_auth", 20, 60_000));
+app.use("/api/telemetry/track", createRateLimiter("telemetry", 120, 60_000));
+app.use("/api/search/track", createRateLimiter("search_track", 90, 60_000));
+app.use("/api/analyze-content", createRateLimiter("analyze", 40, 60_000));
+app.use("/api/public", createRateLimiter("public_cms", 120, 60_000));
 
 // Lightweight built-in gzip compression for fast page & API loads
 app.use((req: Request, res: Response, next: NextFunction) => {
@@ -801,7 +869,328 @@ app.get("/api/r2-status", (_req: Request, res: Response) => {
   });
 });
 
-app.get("/api/admin/uploads", (_req: Request, res: Response) => {
+// =========================================================================
+// Admin Security Gate & Micro-Telemetry Engine
+// =========================================================================
+const adminDataDir = path.resolve(process.cwd(), "data");
+const adminSecurityFile = path.join(adminDataDir, "admin_security.json");
+const telemetryFile = path.join(adminDataDir, "telemetry.json");
+const adminSessionSecret =
+  process.env.ADMIN_SESSION_SECRET ||
+  crypto.createHash("sha256").update(crypto.randomBytes(32)).digest("hex");
+
+function ensureAdminDataDir() {
+  if (!fs.existsSync(adminDataDir)) {
+    fs.mkdirSync(adminDataDir, { recursive: true });
+  }
+}
+
+interface StoredAdminSecurity {
+  salt: string;
+  hash: string;
+  updatedAt: string;
+}
+
+function readStoredAdminSecurity(): StoredAdminSecurity | null {
+  try {
+    if (!fs.existsSync(adminSecurityFile)) return null;
+    const raw = fs.readFileSync(adminSecurityFile, "utf8");
+    const parsed = JSON.parse(raw) as StoredAdminSecurity;
+    if (parsed && typeof parsed.salt === "string" && typeof parsed.hash === "string") {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function writeStoredAdminSecurity(passcode: string) {
+  ensureAdminDataDir();
+  const { salt, hash } = hashPasscodeScrypt(passcode);
+  const payload: StoredAdminSecurity = { salt, hash, updatedAt: new Date().toISOString() };
+  fs.writeFileSync(adminSecurityFile, JSON.stringify(payload, null, 2), "utf8");
+}
+
+function isAdminPasscodeConfigured(): boolean {
+  const envCode = (process.env.ADMIN_MASTER_PASSCODE || "").trim();
+  if (envCode.length >= 6) return true;
+  return readStoredAdminSecurity() !== null;
+}
+
+function verifyServerPasscode(candidate: string): boolean {
+  const trimmed = String(candidate || "").trim();
+  if (trimmed.length < 6 || trimmed.length > 128) return false;
+  const envCode = (process.env.ADMIN_MASTER_PASSCODE || "").trim();
+  if (envCode && timingSafeStringEqual(trimmed, envCode)) {
+    return true;
+  }
+  const stored = readStoredAdminSecurity();
+  if (stored && verifyPasscodeScrypt(trimmed, stored.salt, stored.hash)) {
+    return true;
+  }
+  return false;
+}
+
+const loginAttemptsByIp = new Map<string, { count: number; lockedUntil: number }>();
+
+function getClientIp(req: Request): string {
+  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return fwd || req.ip || "local";
+}
+
+function getFirebaseAdminAuthInstance() {
+  const firebaseAdminApp = getAdminApps().length
+    ? getAdminApp()
+    : initializeAdminApp({ projectId: process.env.FIREBASE_PROJECT_ID || "ennvo-6c01c" });
+  return getAdminAuth(firebaseAdminApp);
+}
+
+interface AdminAuthedRequest extends Request {
+  adminSession?: AdminTokenPayload;
+}
+
+function requireAdminAuth(req: AdminAuthedRequest, res: Response, next: NextFunction) {
+  const authHeader = String(req.headers.authorization || "").trim();
+  if (!authHeader.toLowerCase().startsWith("bearer ")) {
+    return res.status(401).json({ error: "Admin authorization required" });
+  }
+  const token = authHeader.slice(7).trim();
+  const decoded = verifyAdminToken(token, adminSessionSecret);
+  if (!decoded) {
+    return res.status(401).json({ error: "Invalid or expired admin session" });
+  }
+  req.adminSession = decoded;
+  return next();
+}
+
+// Persistent Telemetry Store (memory-first for 0ms ingest, periodic disk flush)
+let telemetryStore: PersistedTelemetryStore = (() => {
+  try {
+    if (fs.existsSync(telemetryFile)) {
+      const parsed = JSON.parse(fs.readFileSync(telemetryFile, "utf8")) as PersistedTelemetryStore;
+      if (parsed && parsed.totals && parsed.dailyMap) return parsed;
+    }
+  } catch {}
+  return createEmptyTelemetryStore();
+})();
+
+let telemetrySaveTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleTelemetrySave() {
+  if (telemetrySaveTimer) return;
+  telemetrySaveTimer = setTimeout(() => {
+    telemetrySaveTimer = null;
+    try {
+      ensureAdminDataDir();
+      fs.writeFileSync(telemetryFile, JSON.stringify(telemetryStore), "utf8");
+    } catch {}
+  }, 4000);
+}
+
+app.get("/api/admin/auth/status", (_req: Request, res: Response) => {
+  const configured = isAdminPasscodeConfigured();
+  return res.json({
+    configured,
+    bootstrapRequired: !configured,
+    authModes: ["passcode", "firebase_staff"],
+  });
+});
+
+app.post("/api/admin/auth/setup", (req: Request, res: Response) => {
+  if (isAdminPasscodeConfigured()) {
+    return res.status(409).json({ error: "Admin passcode is already configured. Please sign in." });
+  }
+  const passcode = String(req.body?.passcode || "").trim();
+  if (passcode.length < 8 || passcode.length > 128) {
+    return res.status(400).json({ error: "Choose a strong passcode between 8 and 128 characters." });
+  }
+  writeStoredAdminSecurity(passcode);
+  const token = signAdminToken(
+    { sub: "admin-root", email: "admin@ennvo.app", role: "superadmin", mode: "passcode" },
+    adminSessionSecret
+  );
+  return res.json({
+    ok: true,
+    token,
+    session: { email: "admin@ennvo.app", role: "superadmin", mode: "passcode" },
+  });
+});
+
+app.post("/api/admin/auth/login", async (req: Request, res: Response) => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const attempt = loginAttemptsByIp.get(ip);
+  if (attempt && attempt.lockedUntil > now) {
+    const secs = Math.ceil((attempt.lockedUntil - now) / 1000);
+    return res.status(429).json({ error: `Too many failed attempts. Try again in ${secs}s.` });
+  }
+
+  const firebaseIdToken = typeof req.body?.firebaseIdToken === "string" ? req.body.firebaseIdToken.trim() : "";
+  if (firebaseIdToken) {
+    try {
+      const decoded = await getFirebaseAdminAuthInstance().verifyIdToken(firebaseIdToken);
+      const email = String(decoded.email || "").toLowerCase().trim();
+      if (!email || !ADMIN_STAFF_EMAILS.has(email)) {
+        return res.status(403).json({ error: "This Google/Firebase account is not on the authorized staff list." });
+      }
+      loginAttemptsByIp.delete(ip);
+      const token = signAdminToken(
+        { sub: decoded.uid, email, role: "superadmin", mode: "firebase" },
+        adminSessionSecret
+      );
+      return res.json({
+        ok: true,
+        token,
+        session: { uid: decoded.uid, email, role: "superadmin", mode: "firebase" },
+      });
+    } catch {
+      return res.status(401).json({ error: "Could not verify Firebase authentication token." });
+    }
+  }
+
+  if (!isAdminPasscodeConfigured()) {
+    return res.status(428).json({ error: "Admin passcode not initialized yet.", bootstrapRequired: true });
+  }
+
+  const passcode = typeof req.body?.passcode === "string" ? req.body.passcode.trim() : "";
+  if (verifyServerPasscode(passcode)) {
+    loginAttemptsByIp.delete(ip);
+    const token = signAdminToken(
+      { sub: "admin-root", email: "admin@ennvo.app", role: "superadmin", mode: "passcode" },
+      adminSessionSecret
+    );
+    return res.json({
+      ok: true,
+      token,
+      session: { email: "admin@ennvo.app", role: "superadmin", mode: "passcode" },
+    });
+  }
+
+  const nextCount = (attempt?.count || 0) + 1;
+  if (nextCount >= 5) {
+    loginAttemptsByIp.set(ip, { count: nextCount, lockedUntil: now + 60_000 });
+    return res.status(429).json({ error: "Too many invalid attempts. Locked for 60 seconds." });
+  }
+  loginAttemptsByIp.set(ip, { count: nextCount, lockedUntil: 0 });
+  return res.status(401).json({
+    error: `Incorrect passcode (${5 - nextCount} attempts remaining).`,
+    attemptsRemaining: 5 - nextCount,
+  });
+});
+
+app.get("/api/admin/auth/verify", requireAdminAuth, (req: AdminAuthedRequest, res: Response) => {
+  return res.json({ ok: true, session: req.adminSession });
+});
+
+app.post("/api/admin/auth/change-passcode", requireAdminAuth, (req: AdminAuthedRequest, res: Response) => {
+  const currentPasscode = String(req.body?.currentPasscode || "").trim();
+  const nextPasscode = String(req.body?.nextPasscode || "").trim();
+  if (nextPasscode.length < 8 || nextPasscode.length > 128) {
+    return res.status(400).json({ error: "New passcode must be 8 to 128 characters." });
+  }
+  if (isAdminPasscodeConfigured() && req.adminSession?.mode === "passcode" && !verifyServerPasscode(currentPasscode)) {
+    return res.status(403).json({ error: "Current passcode is incorrect." });
+  }
+  writeStoredAdminSecurity(nextPasscode);
+  return res.json({ ok: true });
+});
+
+// Zero-lag telemetry ingest (public batched beacon endpoint)
+app.post("/api/telemetry/track", (req: Request, res: Response) => {
+  const rawEvents = req.body?.events;
+  const cleaned = sanitizeTelemetryBatch(rawEvents);
+  if (cleaned.length > 0) {
+    applyTelemetryEvents(telemetryStore, cleaned);
+    scheduleTelemetrySave();
+  }
+  return res.status(202).json({ ok: true, accepted: cleaned.length });
+});
+
+// Public CMS & Website Maintenance feed (allowlisted, 30s cached, zero browser 403 noise)
+const ALLOWED_CMS_PAGES = new Set(["landing", "about", "help", "support", "privacy", "terms", "blog"]);
+const publicCmsCache = new Map<string, { ts: number; data: unknown }>();
+const FS_PUBLIC_BASE = "https://firestore.googleapis.com/v1/projects/ennvo-6c01c/databases/(default)/documents";
+
+function decodeFsRestVal(v: any): any {
+  if (!v || typeof v !== "object") return undefined;
+  if ("stringValue" in v) return v.stringValue;
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return Number(v.doubleValue);
+  if ("arrayValue" in v) return (v.arrayValue.values || []).map(decodeFsRestVal);
+  if ("mapValue" in v) return decodeFsRestDoc(v.mapValue.fields || {});
+  return undefined;
+}
+function decodeFsRestDoc(fields: any): Record<string, any> {
+  const out: Record<string, any> = {};
+  if (!fields || typeof fields !== "object") return out;
+  for (const k of Object.keys(fields)) out[k] = decodeFsRestVal(fields[k]);
+  return out;
+}
+
+app.get("/api/public/cms", async (req: Request, res: Response) => {
+  const rawPage = typeof req.query.page === "string" ? req.query.page.trim().toLowerCase() : "";
+  const pageId = ALLOWED_CMS_PAGES.has(rawPage) ? rawPage : "";
+  const cacheKey = pageId || "_base";
+  const cached = publicCmsCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 30_000) {
+    res.setHeader("Cache-Control", "public, max-age=30");
+    return res.json(cached.data);
+  }
+
+  let maintenance: Record<string, any> | null = null;
+  let page: Record<string, any> | null = null;
+  let blogPosts: Array<Record<string, any>> = [];
+
+  try {
+    const androidRes = await fetch(`${FS_PUBLIC_BASE}/appConfig/android`);
+    if (androidRes.ok) {
+      const androidDoc = decodeFsRestDoc((await androidRes.json())?.fields);
+      if (androidDoc.maintenance && typeof androidDoc.maintenance === "object") {
+        maintenance = androidDoc.maintenance;
+      }
+    }
+  } catch {}
+
+  if (pageId) {
+    try {
+      const pageRes = await fetch(`${FS_PUBLIC_BASE}/cmsPages/${encodeURIComponent(pageId)}`);
+      if (pageRes.ok) {
+        const docData = decodeFsRestDoc((await pageRes.json())?.fields);
+        if (docData.status === "published") page = docData;
+      }
+    } catch {}
+  }
+
+  if (pageId === "blog") {
+    try {
+      const blogRes = await fetch(`${FS_PUBLIC_BASE}/blogPosts?pageSize=20`);
+      if (blogRes.ok) {
+        const json = await blogRes.json();
+        blogPosts = (json?.documents || [])
+          .map((d: any) => decodeFsRestDoc(d?.fields))
+          .filter((p: any) => p && p.status === "published" && p.title)
+          .sort((a: any, b: any) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))
+          .slice(0, 12);
+      }
+    } catch {}
+  }
+
+  const payload = { maintenance, page, blogPosts };
+  publicCmsCache.set(cacheKey, { ts: Date.now(), data: payload });
+  res.setHeader("Cache-Control", "public, max-age=30");
+  return res.json(payload);
+});
+
+app.get("/api/admin/telemetry", requireAdminAuth, (_req: AdminAuthedRequest, res: Response) => {
+  return res.json(buildTelemetrySummary(telemetryStore));
+});
+
+app.post("/api/admin/telemetry/reset", requireAdminAuth, (_req: AdminAuthedRequest, res: Response) => {
+  telemetryStore = createEmptyTelemetryStore();
+  scheduleTelemetrySave();
+  return res.json({ ok: true });
+});
+
+app.get("/api/admin/uploads", requireAdminAuth, (_req: Request, res: Response) => {
   const r2 = getR2Client();
   const stats = walkUploadsStats(uploadsDir);
   return res.json({
@@ -812,7 +1201,7 @@ app.get("/api/admin/uploads", (_req: Request, res: Response) => {
   });
 });
 
-app.post("/api/admin/clear-uploads", async (_req: Request, res: Response) => {
+app.post("/api/admin/clear-uploads", requireAdminAuth, async (_req: Request, res: Response) => {
   try {
     let removedFiles = 0;
     if (fs.existsSync(uploadsDir)) {
@@ -828,6 +1217,192 @@ app.post("/api/admin/clear-uploads", async (_req: Request, res: Response) => {
     console.error("Failed clearing local uploads:", err);
     return res.status(500).json({ error: "Failed to clear uploads" });
   }
+});
+
+// Real Cloudflare R2 Bucket Inventory (Protected)
+app.get("/api/admin/r2-objects", requireAdminAuth, async (req: Request, res: Response) => {
+  const r2 = getR2Client();
+  if (!r2) {
+    return res.json({ configured: false, objects: [], totalBytes: 0, count: 0 });
+  }
+  try {
+    const maxKeys = Math.min(200, Math.max(10, Number(req.query.limit) || 120));
+    const listResp = await r2.client.send(
+      new ListObjectsV2Command({
+        Bucket: r2.bucket,
+        MaxKeys: maxKeys,
+      })
+    );
+    const items = (listResp.Contents || []).map((obj) => ({
+      key: obj.Key || "",
+      size: Number(obj.Size || 0),
+      lastModified: obj.LastModified ? obj.LastModified.toISOString() : null,
+      url: obj.Key ? `${r2.publicDomain.replace(/\/$/, "")}/${obj.Key}` : "",
+    }));
+    const totalBytes = items.reduce((sum, i) => sum + i.size, 0);
+    return res.json({
+      configured: true,
+      bucket: r2.bucket,
+      publicDomain: r2.publicDomain,
+      objects: items,
+      totalBytes,
+      count: items.length,
+      isTruncated: Boolean(listResp.IsTruncated),
+    });
+  } catch (err: any) {
+    console.error("R2 ListObjects Error:", err?.message || err);
+    return res.status(500).json({ error: err?.message || "Failed to list R2 objects" });
+  }
+});
+
+// Persistent Most-Searched Words Store (memory-first for 0ms latency)
+const searchTrendsFile = path.join(process.cwd(), "data", "search_terms.json");
+let searchTrendStore: PersistedSearchTrendStore = (() => {
+  try {
+    if (fs.existsSync(searchTrendsFile)) {
+      const parsed = JSON.parse(fs.readFileSync(searchTrendsFile, "utf8"));
+      if (parsed && typeof parsed === "object") return parsed as PersistedSearchTrendStore;
+    }
+  } catch {}
+  return {};
+})();
+
+let searchTrendSaveTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleSearchTrendSave() {
+  if (searchTrendSaveTimer) return;
+  searchTrendSaveTimer = setTimeout(() => {
+    searchTrendSaveTimer = null;
+    try {
+      ensureAdminDataDir();
+      fs.writeFileSync(searchTrendsFile, JSON.stringify(searchTrendStore), "utf8");
+    } catch {}
+  }, 3000);
+}
+
+app.post("/api/search/track", (req: Request, res: Response) => {
+  const rawQuery = typeof req.body?.query === "string" ? req.body.query : "";
+  if (rawQuery.trim().length >= 2) {
+    recordSearchTermInStore(searchTrendStore, rawQuery);
+    scheduleSearchTrendSave();
+  }
+  return res.status(202).json({ ok: true });
+});
+
+app.get("/api/search/trending", (req: Request, res: Response) => {
+  const q = typeof req.query.q === "string" ? req.query.q : "";
+  const lim = Math.min(25, Math.max(1, Number(req.query.limit) || 10));
+  return res.json({
+    terms: suggestSearchTermsFromStore(searchTrendStore, q, lim),
+  });
+});
+
+app.get("/api/admin/search-trends", requireAdminAuth, (_req: Request, res: Response) => {
+  return res.json({
+    terms: suggestSearchTermsFromStore(searchTrendStore, "", 50),
+    totalUnique: Object.keys(searchTrendStore).length,
+  });
+});
+
+app.delete("/api/admin/search-trends", requireAdminAuth, (req: Request, res: Response) => {
+  const term = typeof req.query.term === "string" ? req.query.term.trim().toLowerCase() : "";
+  if (term) {
+    delete searchTrendStore[term];
+  } else {
+    searchTrendStore = {};
+  }
+  scheduleSearchTrendSave();
+  return res.json({ ok: true });
+});
+
+// Content OCR & Title/Tag Analyzer (Gemini Vision when configured + deterministic multilingual fallback)
+app.post("/api/analyze-content", async (req: Request, res: Response) => {
+  const title = typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 300) : "";
+  const text = typeof req.body?.text === "string" ? req.body.text.trim().slice(0, 1200) : "";
+  const fileName = typeof req.body?.fileName === "string" ? req.body.fileName.trim().slice(0, 200) : "";
+  const category = typeof req.body?.category === "string" ? req.body.category.trim().slice(0, 60) : "";
+  const imageUrl = typeof req.body?.imageUrl === "string" ? req.body.imageUrl.trim() : "";
+
+  const baseKeywords = extractSearchKeywords([title, text, fileName, category], 24);
+  const baseCategory = category || inferCategoryFromText(`${title} ${text} ${fileName}`);
+
+  // Use Gemini Vision for real OCR & tagging if GEMINI_API_KEY is available and imageUrl is a safe public http(s) URL
+  const isSafePublicImageUrl = (raw: string) => {
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== "https:" && u.protocol !== "http:") return false;
+      const host = u.hostname.toLowerCase();
+      if (
+        host === "localhost" ||
+        host.endsWith(".local") ||
+        host.endsWith(".internal") ||
+        /^127\./.test(host) ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^169\.254\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+        host === "::1" ||
+        host.startsWith("[::1]")
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  if (process.env.GEMINI_API_KEY && imageUrl && isSafePublicImageUrl(imageUrl)) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const imgRes = await fetch(imageUrl, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (imgRes.ok) {
+        const mimeType = imgRes.headers.get("content-type")?.split(";")[0] || "image/jpeg";
+        if (mimeType.startsWith("image/")) {
+          const buf = Buffer.from(await imgRes.arrayBuffer());
+          if (buf.length > 0 && buf.length < 4 * 1024 * 1024) {
+            const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+            const resp = await ai.models.generateContent({
+              model: "gemini-2.5-flash",
+              contents: [
+                {
+                  inlineData: {
+                    data: buf.toString("base64"),
+                    mimeType,
+                  },
+                },
+                {
+                  text: `Analyze this social media image. Return ONLY strict JSON with keys: "ocrText" (any readable text in the image, max 400 chars), "autoTitle" (short 3-7 word descriptive title), "autoTags" (array of 6-12 lowercase single/two-word search tags in English or Bengali matching visible objects/mood/text), "detectedCategory" (one of: anime, bangladesh, music, nature, tech, food, automotive, aesthetic, sports, general). Existing title hint: "${title}". Caption hint: "${text.slice(0, 200)}".`,
+                },
+              ],
+            });
+            const rawText = (resp.text || "").trim().replace(/^```json\s*|\s*```$/g, "");
+            const parsed = JSON.parse(rawText);
+            const ocrText = String(parsed?.ocrText || "").slice(0, 1000);
+            const autoTitle = String(parsed?.autoTitle || title || "").slice(0, 120);
+            const autoTags = Array.isArray(parsed?.autoTags)
+              ? parsed.autoTags.map((t: any) => String(t).toLowerCase().trim()).filter(Boolean).slice(0, 15)
+              : [];
+            const detectedCategory = String(parsed?.detectedCategory || baseCategory);
+            const searchKeywords = extractSearchKeywords([ocrText, autoTitle, autoTags, title, text, detectedCategory], 32);
+            return res.json({ ocrText, autoTitle, autoTags, detectedCategory, searchKeywords, usedAi: true });
+          }
+        }
+      }
+    } catch {
+      // gracefully fall through to deterministic analyzer
+    }
+  }
+
+  return res.json({
+    ocrText: "",
+    autoTitle: title,
+    autoTags: baseKeywords.slice(0, 12),
+    detectedCategory: baseCategory,
+    searchKeywords: baseKeywords,
+    usedAi: false,
+  });
 });
 
 // Partnership & Work Application Endpoint
@@ -1806,6 +2381,16 @@ async function startServer() {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
+
+  // Anti-crash safe global Express error boundary (never leaks stack traces)
+  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+    const status = Number(err?.status || err?.statusCode) || 500;
+    console.error("[Ennvo Server Error]", status, err?.message || err);
+    if (res.headersSent) return;
+    res.status(status >= 400 && status < 600 ? status : 500).json({
+      error: status >= 500 ? "Something went wrong on the server. Please try again." : String(err?.message || "Invalid request"),
+    });
+  });
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Ennvo web server running on http://0.0.0.0:${PORT}`);

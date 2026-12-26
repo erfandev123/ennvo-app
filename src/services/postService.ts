@@ -23,8 +23,10 @@ import { uploadMedia, deleteMedia } from './githubStorage';
 import { compressMediaFile } from './mediaCompressor';
 import { sendNotification } from './notificationService';
 import { ensureFirebaseAuth } from './authService';
+import { analyzeContentForSearchIndex } from './searchIndexService';
 import { formatFileSize, generateVideoThumbnail } from '../utils';
 import { collection as usersCol, getDocs as getUsers, where as whereUser } from 'firebase/firestore';
+import { getCachedAppConfig } from './appConfigService';
 
 export const DEFAULT_SONGS: Song[] = [
   {
@@ -239,6 +241,18 @@ export const createPost = async (
       })
     );
 
+    // Run fast OCR / title / hashtag analysis so Search finds posts by image text & keywords
+    const firstImageUrl =
+      mediaUrls.find((u, i) => !files[i]?.type?.startsWith('video/') && /^https?:\/\//i.test(u)) ||
+      (extra?.thumbnailUrl && /^https?:\/\//i.test(extra.thumbnailUrl) ? extra.thumbnailUrl : undefined);
+    const searchAnalysis = await analyzeContentForSearchIndex({
+      title: extra?.settings?.songTitle || '',
+      text,
+      fileName: files[0]?.name || '',
+      imageUrl: firstImageUrl,
+      mediaType: type === 'reel' ? 'video' : 'post',
+    }).catch(() => null);
+
     const postData: any = {
       authorId: effectiveAuthorId,
       authorName: user?.name || 'User',
@@ -250,6 +264,14 @@ export const createPost = async (
       commentsCount: 0,
       createdAt: serverTimestamp(),
       mediaDetails: mediaDetailsList,
+      ...(searchAnalysis
+        ? {
+            ocrText: searchAnalysis.ocrText,
+            autoTags: searchAnalysis.autoTags,
+            detectedCategory: searchAnalysis.detectedCategory,
+            searchKeywords: searchAnalysis.searchKeywords,
+          }
+        : {}),
     };
 
     if (generatedThumbnailUrl && generatedThumbnailUrl.length < 300000) {
@@ -605,6 +627,9 @@ export const addComment = async (
   extraData?: { imageUrl?: string; audioUrl?: string; audioDuration?: number; stickerUrl?: string; replyToName?: string; replyToAuthorId?: string }
 ) => {
   try {
+    if (getCachedAppConfig().flags.commentsEnabled === false) {
+      throw new Error("Comments are temporarily paused by administrators.");
+    }
     const postSnap = await getDoc(doc(db, 'posts', postId));
     if (!postSnap.exists()) throw new Error("Post not found");
     const postData = postSnap.data();

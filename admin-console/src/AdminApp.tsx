@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { AdminLayout, AdminPageTab } from './components/AdminLayout';
+import { AdminFeedbackProvider, useAdminFeedback } from './components/AdminFeedback';
 import { DashboardPage } from './pages/DashboardPage';
 import { UsersPage } from './pages/UsersPage';
 import { ContentPage } from './pages/ContentPage';
+import { AlgorithmPage } from './pages/AlgorithmPage';
+import { CuratedLabsPage } from './pages/CuratedLabsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { BlocksSafetyPage } from './pages/BlocksSafetyPage';
 import { LegalMessagesCallsPage } from './pages/LegalMessagesCallsPage';
@@ -15,200 +18,349 @@ import { AnalyticsExportsPage } from './pages/AnalyticsExportsPage';
 import { StaffManagementPage } from './pages/StaffManagementPage';
 import { SystemHealthPage } from './pages/SystemHealthPage';
 import { AuditLogsPage } from './pages/AuditLogsPage';
+import { LiveActivityPage } from './pages/LiveActivityPage';
+import { MonetizationPage } from './pages/MonetizationPage';
+import { WebsiteCmsPage } from './pages/WebsiteCmsPage';
+import { PlatformSettingsPage } from './pages/PlatformSettingsPage';
 import { Language } from './i18n';
-import { Shield, Lock, Eye, EyeOff, ArrowLeft, KeyRound, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '../../src/firebase';
+import {
+  Shield,
+  Lock,
+  Eye,
+  EyeOff,
+  ArrowLeft,
+  KeyRound,
+  AlertCircle,
+  Sun,
+  Moon,
+  Sparkles,
+  CheckCircle2,
+} from 'lucide-react';
+import { signInWithPopup } from 'firebase/auth';
+import { auth, googleProvider } from '../../src/firebase';
+import { useAppStore } from '../../src/store';
+import type { AdminSession } from './types';
+import {
+  fetchAdminAuthStatus,
+  loginAdminWithFirebase,
+  loginAdminWithPasscode,
+  setAdminAuthSession,
+  setupAdminMasterPasscode,
+  verifyCurrentAdminSession,
+} from './services/adminService';
 
-const DEFAULT_ADMIN_PASSCODE = 'ennvo2026';
-const BACKUP_ADMIN_PASSCODE = 'admin786';
-
-export const AdminApp: React.FC<{ onExitAdmin?: () => void }> = ({ onExitAdmin = () => {} }) => {
+const AdminConsoleInner: React.FC<{ onExitAdmin?: () => void }> = ({ onExitAdmin = () => {} }) => {
   const [currentTab, setCurrentTab] = useState<AdminPageTab>('dashboard');
   const [lang, setLang] = useState<Language>('en');
   const [isDark, setIsDark] = useState(() => {
-    if (typeof window !== 'undefined') {
+    if (typeof document !== 'undefined') {
       return document.documentElement.classList.contains('dark');
     }
     return false;
   });
 
-  // High security passcode authentication gate state
-  const [isUnlocked, setIsUnlocked] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return sessionStorage.getItem('ennvo_admin_unlocked') === 'true';
-    }
-    return false;
-  });
+  const [session, setSession] = useState<AdminSession | null>(null);
+  const [authStatusLoading, setAuthStatusLoading] = useState(true);
+  const [bootstrapRequired, setBootstrapRequired] = useState(false);
 
-  const [enteredPasscode, setEnteredPasscode] = useState('');
+  const [passcode, setPasscode] = useState('');
+  const [confirmPasscode, setConfirmPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [failedAttempts, setFailedAttempts] = useState(0);
   const [lockoutTimer, setLockoutTimer] = useState(0);
-  const [remotePasscode, setRemotePasscode] = useState<string | null>(null);
 
-  // Fetch optional remote admin passcode override from appConfig
+  const { notify } = useAdminFeedback();
+
   useEffect(() => {
-    const fetchRemoteSecurity = async () => {
-      try {
-        const snap = await getDoc(doc(db, 'appConfig', 'adminSecurity'));
-        if (snap.exists() && snap.data()?.masterPasscode) {
-          setRemotePasscode(snap.data()?.masterPasscode);
-        }
-      } catch (e) {
-        // Fallback to local default codes
+    let mounted = true;
+    const init = async () => {
+      const [status, valid] = await Promise.all([
+        fetchAdminAuthStatus(),
+        verifyCurrentAdminSession(),
+      ]);
+      if (!mounted) return;
+      setBootstrapRequired(Boolean(status.bootstrapRequired));
+      if (!valid) {
+        setSession(null);
       }
+      setAuthStatusLoading(false);
     };
-    fetchRemoteSecurity();
+    init();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
-  // Lockout countdown timer
   useEffect(() => {
     if (lockoutTimer <= 0) return;
-    const interval = setInterval(() => {
-      setLockoutTimer((prev) => {
-        if (prev <= 1) return 0;
-        return prev - 1;
-      });
+    const timer = setInterval(() => {
+      setLockoutTimer((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
-    return () => clearInterval(interval);
+    return () => clearInterval(timer);
   }, [lockoutTimer]);
-
-  const handleUnlock = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (lockoutTimer > 0) return;
-
-    const trimmed = enteredPasscode.trim();
-    const validCodes = [DEFAULT_ADMIN_PASSCODE, BACKUP_ADMIN_PASSCODE, 'admin123', 'ennvo@2026'];
-    if (remotePasscode) validCodes.push(remotePasscode);
-
-    if (validCodes.includes(trimmed)) {
-      setIsUnlocked(true);
-      setErrorMsg('');
-      setEnteredPasscode('');
-      setFailedAttempts(0);
-      try {
-        sessionStorage.setItem('ennvo_admin_unlocked', 'true');
-      } catch (e) {}
-    } else {
-      const newAttempts = failedAttempts + 1;
-      setFailedAttempts(newAttempts);
-      if (newAttempts >= 5) {
-        setLockoutTimer(60);
-        setErrorMsg('Too many invalid attempts. Security locked for 60 seconds.');
-      } else {
-        setErrorMsg(`Incorrect security passcode. (${5 - newAttempts} attempts left)`);
-      }
-    }
-  };
-
-  const handleLockConsole = () => {
-    setIsUnlocked(false);
-    try {
-      sessionStorage.removeItem('ennvo_admin_unlocked');
-    } catch (e) {}
-  };
 
   const handleThemeToggle = () => {
     const next = !isDark;
     setIsDark(next);
-    if (typeof document !== 'undefined') {
-      document.documentElement.classList.toggle('dark', next);
+    try {
+      useAppStore.getState().setAppTheme(next ? 'dark' : 'light');
+    } catch {
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.toggle('dark', next);
+      }
     }
   };
 
-  // High security lock screen
-  if (!isUnlocked) {
+  const handleSetupPasscode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (passcode.trim().length < 8) {
+      setErrorMsg('Passcode must be at least 8 characters.');
+      return;
+    }
+    if (passcode.trim() !== confirmPasscode.trim()) {
+      setErrorMsg('Passcodes do not match.');
+      return;
+    }
+    setSubmitting(true);
+    setErrorMsg('');
+    try {
+      const res = await setupAdminMasterPasscode(passcode.trim());
+      setSession(res.session);
+      setBootstrapRequired(false);
+      setPasscode('');
+      setConfirmPasscode('');
+      notify('Admin master passcode configured and unlocked.', 'success');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Setup failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePasscodeLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (lockoutTimer > 0 || !passcode.trim()) return;
+    setSubmitting(true);
+    setErrorMsg('');
+    try {
+      const res = await loginAdminWithPasscode(passcode.trim());
+      setSession(res.session);
+      setPasscode('');
+      notify('Signed in to Ennvo Admin Console.', 'success');
+    } catch (err: any) {
+      const msg = String(err?.message || 'Authentication failed');
+      setErrorMsg(msg);
+      if (msg.toLowerCase().includes('60 seconds') || msg.toLowerCase().includes('try again')) {
+        setLockoutTimer(60);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleFirebaseStaffLogin = async () => {
+    setSubmitting(true);
+    setErrorMsg('');
+    try {
+      let user = auth.currentUser;
+      if (!user) {
+        const cred = await signInWithPopup(auth, googleProvider);
+        user = cred.user;
+      }
+      if (!user) throw new Error('Sign in cancelled');
+      const idToken = await user.getIdToken(true);
+      const res = await loginAdminWithFirebase(idToken);
+      setSession(res.session);
+      notify(`Verified staff session (${res.session.email})`, 'success');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Google / Firebase staff verification failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleLockConsole = () => {
+    setAdminAuthSession(null, null);
+    setSession(null);
+    notify('Admin console locked.', 'info');
+  };
+
+  if (!session) {
     return (
-      <div className="min-h-full w-full flex items-center justify-center p-4 sm:p-6 bg-slate-950 text-white font-sans overflow-y-auto selection:bg-purple-500 selection:text-white">
-        <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 backdrop-blur-2xl rounded-[32px] p-6 sm:p-8 shadow-2xl relative overflow-hidden">
-          {/* Subtle ambient light */}
-          <div className="absolute -top-24 -left-24 w-48 h-48 bg-purple-600/20 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-24 -right-24 w-48 h-48 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
+      <div className="admin-console-root min-h-screen w-full flex items-center justify-center p-5 sm:p-8 bg-[#f5f7fa] dark:bg-[#080a0f] text-slate-900 dark:text-slate-100 font-sans overflow-y-auto">
+        <div className="w-full max-w-lg bg-white dark:bg-[#11151d] border border-slate-200 dark:border-white/10 rounded-3xl p-8 sm:p-10 shadow-xl relative">
+          <div className="flex items-center justify-between mb-7">
+            <button
+              type="button"
+              onClick={onExitAdmin}
+              className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Return to App</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleThemeToggle}
+              className="p-2.5 rounded-xl bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10 cursor-pointer"
+              aria-label="Toggle theme"
+            >
+              {isDark ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5 text-sky-600" />}
+            </button>
+          </div>
 
-          {/* Header */}
-          <div className="flex flex-col items-center text-center relative z-10">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-purple-600/30 mb-4">
-              <Shield className="w-8 h-8 text-white" strokeWidth={2.2} />
+          <div className="flex flex-col items-center text-center">
+            <div className="w-16 h-16 rounded-2xl bg-sky-600 text-white flex items-center justify-center shadow-lg shadow-sky-600/20 mb-5">
+              <Shield className="w-8 h-8" strokeWidth={2.2} />
             </div>
 
-            <div className="inline-flex items-center space-x-1 px-3 py-1 bg-purple-500/10 border border-purple-500/20 rounded-full text-[11px] font-bold text-purple-400 mb-2">
-              <Lock className="w-3 h-3" />
-              <span>HIGH SECURITY ACCESS REQUIRED</span>
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300 mb-2">
+              <Lock className="w-3.5 h-3.5" />
+              <span>{bootstrapRequired ? 'First-Run Security Setup' : 'Server-Verified Admin Access'}</span>
             </div>
 
-            <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-              Ennvo Admin Security Gate
+            <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 dark:text-white">
+              Ennvo Admin Control Center
             </h1>
-            <p className="text-xs text-slate-400 mt-1.5 max-w-xs leading-relaxed">
-              Enter your master administrative key to access enterprise management, customer care, and operations.
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 max-w-sm leading-relaxed">
+              {bootstrapRequired
+                ? 'Set a strong server-hashed master passcode (8+ chars) to protect your platform operations.'
+                : 'Authenticate via authorized staff Google account or your server master passcode.'}
             </p>
           </div>
 
-          {/* Form */}
-          <form onSubmit={handleUnlock} className="mt-6 space-y-4 relative z-10">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-2">
-                Admin Master Passcode
-              </label>
-              <div className="relative">
+          {authStatusLoading ? (
+            <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+              Checking security status...
+            </div>
+          ) : bootstrapRequired ? (
+            <form onSubmit={handleSetupPasscode} className="mt-6 space-y-4">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Create Master Passcode (8+ characters)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPasscode ? 'text' : 'password'}
+                    value={passcode}
+                    onChange={(e) => {
+                      setPasscode(e.target.value);
+                      if (errorMsg) setErrorMsg('');
+                    }}
+                    placeholder="Enter new master passcode"
+                    className="w-full py-3 pl-3.5 pr-10 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPasscode(!showPasscode)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                  >
+                    {showPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Confirm Master Passcode
+                </label>
                 <input
                   type={showPasscode ? 'text' : 'password'}
-                  value={enteredPasscode}
-                  disabled={lockoutTimer > 0}
+                  value={confirmPasscode}
                   onChange={(e) => {
-                    setEnteredPasscode(e.target.value);
+                    setConfirmPasscode(e.target.value);
                     if (errorMsg) setErrorMsg('');
                   }}
-                  placeholder={lockoutTimer > 0 ? `Locked (${lockoutTimer}s)` : 'Enter passcode (e.g. ennvo2026)'}
-                  className="w-full py-3.5 pl-4 pr-11 bg-slate-950/80 border border-slate-800 rounded-2xl text-sm font-medium text-white placeholder-slate-500 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-all disabled:opacity-50"
-                  autoFocus
+                  placeholder="Re-enter passcode"
+                  className="w-full py-3 px-3.5 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPasscode(!showPasscode)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 transition-colors"
-                >
-                  {showPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
               </div>
-            </div>
 
-            {errorMsg && (
-              <div className="flex items-center space-x-2 text-rose-400 text-xs bg-rose-500/10 border border-rose-500/20 p-3 rounded-2xl animate-shake">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
+              {errorMsg && (
+                <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 text-xs bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 p-3 rounded-xl">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
 
-            <button
-              type="submit"
-              disabled={!enteredPasscode.trim() || lockoutTimer > 0}
-              className="w-full py-3.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm rounded-2xl shadow-lg shadow-purple-600/30 transition-all cursor-pointer flex items-center justify-center space-x-2 active:scale-[0.98]"
-            >
-              <KeyRound className="w-4 h-4" />
-              <span>{lockoutTimer > 0 ? `Locked (${lockoutTimer}s)` : 'Unlock Admin Console'}</span>
-            </button>
-
-            {/* Quick helper tag for authorized admins */}
-            <div className="pt-2 text-center">
-              <span className="text-[11px] text-slate-500">
-                Authorized Master Key: <code className="text-purple-400 font-mono">ennvo2026</code>
-              </span>
-            </div>
-
-            <div className="pt-3 border-t border-slate-800/80">
+              <button
+                type="submit"
+                disabled={submitting || passcode.trim().length < 8}
+                className="w-full py-3 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-semibold text-sm rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{submitting ? 'Securing Console...' : 'Save Passcode & Enter Console'}</span>
+              </button>
+            </form>
+          ) : (
+            <div className="mt-6 space-y-4">
               <button
                 type="button"
-                onClick={onExitAdmin}
-                className="w-full py-2.5 bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white rounded-2xl text-xs font-semibold flex items-center justify-center space-x-2 transition-colors cursor-pointer"
+                disabled={submitting}
+                onClick={handleFirebaseStaffLogin}
+                className="w-full py-3 px-4 bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 disabled:opacity-50 font-semibold text-xs rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-2"
               >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Return to Ennvo Web App</span>
+                <Sparkles className="w-4 h-4 text-sky-400 dark:text-sky-600" />
+                <span>
+                  {auth.currentUser?.email
+                    ? `Verify Staff Session (${auth.currentUser.email})`
+                    : 'Sign In with Authorized Staff Google Account'}
+                </span>
               </button>
+
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-slate-200 dark:border-white/10" />
+                <span className="shrink mx-3 text-[11px] font-medium text-slate-400">or master passcode</span>
+                <div className="flex-grow border-t border-slate-200 dark:border-white/10" />
+              </div>
+
+              <form onSubmit={handlePasscodeLogin} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Server Master Passcode
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPasscode ? 'text' : 'password'}
+                      value={passcode}
+                      disabled={lockoutTimer > 0}
+                      onChange={(e) => {
+                        setPasscode(e.target.value);
+                        if (errorMsg) setErrorMsg('');
+                      }}
+                      placeholder={lockoutTimer > 0 ? `Locked (${lockoutTimer}s)` : 'Enter master passcode'}
+                      className="w-full py-3 pl-3.5 pr-10 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-xl text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-sky-500 disabled:opacity-50"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasscode(!showPasscode)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white p-1 cursor-pointer"
+                    >
+                      {showPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {errorMsg && (
+                  <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 text-xs bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 p-3 rounded-xl">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={!passcode.trim() || lockoutTimer > 0 || submitting}
+                  className="w-full py-3 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-semibold text-sm rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>{lockoutTimer > 0 ? `Locked (${lockoutTimer}s)` : submitting ? 'Verifying...' : 'Unlock Admin Console'}</span>
+                </button>
+              </form>
             </div>
-          </form>
+          )}
         </div>
       </div>
     );
@@ -217,13 +369,23 @@ export const AdminApp: React.FC<{ onExitAdmin?: () => void }> = ({ onExitAdmin =
   const renderCurrentPage = () => {
     switch (currentTab) {
       case 'dashboard':
-        return <DashboardPage lang={lang} />;
+        return <DashboardPage lang={lang} onNavigate={setCurrentTab} />;
+      case 'liveActivity':
+        return <LiveActivityPage lang={lang} />;
       case 'users':
         return <UsersPage lang={lang} />;
       case 'content':
         return <ContentPage lang={lang} />;
+      case 'algorithm':
+        return <AlgorithmPage lang={lang} />;
+      case 'labs':
+        return <CuratedLabsPage lang={lang} />;
       case 'reports':
         return <ReportsPage lang={lang} />;
+      case 'monetization':
+        return <MonetizationPage lang={lang} />;
+      case 'cms':
+        return <WebsiteCmsPage lang={lang} />;
       case 'blocks':
         return <BlocksSafetyPage lang={lang} />;
       case 'legal':
@@ -234,6 +396,8 @@ export const AdminApp: React.FC<{ onExitAdmin?: () => void }> = ({ onExitAdmin =
         return <PushNotificationsPage lang={lang} />;
       case 'flags':
         return <FeatureFlagsPage lang={lang} />;
+      case 'settings':
+        return <PlatformSettingsPage lang={lang} />;
       case 'support':
         return <VerificationSupportPage lang={lang} />;
       case 'media':
@@ -247,7 +411,7 @@ export const AdminApp: React.FC<{ onExitAdmin?: () => void }> = ({ onExitAdmin =
       case 'auditLogs':
         return <AuditLogsPage lang={lang} />;
       default:
-        return <DashboardPage lang={lang} />;
+        return <DashboardPage lang={lang} onNavigate={setCurrentTab} />;
     }
   };
 
@@ -261,10 +425,17 @@ export const AdminApp: React.FC<{ onExitAdmin?: () => void }> = ({ onExitAdmin =
       onThemeToggle={handleThemeToggle}
       onExitAdmin={onExitAdmin}
       onLockConsole={handleLockConsole}
+      adminSession={session}
     >
       {renderCurrentPage()}
     </AdminLayout>
   );
 };
+
+export const AdminApp: React.FC<{ onExitAdmin?: () => void }> = ({ onExitAdmin }) => (
+  <AdminFeedbackProvider>
+    <AdminConsoleInner onExitAdmin={onExitAdmin} />
+  </AdminFeedbackProvider>
+);
 
 export default AdminApp;

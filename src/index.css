@@ -1769,3 +1769,50 @@ html.dark .ultra-glass-pc-dock .ultra-glass-pc-item.active .ultra-glass-pc-icon,
   will-change: transform, opacity;
 }
 
+/* Comfortable, larger, ultra-clean readability scale strictly scoped to Admin Console */
+.admin-console-root {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.admin-console-root h1 {
+  font-size: 1.65rem;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.admin-console-root h2 {
+  font-size: 1.05rem;
+  line-height: 1.35;
+}
+.admin-console-root .text-\[10px\],
+.admin-console-root .text-\[11px\] {
+  font-size: 12.5px !important;
+  line-height: 1.4 !important;
+}
+.admin-console-root .text-xs {
+  font-size: 13.5px !important;
+  line-height: 1.45 !important;
+}
+.admin-console-root .text-\[13px\] {
+  font-size: 14.5px !important;
+  line-height: 1.45 !important;
+}
+.admin-console-root table th {
+  font-size: 12.5px !important;
+  padding-top: 0.8rem !important;
+  padding-bottom: 0.8rem !important;
+}
+.admin-console-root table td {
+  font-size: 13.5px !important;
+  padding-top: 0.8rem !important;
+  padding-bottom: 0.8rem !important;
+}
+.admin-console-root input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.admin-console-root select {
+  min-height: 42px;
+  font-size: 14px;
+}
+.admin-console-root textarea {
+  font-size: 14px;
+}
+
+

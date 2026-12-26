@@ -1,8 +1,13 @@
 rules_version = '2';
+
+// Ennvo Production Firestore Security Rules (Project: ennvo-6c01c)
+// Paste in Firebase Console -> Firestore Database -> Rules -> Publish
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
+    // =========================================================================
+    // Helper Functions & Admin RBAC
+    // =========================================================================
     function isAuthenticated() {
       return request.auth != null;
     }
@@ -11,22 +16,78 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    // Verified owner accounts (works immediately with Google Sign-In, zero custom claims needed)
+    function isBootstrapOwner() {
+      return isAuthenticated() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email in [
+          'darkerfanx@gmail.com',
+          'erfanalltime@gmail.com'
+        ];
+    }
+
+    function hasUserDoc() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Future-proof: staff promoted via adminStaff/{uid}
+    function hasActiveStaffDoc() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/adminStaff/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/adminStaff/$(request.auth.uid)).data.status != 'suspended' &&
+        get(/databases/$(database)/documents/adminStaff/$(request.auth.uid)).data.status != 'disabled';
+    }
+
     function hasAdminClaim() {
-      return isAuthenticated() && (
-        request.auth.token.role in ['superadmin', 'admin', 'moderator', 'support', 'analyst'] ||
-        request.auth.token.isAdmin == true ||
-        request.auth.token.admin == true
+      return isBootstrapOwner() || (
+        isAuthenticated() && (
+          request.auth.token.role in [
+            'superadmin', 'platform_admin', 'admin', 'user_manager', 'moderator',
+            'finance_manager', 'website_manager', 'notification_manager', 'support', 'analyst'
+          ] ||
+          request.auth.token.isAdmin == true ||
+          request.auth.token.admin == true ||
+          (hasUserDoc() && (
+            userDoc().isAdmin == true ||
+            userDoc().role in [
+              'superadmin', 'platform_admin', 'admin', 'user_manager', 'moderator',
+              'finance_manager', 'website_manager', 'notification_manager', 'support', 'analyst'
+            ]
+          )) ||
+          hasActiveStaffDoc()
+        )
       );
     }
 
     function isSuperAdmin() {
-      return isAuthenticated() && request.auth.token.role == 'superadmin';
+      return isBootstrapOwner() || (
+        isAuthenticated() && (
+          request.auth.token.role == 'superadmin' ||
+          (hasUserDoc() && userDoc().role == 'superadmin') ||
+          (hasActiveStaffDoc() &&
+            get(/databases/$(database)/documents/adminStaff/$(request.auth.uid)).data.role == 'superadmin')
+        )
+      );
     }
 
     function isModeratorOrAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.role in ['superadmin', 'admin', 'moderator'] ||
-        request.auth.token.isAdmin == true
+      return isBootstrapOwner() || (
+        isAuthenticated() && (
+          request.auth.token.role in ['superadmin', 'admin', 'moderator'] ||
+          request.auth.token.isAdmin == true ||
+          request.auth.token.admin == true ||
+          (hasUserDoc() && (
+            userDoc().isAdmin == true ||
+            userDoc().role in ['superadmin', 'admin', 'moderator']
+          )) ||
+          (hasActiveStaffDoc() &&
+            get(/databases/$(database)/documents/adminStaff/$(request.auth.uid)).data.role in ['superadmin', 'admin', 'moderator'])
+        )
       );
     }
 
@@ -35,7 +96,10 @@ service cloud.firestore {
     // =========================================================================
     match /users/{userId} {
       allow read: if true;
-      allow create: if isOwner(userId);
+      allow create: if (
+        isOwner(userId) &&
+        !request.resource.data.keys().hasAny(['status', 'bannedUntil', 'banReason', 'isAdmin', 'role', 'roles'])
+      ) || hasAdminClaim();
       allow update: if (
         isOwner(userId) &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'bannedUntil', 'banReason', 'isAdmin', 'role', 'roles'])
@@ -48,48 +112,58 @@ service cloud.firestore {
       // Followers & Following
       match /followers/{followerId} {
         allow read: if true;
-        allow write: if isAuthenticated();
+        allow write: if isAuthenticated() || hasAdminClaim();
       }
       match /following/{followingId} {
         allow read: if true;
-        allow write: if isAuthenticated();
+        allow write: if isAuthenticated() || hasAdminClaim();
       }
       match /blockedUsers/{blockedId} {
-        allow read, write: if isOwner(userId);
+        allow read, write: if isOwner(userId) || hasAdminClaim();
       }
       match /profileViews/{viewerId} {
-        allow read: if isOwner(userId);
-        allow write: if isAuthenticated();
+        allow read: if isOwner(userId) || hasAdminClaim();
+        allow write: if isAuthenticated() || hasAdminClaim();
       }
 
       // Video & Post Favorites (Save / Unsave)
       match /favorites/{postId} {
         allow read: if true;
-        allow write: if isOwner(userId);
+        allow write: if isOwner(userId) || hasAdminClaim();
       }
 
       // Favorite Songs (Save / Unsave)
       match /favoriteSongs/{songId} {
         allow read: if true;
-        allow write: if isOwner(userId);
+        allow write: if isOwner(userId) || hasAdminClaim();
       }
 
       // User Reposts (Add / Delete)
       match /reposts/{postId} {
         allow read: if true;
-        allow write: if isOwner(userId);
+        allow write: if isOwner(userId) || hasAdminClaim();
       }
 
       // Saved Stickers (Save / Unsave / Delete)
       match /saved_stickers/{stickerId} {
         allow read: if true;
-        allow write: if isOwner(userId);
+        allow write: if isOwner(userId) || hasAdminClaim();
+      }
+
+      // User Algorithm & UI Preferences (e.g. preferences/algorithm sync across devices)
+      match /preferences/{prefId} {
+        allow read, write: if isOwner(userId) || hasAdminClaim();
+      }
+
+      // Any future user subcollection (Admin full access)
+      match /{subcollection}/{docId} {
+        allow read, write: if hasAdminClaim();
       }
     }
 
     // Blocked Pairs Top-Level Collection
     match /blockedPairs/{pairId} {
-      allow read, write: if isAuthenticated();
+      allow read, write: if isAuthenticated() || hasAdminClaim();
     }
 
     // =========================================================================
@@ -97,11 +171,11 @@ service cloud.firestore {
     // =========================================================================
     match /posts/{postId} {
       allow read: if true;
-      allow create: if isAuthenticated() && (
+      allow create: if (isAuthenticated() && (
         request.auth.uid == request.resource.data.authorId ||
         request.auth.uid == request.resource.data.userId ||
         request.auth.uid == request.resource.data.authorUID
-      );
+      )) || isModeratorOrAdmin();
       allow update: if (isAuthenticated() && (
         resource.data.authorId == request.auth.uid ||
         resource.data.userId == request.auth.uid ||
@@ -120,25 +194,25 @@ service cloud.firestore {
       // Post Likes
       match /likes/{userId} {
         allow read: if true;
-        allow write: if isOwner(userId);
+        allow write: if isOwner(userId) || isModeratorOrAdmin();
       }
 
       // Post Favorites
       match /favorites/{userId} {
         allow read: if true;
-        allow write: if isOwner(userId);
+        allow write: if isOwner(userId) || isModeratorOrAdmin();
       }
 
       // Post Reposts
       match /reposts/{userId} {
         allow read: if true;
-        allow write: if isOwner(userId);
+        allow write: if isOwner(userId) || isModeratorOrAdmin();
       }
 
       // Post Views
       match /views/{userId} {
         allow read: if true;
-        allow write: if isAuthenticated();
+        allow write: if isAuthenticated() || isModeratorOrAdmin();
       }
 
       // Post Comments & Comment Replies
@@ -153,14 +227,13 @@ service cloud.firestore {
         allow delete: if (isAuthenticated() && (
           resource.data.authorId == request.auth.uid ||
           resource.data.userId == request.auth.uid ||
-          get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid ||
-          isModeratorOrAdmin()
-        ));
+          get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid
+        )) || isModeratorOrAdmin();
 
         // Comment Likes
         match /likes/{userId} {
           allow read: if true;
-          allow write: if isOwner(userId);
+          allow write: if isOwner(userId) || isModeratorOrAdmin();
         }
 
         // Subcollection Replies under comments
@@ -169,13 +242,12 @@ service cloud.firestore {
           allow create: if isAuthenticated();
           allow update, delete: if (isAuthenticated() && (
             resource.data.authorId == request.auth.uid ||
-            resource.data.userId == request.auth.uid ||
-            isModeratorOrAdmin()
-          ));
+            resource.data.userId == request.auth.uid
+          )) || isModeratorOrAdmin();
 
           match /likes/{userId} {
             allow read: if true;
-            allow write: if isOwner(userId);
+            allow write: if isOwner(userId) || isModeratorOrAdmin();
           }
         }
       }
@@ -184,30 +256,49 @@ service cloud.firestore {
       match /activityReplies/{replyId} {
         allow read: if true;
         allow create: if isAuthenticated();
-        allow update, delete: if isAuthenticated() && (
+        allow update, delete: if (isAuthenticated() && (
           resource.data.authorUid == request.auth.uid ||
           resource.data.authorId == request.auth.uid ||
-          resource.data.userId == request.auth.uid ||
-          isModeratorOrAdmin()
-        );
+          resource.data.userId == request.auth.uid
+        )) || isModeratorOrAdmin();
       }
 
       // Activity Likes in Reels
       match /activityLikes/{likeDocId} {
         allow read: if true;
-        allow write: if isAuthenticated();
+        allow write: if isAuthenticated() || isModeratorOrAdmin();
       }
+    }
+
+    // CollectionGroup Rules (Required for Admin Moderation Panel)
+    match /{path=**}/comments/{commentId} {
+      allow read: if true;
+      allow update, delete: if (isAuthenticated() && (
+        resource.data.authorId == request.auth.uid ||
+        resource.data.userId == request.auth.uid
+      )) || isModeratorOrAdmin();
+    }
+
+    match /{path=**}/replies/{replyId} {
+      allow read: if true;
+      allow update, delete: if (isAuthenticated() && (
+        resource.data.authorId == request.auth.uid ||
+        resource.data.userId == request.auth.uid
+      )) || isModeratorOrAdmin();
+    }
+
+    match /{path=**}/messages/{messageId} {
+      allow read, update, delete: if hasAdminClaim();
     }
 
     // Top-Level Reposts Collection
     match /reposts/{repostId} {
       allow read: if true;
       allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated() && (
+      allow update, delete: if (isAuthenticated() && (
         resource.data.userId == request.auth.uid ||
-        resource.data.authorId == request.auth.uid ||
-        hasAdminClaim()
-      );
+        resource.data.authorId == request.auth.uid
+      )) || isModeratorOrAdmin();
     }
 
     // =========================================================================
@@ -215,7 +306,7 @@ service cloud.firestore {
     // =========================================================================
     match /stories/{storyId} {
       allow read: if true;
-      allow create: if isAuthenticated() && request.auth.uid == request.resource.data.authorId;
+      allow create: if (isAuthenticated() && request.auth.uid == request.resource.data.authorId) || isModeratorOrAdmin();
       allow update: if (isAuthenticated() && (
         resource.data.authorId == request.auth.uid ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewsCount', 'likesCount'])
@@ -224,7 +315,7 @@ service cloud.firestore {
 
       match /views/{userId} {
         allow read: if true;
-        allow write: if isAuthenticated();
+        allow write: if isAuthenticated() || isModeratorOrAdmin();
       }
     }
 
@@ -232,31 +323,35 @@ service cloud.firestore {
     // Chat Conversations & Messages
     // =========================================================================
     match /conversations/{conversationId} {
-      allow read: if isAuthenticated() && (
-        request.auth.uid in resource.data.participantIds ||
-        hasAdminClaim()
-      );
-      allow create: if isAuthenticated();
-      allow update: if isAuthenticated() && (
-        request.auth.uid in resource.data.participantIds ||
-        hasAdminClaim()
-      );
-      allow delete: if isAuthenticated() && (
-        request.auth.uid in resource.data.participantIds ||
-        hasAdminClaim()
-      );
+      allow read: if (isAuthenticated() && (
+        ('participantIds' in resource.data && request.auth.uid in resource.data.participantIds) ||
+        ('participants' in resource.data && request.auth.uid in resource.data.participants)
+      )) || hasAdminClaim();
+      allow create: if isAuthenticated() || hasAdminClaim();
+      allow update: if (isAuthenticated() && (
+        ('participantIds' in resource.data && request.auth.uid in resource.data.participantIds) ||
+        ('participants' in resource.data && request.auth.uid in resource.data.participants)
+      )) || hasAdminClaim();
+      allow delete: if (isAuthenticated() && (
+        ('participantIds' in resource.data && request.auth.uid in resource.data.participantIds) ||
+        ('participants' in resource.data && request.auth.uid in resource.data.participants)
+      )) || hasAdminClaim();
 
       match /messages/{messageId} {
-        allow read: if isAuthenticated() && (
-          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds ||
-          hasAdminClaim()
-        );
-        allow create: if isAuthenticated() && request.auth.uid == request.resource.data.senderId;
-        allow update, delete: if isAuthenticated() && (
+        allow read: if (isAuthenticated() && (
+          ('participantIds' in get(/databases/$(database)/documents/conversations/$(conversationId)).data &&
+            request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds) ||
+          ('participants' in get(/databases/$(database)/documents/conversations/$(conversationId)).data &&
+            request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants)
+        )) || hasAdminClaim();
+        allow create: if (isAuthenticated() && request.auth.uid == request.resource.data.senderId) || hasAdminClaim();
+        allow update, delete: if (isAuthenticated() && (
           resource.data.senderId == request.auth.uid ||
-          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds ||
-          hasAdminClaim()
-        );
+          ('participantIds' in get(/databases/$(database)/documents/conversations/$(conversationId)).data &&
+            request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds) ||
+          ('participants' in get(/databases/$(database)/documents/conversations/$(conversationId)).data &&
+            request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants)
+        )) || hasAdminClaim();
       }
     }
 
@@ -264,33 +359,35 @@ service cloud.firestore {
     // WebRTC Calls
     // =========================================================================
     match /calls/{callId} {
-      allow read: if isAuthenticated() && (
+      allow read: if (isAuthenticated() && (
         request.auth.uid == resource.data.callerId ||
-        request.auth.uid == resource.data.receiverId ||
-        hasAdminClaim()
-      );
-      allow create: if isAuthenticated() && request.auth.uid == request.resource.data.callerId;
-      allow update: if isAuthenticated() && (
+        request.auth.uid == resource.data.receiverId
+      )) || hasAdminClaim();
+      allow create: if (isAuthenticated() && request.auth.uid == request.resource.data.callerId) || hasAdminClaim();
+      allow update: if (isAuthenticated() && (
         request.auth.uid == resource.data.callerId ||
-        request.auth.uid == resource.data.receiverId ||
-        hasAdminClaim()
-      );
+        request.auth.uid == resource.data.receiverId
+      )) || hasAdminClaim();
       allow delete: if hasAdminClaim();
 
       match /callerCandidates/{candId} {
-        allow read, write: if isAuthenticated();
+        allow read, write: if isAuthenticated() || hasAdminClaim();
       }
       match /receiverCandidates/{candId} {
-        allow read, write: if isAuthenticated();
+        allow read, write: if isAuthenticated() || hasAdminClaim();
       }
     }
 
     // =========================================================================
-    // Notifications
+    // Notifications (Direct & Admin Broadcasts)
     // =========================================================================
-    match /notifications/{userId}/items/{item} {
-      allow read, update, delete: if isOwner(userId) || hasAdminClaim();
-      allow create: if isAuthenticated();
+    match /notifications/{userId} {
+      allow read, write: if isOwner(userId) || hasAdminClaim();
+
+      match /items/{item} {
+        allow read, update, delete: if isOwner(userId) || hasAdminClaim();
+        allow create: if isAuthenticated() || hasAdminClaim();
+      }
     }
 
     // =========================================================================
@@ -298,14 +395,48 @@ service cloud.firestore {
     // =========================================================================
     match /songs/{songId} {
       allow read: if true;
-      allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated() && (
+      allow create: if isAuthenticated() || hasAdminClaim();
+      allow update, delete: if (isAuthenticated() && (
         resource.data.creatorId == request.auth.uid ||
         resource.data.authorId == request.auth.uid ||
         resource.data.userId == request.auth.uid ||
-        !('creatorId' in resource.data) ||
-        hasAdminClaim()
-      );
+        !('creatorId' in resource.data)
+      )) || isModeratorOrAdmin();
+    }
+
+    // =========================================================================
+    // Photo Lab Community Uploads (OCR, Curation, Edit, Delete)
+    // =========================================================================
+    match /photo_lab_items/{itemId} {
+      allow read: if true;
+      allow create: if isAuthenticated() || hasAdminClaim();
+      allow update, delete: if (isAuthenticated() && (
+        resource.data.uploadedByUid == request.auth.uid ||
+        resource.data.authorId == request.auth.uid ||
+        resource.data.userId == request.auth.uid
+      )) || isModeratorOrAdmin();
+    }
+
+    // =========================================================================
+    // Song Lab Community Uploads (Home Picks, OCR, Edit, Delete)
+    // =========================================================================
+    match /song_lab_tracks/{trackId} {
+      allow read: if true;
+      allow create: if isAuthenticated() || hasAdminClaim();
+      allow update, delete: if (isAuthenticated() && (
+        resource.data.uploadedByUid == request.auth.uid ||
+        resource.data.authorId == request.auth.uid ||
+        resource.data.userId == request.auth.uid
+      )) || isModeratorOrAdmin();
+    }
+
+    // =========================================================================
+    // Search Trends (Instant Suggestions & Admin Cleanup)
+    // =========================================================================
+    match /searchTrends/{trendId} {
+      allow read: if true;
+      allow create, update: if isAuthenticated() || hasAdminClaim();
+      allow delete: if isModeratorOrAdmin();
     }
 
     // =========================================================================
@@ -313,39 +444,47 @@ service cloud.firestore {
     // =========================================================================
     match /stickers/{stickerId} {
       allow read: if true;
-      allow create: if isAuthenticated();
-      allow update, delete: if isAuthenticated() && (
+      allow create: if isAuthenticated() || hasAdminClaim();
+      allow update, delete: if (isAuthenticated() && (
         resource.data.authorId == request.auth.uid ||
         resource.data.userId == request.auth.uid ||
-        !('authorId' in resource.data) ||
-        hasAdminClaim()
-      );
+        !('authorId' in resource.data)
+      )) || isModeratorOrAdmin();
     }
 
     // =========================================================================
-    // Verification Requests
+    // Verification Requests & Support Tickets
     // =========================================================================
     match /verification_requests/{reqId} {
-      allow read: if isAuthenticated() && (
-        resource.data.userId == request.auth.uid ||
-        hasAdminClaim()
-      );
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow read: if (isAuthenticated() && resource.data.userId == request.auth.uid) || hasAdminClaim();
+      allow create: if (isAuthenticated() && request.resource.data.userId == request.auth.uid) || hasAdminClaim();
+      allow update, delete: if hasAdminClaim();
+    }
+
+    match /supportTickets/{ticketId} {
+      allow read: if (isAuthenticated() && resource.data.userId == request.auth.uid) || hasAdminClaim();
+      allow create: if isAuthenticated() || hasAdminClaim();
       allow update, delete: if hasAdminClaim();
     }
 
     // =========================================================================
-    // Reports, Config, Stats, Audit Logs
+    // Reports, Remote Config, Stats, Staff Directory, Audit Logs
     // =========================================================================
     match /reports/{reportId} {
-      allow create: if isAuthenticated() && request.auth.uid == request.resource.data.reporterId;
+      allow create: if (isAuthenticated() && request.auth.uid == request.resource.data.reporterId) || hasAdminClaim();
       allow read, update: if hasAdminClaim();
-      allow delete: if isSuperAdmin();
+      allow delete: if isModeratorOrAdmin();
     }
 
+    // Covers android, flags, helpFaqs, moderation, notices, ranking, songLab & future configs
     match /appConfig/{configDoc} {
       allow read: if true;
       allow write: if hasAdminClaim();
+
+      match /{sub}/{docId} {
+        allow read: if true;
+        allow write: if hasAdminClaim();
+      }
     }
 
     match /stats/{statDoc} {
@@ -358,10 +497,56 @@ service cloud.firestore {
       }
     }
 
+    match /adminStaff/{staffId} {
+      allow read: if hasAdminClaim();
+      allow write: if isSuperAdmin();
+    }
+
     match /adminLogs/{logId} {
       allow read: if hasAdminClaim();
       allow create: if hasAdminClaim();
       allow update, delete: if false; // STRICT IMMUTABILITY
+    }
+
+    // =========================================================================
+    // Website CMS, Blog Posts, Store Plans, Subscriptions, Payments & Backups
+    // =========================================================================
+    match /cmsPages/{pageId} {
+      allow read: if resource.data.status == 'published' || hasAdminClaim();
+      allow write: if hasAdminClaim();
+    }
+
+    match /blogPosts/{postId} {
+      allow read: if resource.data.status == 'published' || hasAdminClaim();
+      allow write: if hasAdminClaim();
+    }
+
+    match /subscriptionPlans/{planId} {
+      allow read: if true;
+      allow write: if hasAdminClaim();
+    }
+
+    match /subscriptionRecords/{subId} {
+      allow read: if (isAuthenticated() && resource.data.userId == request.auth.uid) || hasAdminClaim();
+      allow write: if hasAdminClaim();
+    }
+
+    match /paymentReviews/{paymentId} {
+      allow read: if (isAuthenticated() && resource.data.userId == request.auth.uid) || hasAdminClaim();
+      allow create: if (isAuthenticated() && request.auth.uid == request.resource.data.userId) || hasAdminClaim();
+      allow update, delete: if hasAdminClaim();
+    }
+
+    match /configSnapshots/{snapshotId} {
+      allow read: if hasAdminClaim();
+      allow write: if isSuperAdmin();
+    }
+
+    // =========================================================================
+    // Future-Proof Admin Catch-All (Blocks regular users, keeps adminLogs immutable)
+    // =========================================================================
+    match /{collection}/{docId=**} {
+      allow read, write: if collection != 'adminLogs' && isSuperAdmin();
     }
   }
 }

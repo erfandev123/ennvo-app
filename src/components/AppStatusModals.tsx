@@ -61,25 +61,49 @@ export const BannedSuspendedModal: React.FC<{ info: BannedInfo; onDismiss: () =>
   );
 };
 
-export const MaintenanceScreen: React.FC<{ message?: string }> = ({ message }) => {
+export const MaintenanceScreen: React.FC<{
+  title?: string;
+  message?: string;
+  estimatedEndAt?: string;
+  scope?: string;
+}> = ({ title, message, estimatedEndAt, scope }) => {
   return (
-    <div className="fixed inset-0 z-[99998] bg-white dark:bg-black flex flex-col items-center justify-center p-6 text-center">
-      <div className="w-20 h-20 rounded-3xl bg-purple-50 dark:bg-purple-950/40 flex items-center justify-center text-purple-600 mb-6 shadow-xl border border-purple-100 dark:border-purple-900/40">
-        <Hammer className="w-10 h-10 animate-bounce" />
-      </div>
+    <div className="fixed inset-0 z-[99998] bg-[#f6f7f9] dark:bg-[#090b0f] flex flex-col items-center justify-center p-6 text-center">
+      <div className="w-full max-w-md bg-white dark:bg-[#0f1218] border border-slate-200/80 dark:border-white/[0.08] rounded-2xl p-8 flex flex-col items-center">
+        <div className="w-14 h-14 rounded-2xl bg-sky-50 dark:bg-sky-500/10 border border-sky-200/70 dark:border-sky-500/20 flex items-center justify-center text-sky-600 dark:text-sky-400 mb-5">
+          <Hammer className="w-7 h-7" />
+        </div>
 
-      <h1 className="text-2xl font-black text-gray-900 dark:text-white mb-3">
-        Ennvo Under Maintenance
-      </h1>
+        <h1 className="text-xl font-semibold text-slate-900 dark:text-white tracking-tight mb-2">
+          {title || 'Ennvo Under Maintenance'}
+        </h1>
 
-      <p className="text-sm text-gray-600 dark:text-gray-300 max-w-sm mb-8 leading-relaxed">
-        {message || 'We are performing scheduled infrastructure upgrades to make Ennvo even faster. Please check back shortly!'}
-      </p>
+        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-5">
+          {message || 'We are performing scheduled infrastructure upgrades to make Ennvo even faster. Please check back shortly!'}
+        </p>
 
-      <div className="flex items-center space-x-2 text-xs font-semibold text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-950/30 px-4 py-2 rounded-full">
-        <Sparkles className="w-4 h-4" />
-        <span>Ennvo Web Cloud</span>
+        {estimatedEndAt && (
+          <div className="w-full py-2.5 px-4 rounded-lg bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.06] text-xs text-slate-600 dark:text-slate-300 mb-5 tabular-nums">
+            Estimated return: <strong className="text-slate-900 dark:text-white">{estimatedEndAt}</strong>
+          </div>
+        )}
+
+        <div className="flex items-center gap-3 w-full">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="flex-1 h-10 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium transition-colors cursor-pointer"
+          >
+            Check Again
+          </button>
+        </div>
+
+        <div className="flex items-center space-x-1.5 text-[11px] font-medium text-slate-400 mt-5">
+          <Sparkles className="w-3.5 h-3.5 text-sky-500" />
+          <span>Ennvo Cloud{scope && scope !== 'full' ? ` · ${scope.toUpperCase()}` : ''}</span>
+        </div>
       </div>
     </div>
   );
 };
+

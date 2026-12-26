@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { SongLabTrack } from '../utils/songLab';
+import { cacheSongForOffline, isSongCachedOffline, resolveFastAudioUrl } from '../utils/songOfflineCache';
 
 export interface SongComment {
   id: string;
@@ -33,12 +34,13 @@ function saveJson(key: string, value: unknown) {
 
 let sharedAudio: HTMLAudioElement | null = null;
 let listenersBound = false;
+let activeLoadSeq = 0;
 
 export function getSharedSongAudio(): HTMLAudioElement | null {
   if (typeof window === 'undefined') return null;
   if (!sharedAudio) {
     sharedAudio = new Audio();
-    sharedAudio.preload = 'metadata';
+    sharedAudio.preload = 'auto';
   }
   if (!listenersBound && sharedAudio) {
     listenersBound = true;
@@ -119,6 +121,7 @@ interface SongPlayerState {
   audioError: string | null;
   autoPausedByVideo: boolean;
   showMiniBar: boolean;
+  isOfflineReady: boolean;
 
   savedTracks: SongLabTrack[];
   likedIds: string[];
@@ -161,6 +164,7 @@ export const useSongPlayerStore = create<SongPlayerState>((set, get) => ({
   audioError: null,
   autoPausedByVideo: false,
   showMiniBar: true,
+  isOfflineReady: false,
 
   savedTracks: loadJson<SongLabTrack[]>(SAVED_KEY, []),
   likedIds: loadJson<string[]>(LIKED_KEY, []),
@@ -171,7 +175,7 @@ export const useSongPlayerStore = create<SongPlayerState>((set, get) => ({
   primeTrack: (track) => {
     const current = get().activeTrack;
     if (!current) {
-      set({ activeTrack: track, duration: track.duration || 180 });
+      set({ activeTrack: track, duration: track.duration || 180, isOfflineReady: isSongCachedOffline(track.id) });
     }
   },
 
@@ -204,6 +208,8 @@ export const useSongPlayerStore = create<SongPlayerState>((set, get) => ({
       return;
     }
 
+    const seq = ++activeLoadSeq;
+    const cachedAlready = isSongCachedOffline(track.id);
     set({
       activeTrack: track,
       currentTime: 0,
@@ -211,22 +217,35 @@ export const useSongPlayerStore = create<SongPlayerState>((set, get) => ({
       audioError: null,
       autoPausedByVideo: false,
       showMiniBar: true,
+      isOfflineReady: cachedAlready,
       ...(openFullScreen ? { isFullScreen: true } : {}),
     });
 
     if (audio) {
-      audio.src = track.audioUrl;
-      audio.muted = state.isMuted;
-      audio.currentTime = 0;
-      audio
-        .play()
-        .then(() => {
-          set({ isPlaying: true });
-          syncMediaSession(track, true);
-        })
-        .catch(() => {
-          set({ isPlaying: false, audioError: 'Could not play this track right now. Try another song.' });
-        });
+      resolveFastAudioUrl(track).then(({ url, offline }) => {
+        if (seq !== activeLoadSeq) return;
+        audio.src = url;
+        audio.muted = get().isMuted;
+        audio.currentTime = 0;
+        if (offline) set({ isOfflineReady: true });
+        audio
+          .play()
+          .then(() => {
+            if (seq !== activeLoadSeq) return;
+            set({ isPlaying: true });
+            syncMediaSession(track, true);
+            // Background-cache audio so repeat & offline playback is instant
+            if (!offline) {
+              cacheSongForOffline(track).then((ok) => {
+                if (ok && seq === activeLoadSeq) set({ isOfflineReady: true });
+              });
+            }
+          })
+          .catch(() => {
+            if (seq !== activeLoadSeq) return;
+            set({ isPlaying: false, audioError: 'Could not play this track right now. Try another song.' });
+          });
+      });
     }
   },
 

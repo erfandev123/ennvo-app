@@ -66,6 +66,7 @@ import {
   resetPinchGesture,
   shouldHideOverlaysForPinch,
 } from '../utils/reelPinchZoom';
+import { getReelActionColors } from '../utils/reelColors';
 import { useAppStore } from '../store';
 import { db } from '../firebase';
 import { 
@@ -1581,52 +1582,38 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
             )}
             {/* Author / Info Details Container */}
             {reelsUiStyle === 'tiktok' ? (
-              /* TikTok Clean UI Layout (From User Screenshot) */
+              /* TikTok Clean UI Layout: Bottom-left shows ONLY username + caption/title */
               <>
-                <div className="flex items-center space-x-1.5 mb-1.5 cursor-pointer" onClick={(e) => {
+                <div className="flex items-center space-x-1.5 mb-1 cursor-pointer" onClick={(e) => {
                   e.stopPropagation();
                   setViewingUser({ uid: reel.authorId, name: authorName, avatar: authorAvatar });
                   if (onClose) onClose();
                   pushPage('profile');
                 }}>
-                  <span className="text-[15px] font-bold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] hover:underline">
+                  <span className="text-[15.5px] font-bold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] hover:underline">
                     @{authorName.replace(/\s+/g, '')}
                   </span>
                   {(reel as any).authorIsVerified && <VerifiedBadge />}
                 </div>
 
                 {reel.text && (
-                  <div 
+                  <div
                     onClick={(e) => {
                       e.stopPropagation();
                       setIsCaptionExpanded(!isCaptionExpanded);
                     }}
-                    className="cursor-pointer mb-2 pr-12 select-none"
+                    className="cursor-pointer pr-16 select-none"
                   >
-                    <p className={`text-white text-[13.5px] font-normal leading-[1.35] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] ${!isCaptionExpanded ? 'line-clamp-2' : ''} break-words`}>
+                    <p className={`text-white/95 text-[13.5px] font-normal leading-[1.38] drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] ${!isCaptionExpanded ? 'line-clamp-2' : ''} break-words`}>
                       {reel.text}
                     </p>
                     {reel.text.length > 60 && (
-                      <span className="text-[12px] font-bold text-white/90 hover:text-white underline mt-0.5 inline-block">
+                      <span className="text-[12px] font-semibold text-white/90 hover:text-white underline mt-0.5 inline-block">
                         {isCaptionExpanded ? 'See less' : 'See more'}
                       </span>
                     )}
                   </div>
                 )}
-
-                {/* Audio Track Info */}
-                <div 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowSongModal(true);
-                  }}
-                  className="flex items-center space-x-2 text-white/95 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] cursor-pointer hover:opacity-90 max-w-[220px]"
-                >
-                  <Music className="w-3.5 h-3.5 shrink-0 animate-pulse" />
-                  <span className="text-[12px] font-normal truncate">
-                    {reelSong ? `${reelSong.title} • ${reelSong.artist}` : `Original Sound - ${authorName}`}
-                  </span>
-                </div>
               </>
             ) : (
               /* Ennvo Modern UI Layout (Original) */
@@ -1733,134 +1720,164 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
 
           {/* Vertical Action Buttons (Overlayed on Video - MOBILE ONLY) */}
           {reelsUiStyle === 'tiktok' ? (
-            /* TikTok Clean UI Vertical Action Stack (Matches User Image) */
-            <div className={`md:hidden absolute right-2.5 ${reelBottomSpacing} flex flex-col items-center space-y-5 z-40 pointer-events-auto transition-all duration-300 ${isCleanZoom || is2XSpeed ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
-              {/* 1. Profile Avatar with Red/Pink + Follow Badge */}
-              <div className="relative mb-1 flex items-center justify-center">
-                <div 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setViewingUser({ uid: reel.authorId, name: authorName, avatar: authorAvatar });
-                    if (onClose) onClose();
-                    pushPage('profile');
-                  }}
-                  className="w-[58px] h-[58px] rounded-full border-[2.5px] border-white overflow-hidden shadow-lg cursor-pointer transition-transform"
-                >
-                  <img 
-                    src={authorAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(authorName)}&background=random`} 
-                    className="w-full h-full object-cover" 
-                    alt={authorName} 
-                  />
-                </div>
-                {!isCurrentUser && !isFollowingUser && (
-                  <motion.button 
-                    type="button"
-                    onClick={handleToggleFollow}
-                    className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 w-6 h-6 bg-gradient-to-tr from-sky-400 to-blue-600 rounded-full flex items-center justify-center text-white shadow-md shadow-sky-500/40 cursor-pointer border-1.5 border-white transition-all select-none"
-                    title="Follow"
-                  >
-                    <Plus className="w-4 h-4 stroke-[3]" />
-                  </motion.button>
-                )}
-              </div>
-
-              {/* 2. Like (Heart) */}
-              <div 
-                onClick={(e) => { e.stopPropagation(); handleLike(); }} 
-                className="flex flex-col items-center cursor-pointer select-none transition-transform"
-              >
-                <div className="transition-transform duration-200 drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" style={liked ? {color: '#0a84ff', filter: 'drop-shadow(0 0 8px rgba(10, 132, 255, 0.55))'} : {}}>
-                  <Heart className={`w-9 h-9 ${liked ? 'fill-[#0a84ff] text-[#0a84ff]' : 'text-white fill-white stroke-[1.5]'}`} />
-                </div>
-                <span className="text-white text-[13px] font-medium mt-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                  {formatCount(likesCount)}
-                </span>
-              </div>
-
-              {/* 3. Comment */}
-              <div 
-                onClick={(e) => { e.stopPropagation(); setShowComments(true); }} 
-                className="flex flex-col items-center cursor-pointer select-none transition-transform"
-              >
-                <div className="text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)] flex items-center justify-center">
-                  <IonChatIcon className="w-9 h-9" />
-                </div>
-                <span className="text-white text-[13px] font-medium mt-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                  {formatCount(commentsCount)}
-                </span>
-              </div>
-
-              {/* 4. Bookmark (Save) */}
-              <div 
-                onClick={(e) => { e.stopPropagation(); handleFavorite(); }} 
-                className="flex flex-col items-center cursor-pointer select-none transition-transform"
-              >
-                <div className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" style={saved ? {color: '#FFD700', filter: 'drop-shadow(0 0 6px rgba(255, 215, 0, 0.6))'} : {}}>
-                  <Bookmark className={`w-9 h-9 ${saved ? 'fill-[#FFD700] text-[#FFD700]' : 'text-white fill-white'}`} />
-                </div>
-                <span className="text-white text-[13px] font-medium mt-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                  Save
-                </span>
-              </div>
-
-              {/* 5. Share */}
-              <div 
-                onClick={(e) => { e.stopPropagation(); setShowShare(true); }} 
-                className="flex flex-col items-center cursor-pointer select-none transition-transform"
-              >
-                <div className="text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]">
-                  <svg className="w-9 h-9 fill-white" viewBox="0 0 24 24">
-                    <path d="M14 5v4C7 10 4 15 3 20c2.5-3.5 6-5.1 11-5.1V19l8-7-8-7z"/>
-                  </svg>
-                </div>
-                <span className="text-white text-[13px] font-medium mt-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                  Share
-                </span>
-              </div>
-
-              {/* 6. Spinning Vinyl Record */}
-              <div 
-                onClick={(e) => { 
-                  e.stopPropagation(); 
-                  setShowSongModal(true);
-                }}
-                className={`w-11 h-11 rounded-full bg-[#111] border-[2.5px] border-[#2a2a2a] p-1 flex items-center justify-center overflow-hidden shadow-xl cursor-pointer mt-1  transition-transform relative ${playing ? 'animate-[spin_4s_linear_infinite]' : ''}`}
-              >
-                <img src={reel.authorAvatar || `https://ui-avatars.com/api/?name=Music`} className="w-6 h-6 rounded-full object-cover" />
-                {isSongSaved && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-[1px]">
-                    <Bookmark className="w-3 h-3 text-white fill-white" />
+            /* TikTok Clean UI Vertical Action Stack: Ring avatar + tight spacing + multi-color Like/Save */
+            (() => {
+              const reelColors = getReelActionColors(reel.id);
+              return (
+                <div className={`md:hidden absolute right-2.5 ${reelBottomSpacing} flex flex-col items-center space-y-3.5 z-40 pointer-events-auto transition-all duration-300 ${isCleanZoom || is2XSpeed ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
+                  {/* 1. Profile Avatar with Ring & Follow + Badge */}
+                  <div className="relative mb-2 flex items-center justify-center">
+                    <div
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setViewingUser({ uid: reel.authorId, name: authorName, avatar: authorAvatar });
+                        if (onClose) onClose();
+                        pushPage('profile');
+                      }}
+                      className="w-[54px] h-[54px] rounded-full p-[2px] shadow-xl cursor-pointer transition-transform active:scale-95"
+                      style={{ background: `linear-gradient(135deg, ${reelColors.likeHex}, ${reelColors.favHex})` }}
+                    >
+                      <div className="w-full h-full rounded-full overflow-hidden border-[2px] border-black/40 bg-neutral-900">
+                        <img
+                          src={authorAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(authorName)}&background=random`}
+                          className="w-full h-full object-cover"
+                          alt={authorName}
+                        />
+                      </div>
+                    </div>
+                    {!isCurrentUser && !isFollowingUser && (
+                      <motion.button
+                        type="button"
+                        onClick={handleToggleFollow}
+                        className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-5.5 h-5.5 rounded-full flex items-center justify-center text-white shadow-md cursor-pointer border-[1.5px] border-white transition-all select-none"
+                        style={{ backgroundColor: reelColors.likeHex }}
+                        title="Follow"
+                      >
+                        <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                      </motion.button>
+                    )}
                   </div>
-                )}
-              </div>
-            </div>
+
+                  {/* 2. Like (Heart) - Multi-Color per reel */}
+                  <div
+                    onClick={(e) => { e.stopPropagation(); handleLike(); }}
+                    className="flex flex-col items-center cursor-pointer select-none transition-transform active:scale-90"
+                  >
+                    <div
+                      className="transition-transform duration-200 drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]"
+                      style={liked ? { color: reelColors.likeHex, filter: `drop-shadow(0 0 8px ${reelColors.likeGlow})` } : {}}
+                    >
+                      <Heart
+                        className={`w-8 h-8 ${liked ? '' : 'text-white fill-white stroke-[1.5]'}`}
+                        style={liked ? { color: reelColors.likeHex, fill: reelColors.likeHex } : undefined}
+                      />
+                    </div>
+                    <span className="text-white text-[12px] font-semibold mt-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                      {formatCount(likesCount)}
+                    </span>
+                  </div>
+
+                  {/* 3. Comment */}
+                  <div
+                    onClick={(e) => { e.stopPropagation(); setShowComments(true); }}
+                    className="flex flex-col items-center cursor-pointer select-none transition-transform active:scale-90"
+                  >
+                    <div className="text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)] flex items-center justify-center">
+                      <IonChatIcon className="w-8 h-8" />
+                    </div>
+                    <span className="text-white text-[12px] font-semibold mt-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                      {formatCount(commentsCount)}
+                    </span>
+                  </div>
+
+                  {/* 4. Bookmark (Favorite / Save) - Multi-Color per reel */}
+                  <div
+                    onClick={(e) => { e.stopPropagation(); handleFavorite(); }}
+                    className="flex flex-col items-center cursor-pointer select-none transition-transform active:scale-90"
+                  >
+                    <div
+                      className="drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]"
+                      style={saved ? { color: reelColors.favHex, filter: `drop-shadow(0 0 8px ${reelColors.favGlow})` } : {}}
+                    >
+                      <Bookmark
+                        className={`w-8 h-8 ${saved ? '' : 'text-white fill-white'}`}
+                        style={saved ? { color: reelColors.favHex, fill: reelColors.favHex } : undefined}
+                      />
+                    </div>
+                    <span className="text-white text-[11.5px] font-semibold mt-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                      Save
+                    </span>
+                  </div>
+
+                  {/* 5. Share (includes Repost) */}
+                  <div
+                    onClick={(e) => { e.stopPropagation(); setShowShare(true); }}
+                    className="flex flex-col items-center cursor-pointer select-none transition-transform active:scale-90"
+                  >
+                    <div className="text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]">
+                      <svg className="w-8 h-8 fill-white" viewBox="0 0 24 24">
+                        <path d="M14 5v4C7 10 4 15 3 20c2.5-3.5 6-5.1 11-5.1V19l8-7-8-7z"/>
+                      </svg>
+                    </div>
+                    <span className="text-white text-[11.5px] font-semibold mt-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                      Share
+                    </span>
+                  </div>
+
+                  {/* 6. Spinning Vinyl Record */}
+                  <div
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowSongModal(true);
+                    }}
+                    className={`w-10 h-10 rounded-full bg-[#111] border-[2.5px] border-[#2a2a2a] p-1 flex items-center justify-center overflow-hidden shadow-xl cursor-pointer mt-0.5 transition-transform relative ${playing ? 'animate-[spin_4s_linear_infinite]' : ''}`}
+                  >
+                    <img src={reel.authorAvatar || `https://ui-avatars.com/api/?name=Music`} className="w-5.5 h-5.5 rounded-full object-cover" />
+                    {isSongSaved && (
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-[1px]">
+                        <Bookmark className="w-3 h-3 text-white fill-white" />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()
           ) : (
-            /* Original Ennvo Modern UI Vertical Action Buttons */
-            <div className={`md:hidden absolute right-2.5 ${reelBottomSpacing} flex flex-col items-center space-y-3.5 z-40 pointer-events-auto transition-all duration-300 ${isCleanZoom || is2XSpeed ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
-              <div 
-                onClick={(e) => { e.stopPropagation(); handleLike(); }} 
-                onTouchStart={(e) => { e.stopPropagation(); }}
-                className={`flex flex-col items-center cursor-pointer select-none  transition-transform ${liked ? 'liked' : ''}`}
-              >
-                <div className="w-9 h-9 flex items-center justify-center text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.3)] transition-transform duration-200" style={liked ? {color: '#0a84ff', filter: 'drop-shadow(0 0 6px rgba(10, 132, 255, 0.5))'} : {}}>
-                  <IonHeartIcon filled={liked} className="w-[2.15rem] h-[2.15rem]" />
-                </div>
-                <span className="text-white text-[0.82rem] font-medium mt-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">{formatCount(likesCount)}</span>
-              </div>
-              
-              <div onClick={(e) => { e.stopPropagation(); setShowComments(true); }} className="flex flex-col items-center cursor-pointer">
-                <div className="w-9 h-9 flex items-center justify-center text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.3)] transition-transform duration-200">
-                  <IonChatIcon className="w-[2.15rem] h-[2.15rem]" />
-                </div>
-                <span className="text-white text-[0.82rem] font-medium mt-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">{formatCount(commentsCount)}</span>
-              </div>
-              
-              <div onClick={(e) => { e.stopPropagation(); handleFavorite(); }} className={`flex flex-col items-center cursor-pointer ${saved ? 'saved' : ''}`}>
-                <div className="w-9 h-9 flex items-center justify-center text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.3)] transition-transform duration-200" style={saved ? {color: '#FFD700', filter: 'drop-shadow(0 0 5px rgba(255, 215, 0, 0.4))'} : {}}>
-                  <IonBookmarkIcon filled={saved} className="w-[1.85rem] h-[1.85rem]" />
-                </div>
-                <span className="text-white text-[0.82rem] font-semibold mt-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">Save</span>
-              </div>
+            /* Original Ennvo Modern UI Vertical Action Buttons (with multi-color Like/Save per reel) */
+            (() => {
+              const reelColors = getReelActionColors(reel.id);
+              return (
+                <div className={`md:hidden absolute right-2.5 ${reelBottomSpacing} flex flex-col items-center space-y-3.5 z-40 pointer-events-auto transition-all duration-300 ${isCleanZoom || is2XSpeed ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
+                  <div
+                    onClick={(e) => { e.stopPropagation(); handleLike(); }}
+                    onTouchStart={(e) => { e.stopPropagation(); }}
+                    className={`flex flex-col items-center cursor-pointer select-none transition-transform ${liked ? 'liked' : ''}`}
+                  >
+                    <div
+                      className="w-9 h-9 flex items-center justify-center text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.3)] transition-transform duration-200"
+                      style={liked ? { color: reelColors.likeHex, filter: `drop-shadow(0 0 7px ${reelColors.likeGlow})` } : {}}
+                    >
+                      <IonHeartIcon filled={liked} className="w-[2.15rem] h-[2.15rem]" />
+                    </div>
+                    <span className="text-white text-[0.82rem] font-medium mt-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">{formatCount(likesCount)}</span>
+                  </div>
+
+                  <div onClick={(e) => { e.stopPropagation(); setShowComments(true); }} className="flex flex-col items-center cursor-pointer">
+                    <div className="w-9 h-9 flex items-center justify-center text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.3)] transition-transform duration-200">
+                      <IonChatIcon className="w-[2.15rem] h-[2.15rem]" />
+                    </div>
+                    <span className="text-white text-[0.82rem] font-medium mt-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">{formatCount(commentsCount)}</span>
+                  </div>
+
+                  <div onClick={(e) => { e.stopPropagation(); handleFavorite(); }} className={`flex flex-col items-center cursor-pointer ${saved ? 'saved' : ''}`}>
+                    <div
+                      className="w-9 h-9 flex items-center justify-center text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.3)] transition-transform duration-200"
+                      style={saved ? { color: reelColors.favHex, filter: `drop-shadow(0 0 6px ${reelColors.favGlow})` } : {}}
+                    >
+                      <IonBookmarkIcon filled={saved} className="w-[1.85rem] h-[1.85rem]" />
+                    </div>
+                    <span className="text-white text-[0.82rem] font-semibold mt-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">Save</span>
+                  </div>
 
               <div onClick={(e) => { e.stopPropagation(); setShowShare(true); }} className="flex flex-col items-center cursor-pointer">
                 <div className="w-9 h-9 flex items-center justify-center text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.3)] transition-transform duration-200">
@@ -1878,13 +1895,15 @@ export const ReelItem: React.FC<ReelItemProps> = React.memo(({ reel, isModal, on
                 className={`w-9 h-9 rounded-full border border-white/30 bg-[#111] flex items-center justify-center overflow-hidden shadow-[0_0_12px_rgba(0,0,0,0.8)] cursor-pointer mt-1  transition-transform relative ${playing ? 'animate-[spin_4s_linear_infinite]' : ''}`}
               >
                 <img src={reel.authorAvatar || `https://ui-avatars.com/api/?name=Music`} className="w-5 h-5 rounded-full object-cover" />
-                {isSongSaved && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-[1px]">
-                    <Bookmark className="w-3 h-3 text-white fill-white" />
-                  </div>
-                )}
+                  {isSongSaved && (
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/40 backdrop-blur-[1px]">
+                      <Bookmark className="w-3 h-3 text-white fill-white" />
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+              );
+            })()
           )}
 
           {/* Simple lightweight Sound / Mute toggle button centered on video when stopped or paused */}

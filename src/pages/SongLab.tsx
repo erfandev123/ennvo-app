@@ -37,6 +37,9 @@ import { useSongPlayerStore } from '../stores/songPlayerStore';
 import { SongLabSkeleton } from '../components/Skeletons';
 import { LabUploadModal } from '../components/LabUploadModal';
 import { fetchCommunitySongLabTracks } from '../services/labService';
+import { subscribeAppConfig, type SongLabHomeConfig } from '../services/appConfigService';
+import { matchesSearchIndexItem } from '../utils/searchIndex';
+import { trackSearchQueryTerm } from '../services/searchIndexService';
 import {
   SONG_LAB_CATEGORIES,
   SYNTH_LOOP_PRESETS,
@@ -48,6 +51,12 @@ import {
   type SongLabCategory,
   type SongLabTrack,
 } from '../utils/songLab';
+import {
+  loadSongListCache,
+  mergeUploadFirstSongs,
+  saveSongListCache,
+} from '../utils/songOfflineCache';
+import { recordUnifiedAffinity } from '../utils/mediaAffinity';
 
 const QUICK_SEARCH_CHIPS = ['Tahsan', 'Arijit Singh', 'Anuv Jain', 'Minar', 'Pritom Hasan', 'Coke Studio'];
 
@@ -179,7 +188,13 @@ export default function SongLab() {
     window.setTimeout(() => setToast(null), 2200);
   };
 
-  // Load community-uploaded Song Lab tracks once
+  const [adminSongConfig, setAdminSongConfig] = useState<SongLabHomeConfig>({
+    featuredSongIds: [],
+    featuredTracks: [],
+    heroLabel: 'Admin Pick',
+  });
+
+  // Load community-uploaded Song Lab tracks + subscribe live to Admin Home Picks
   useEffect(() => {
     let cancelled = false;
     fetchCommunitySongLabTracks()
@@ -187,12 +202,19 @@ export default function SongLab() {
         if (cancelled || !uploaded.length) return;
         setLocalTracks((prev) => {
           const seen = new Set(prev.map((t) => t.id));
-          return [...prev, ...uploaded.filter((t) => !seen.has(t.id))];
+          return [...uploaded, ...prev.filter((t) => !seen.has(t.id))];
         });
       })
       .catch(() => {});
+
+    const unsubCfg = subscribeAppConfig((cfg) => {
+      if (!cancelled && cfg?.songLabConfig) {
+        setAdminSongConfig(cfg.songLabConfig);
+      }
+    });
     return () => {
       cancelled = true;
+      unsubCfg();
     };
   }, []);
 
@@ -223,7 +245,17 @@ export default function SongLab() {
       const reqGen = reset ? ++fetchGenRef.current : fetchGenRef.current;
 
       if (reset) {
-        setLoading(true);
+        // Ultra-fast instant metadata hydration so Song Lab opens with zero wait
+        const cacheKey = `${category}:${submittedQuery || 'featured'}`;
+        const cached = loadSongListCache(cacheKey);
+        if (cached.length > 0 && pageToLoad === 1) {
+          setTracks(cached);
+          setQueue(cached);
+          if (cached[0]) primeTrack(cached[0]);
+          setLoading(false);
+        } else {
+          setLoading(true);
+        }
         setLoadFailed(false);
         pageRef.current = 1;
         hasMoreRef.current = false;
@@ -256,6 +288,9 @@ export default function SongLab() {
         if (reset) {
           setTracks(incoming);
           setQueue(incoming);
+          if (incoming.length > 0) {
+            saveSongListCache(incoming, `${category}:${submittedQuery || 'featured'}`);
+          }
           if (incoming[0]) primeTrack(incoming[0]);
           setLoadFailed(incoming.length === 0 && Boolean(data?.source === 'empty'));
         } else {
@@ -355,21 +390,40 @@ export default function SongLab() {
 
   const visibleTracks = useMemo(() => {
     if (category === 'saved') {
-      const q = query.trim().toLowerCase();
-      return savedTracks.filter(
-        (t) => !q || t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)
-      );
+      const q = query.trim();
+      return savedTracks.filter((t) => !q || matchesSearchIndexItem(t as any, q));
     }
-    const q = submittedQuery.trim().toLowerCase();
+    const q = submittedQuery.trim();
+    if (q.length >= 2) {
+      // keep silent; tracked on submit
+    }
+
+    const filteredAdminPicks: SongLabTrack[] =
+      !q && (category === 'all' || category === 'trending')
+        ? (adminSongConfig.featuredTracks || []).map((ft) => ({
+            id: ft.id,
+            title: ft.title,
+            artist: ft.artist,
+            album: ft.album || 'Ennvo Featured',
+            duration: Number(ft.duration || 180),
+            category: (ft.category as any) || 'bangla',
+            coverUrl: ft.coverUrl || '/images/photo-lab/studio-audio.jpg',
+            audioUrl: ft.audioUrl || '',
+            accentColor: ft.accentColor || '#0a84ff',
+            genre: adminSongConfig.heroLabel || ft.genre || 'Admin Pick',
+            isFullLength: true,
+            source: (ft.source as any) || 'uploaded',
+          })).filter((t) => Boolean(t.audioUrl))
+        : [];
+
     const filteredUploads = localTracks.filter((t) => {
       const matchesCat = category === 'all' || category === 'trending' || t.category === category;
-      const matchesQuery =
-        !q || t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q);
+      const matchesQuery = !q || matchesSearchIndexItem(t as any, q);
       return matchesCat && matchesQuery;
     });
-    const seen = new Set(filteredUploads.map((t) => t.id));
-    return [...filteredUploads, ...tracks.filter((t) => !seen.has(t.id))];
-  }, [category, query, submittedQuery, savedTracks, localTracks, tracks]);
+
+    return mergeUploadFirstSongs(filteredAdminPicks, filteredUploads, tracks);
+  }, [category, query, submittedQuery, savedTracks, localTracks, tracks, adminSongConfig]);
 
   const stopBeatPad = () => {
     if (timerRef.current !== null) {
@@ -392,6 +446,10 @@ export default function SongLab() {
     const artistLead = track.artist.split(',')[0]?.trim();
     if (artistLead && artistLead !== 'Featured Artist' && artistLead !== 'Independent Artist') {
       recordSongAffinityTerms([artistLead]);
+      recordUnifiedAffinity(
+        { domain: 'song', signal: 'click', terms: [track.title, artistLead], category: track.category, itemId: track.id },
+        currentUser?.uid
+      );
     }
     playTrack(track, openPlayer, visibleTracks);
   };
@@ -401,7 +459,11 @@ export default function SongLab() {
     setShowSuggestions(false);
     if (category === 'studio') setCategory('all');
     const clean = query.trim();
-    if (clean) recordSongAffinityTerms([clean]);
+    if (clean) {
+      recordSongAffinityTerms([clean]);
+      recordUnifiedAffinity({ domain: 'song', signal: 'search', terms: [clean] }, currentUser?.uid);
+      trackSearchQueryTerm(clean);
+    }
     setSubmittedQuery(clean);
   };
 

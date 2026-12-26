@@ -12,6 +12,7 @@ import { doc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAppStore } from '../store';
 import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
+import { CommunityGuidelinesModal } from '../components/CommunityGuidelinesModal';
 import { AccountVerificationModal } from '../components/settings/AccountVerificationModal';
 import { DeactivateDeleteModal } from '../components/settings/DeactivateDeleteModal';
 import { SecurityCheckupModal } from '../components/settings/SecurityCheckupModal';
@@ -343,6 +344,7 @@ export default function Settings() {
 
   // Modals state
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+  const [showGuidelinesModal, setShowGuidelinesModal] = useState(false);
   const [showVerificationModal, setShowVerificationModal] = useState(false);
   const [showDeactivateModal, setShowDeactivateModal] = useState(false);
   const [showSecurityCheckupModal, setShowSecurityCheckupModal] = useState(false);
@@ -909,6 +911,12 @@ export default function Settings() {
         title: 'Support & Admin',
         items: [
           { id: 'help_center', label: 'Help center & policies', icon: Headphones },
+          {
+            id: 'community_guidelines',
+            label: 'Community guidelines',
+            icon: ShieldCheck,
+            action: () => setShowGuidelinesModal(true),
+          },
           {
             id: 'admin_panel',
             label: 'Company admin panel',
@@ -2547,10 +2555,40 @@ export default function Settings() {
                     </section>
 
                     <section>
+                      <FlatSectionTitle>Appearance theme</FlatSectionTitle>
+                      <div className="divide-y divide-slate-200/70 dark:divide-white/[0.08] border-t border-b border-slate-200/70 dark:border-white/[0.08]">
+                        <RadioChoiceRow
+                          label="Light Mode"
+                          description="Clean bright interface with crisp contrast"
+                          selected={themePreference === 'light'}
+                          onSelect={() => {
+                            setThemePreference('light');
+                            setAppTheme('light');
+                          }}
+                        />
+                        <RadioChoiceRow
+                          label="Dark Mode"
+                          description="Smooth dark surface optimized for low-light viewing"
+                          selected={themePreference === 'dark'}
+                          onSelect={() => {
+                            setThemePreference('dark');
+                            setAppTheme('dark');
+                          }}
+                        />
+                        <RadioChoiceRow
+                          label="System Default"
+                          description="Automatically match your device appearance"
+                          selected={themePreference === 'system'}
+                          onSelect={() => setThemePreference('system')}
+                        />
+                      </div>
+                    </section>
+
+                    <section>
                       <FlatSectionTitle>Reels feed layout</FlatSectionTitle>
                       <div className="divide-y divide-slate-200/70 dark:divide-white/[0.08] border-t border-b border-slate-200/70 dark:border-white/[0.08]">
                         <RadioChoiceRow
-                          label="Immersive Player"
+                          label="Immersive Player (Classic Ennvo)"
                           description="Balanced edge-to-edge player with clean side controls"
                           selected={reelsStyle === 'design1'}
                           onSelect={() => setReelsStyle('design1')}
@@ -2560,6 +2598,12 @@ export default function Settings() {
                           description="Minimal overlays focused on video content"
                           selected={reelsStyle === 'design2'}
                           onSelect={() => setReelsStyle('design2')}
+                        />
+                        <RadioChoiceRow
+                          label="TikTok Style"
+                          description="Right-side avatar ring with follow +, tight vertical actions, multi-color icons & clean bottom-left caption"
+                          selected={reelsStyle === 'tiktok'}
+                          onSelect={() => setReelsStyle('tiktok')}
                         />
                       </div>
                     </section>
@@ -2891,6 +2935,11 @@ export default function Settings() {
           </div>
         </div>
       )}
+
+      <CommunityGuidelinesModal
+        open={showGuidelinesModal}
+        onClose={() => setShowGuidelinesModal(false)}
+      />
     </div>
   );
 }

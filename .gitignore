@@ -6,31 +6,11 @@ coverage/
 *.log
 .env*
 !.env.example
-
-# Local runtime data
-.aistudio/
-uploads/
-
-# Native build output & signing material
-ios/
-*.jks
-*.keystore
-secret-values.txt
-
-# Generated Capacitor web payloads (copied in CI / by cap sync)
-android/app/src/main/assets/public/
-android/app/src/main/assets/capacitor.config.json
-android/app/src/main/assets/capacitor.plugins.json
-android/app/build/
-android/build/
-android/.gradle/
-android/local.properties
-android/capacitor-cordova-android-plugins/build/
-
-# compiled express server (never published)
-server-build/
-
-# compiled cloud functions
-functions/lib/
-
 Ennvo apk/
+Ennvo%20apk/
+uploads/
+.aistudio/
+.playwright-cli/
+data/admin_security.json
+data/telemetry.json
+data/search_terms.json

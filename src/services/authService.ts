@@ -17,6 +17,7 @@ import { auth, db, googleProvider, facebookProvider } from '../firebase';
 import { User } from '../types';
 import { getDefaultAvatar } from '../utils/defaultAvatars';
 import { resolveLocationMeta, GeoCoords } from '../utils/pcUiUtils';
+import { trackAuthSignup } from '../utils/analyticsTracker';
 
 export const isUsernameUnique = async (username: string): Promise<boolean> => {
   const q = query(collection(db, 'users'), where('username', '==', username.toLowerCase()));
@@ -95,6 +96,7 @@ export const signUp = async (
         );
       }
     } catch (e) {}
+    trackAuthSignup('password', firebaseUser.uid);
     return userData;
   } catch (error: any) {
     throw new Error(error.message);

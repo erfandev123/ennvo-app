@@ -27,6 +27,8 @@ import { useAppStore } from '../store';
 import { PhotoLabSkeleton } from '../components/Skeletons';
 import { LabUploadModal } from '../components/LabUploadModal';
 import { fetchCommunityPhotoLabItems } from '../services/labService';
+import { matchesSearchIndexItem } from '../utils/searchIndex';
+import { trackSearchQueryTerm } from '../services/searchIndexService';
 import {
   PHOTO_CATEGORIES,
   buildRelatedQuery,
@@ -37,6 +39,14 @@ import {
   type PhotoLabItem,
   type PhotoMediaFilter,
 } from '../utils/photoLab';
+import {
+  getTopAffinityTerms,
+  hydrateAffinityFromAccount,
+  loadLocalAffinityProfile,
+  pickRefreshDiscoveryQuery,
+  rankDiscoveryItems,
+  recordUnifiedAffinity,
+} from '../utils/mediaAffinity';
 
 const SAVED_PINS_KEY = 'ennvo_photo_lab_saved_v3';
 const LIKED_PINS_KEY = 'ennvo_photo_lab_liked_v3';
@@ -365,6 +375,8 @@ export default function PhotoLab() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [refreshSeed, setRefreshSeed] = useState<number>(() => Math.floor(Date.now() % 10000));
+  const refreshCountRef = useRef(0);
 
   const [savedPins, setSavedPins] = useState<PhotoLabItem[]>(() => loadJson<PhotoLabItem[]>(SAVED_PINS_KEY, []));
   const [likedIds, setLikedIds] = useState<string[]>(() => loadJson<string[]>(LIKED_PINS_KEY, []));
@@ -476,11 +488,18 @@ export default function PhotoLab() {
       }
 
       const activeCursor = opts.reset ? '' : opts.nextCursor || cursorRef.current;
+      const profile = loadLocalAffinityProfile();
+      const topTerms = getTopAffinityTerms(profile.photoTerms, 3);
       const affinityParam =
         !q && category === 'all' && opts.reset
           ? (() => {
-              const terms = getTopPhotoAffinityTerms(3);
-              return terms.length > 0 ? `&affinity=${encodeURIComponent(terms.join(','))}` : '';
+              const legacy = getTopPhotoAffinityTerms(3);
+              const merged = Array.from(new Set([...topTerms, ...legacy])).slice(0, 3);
+              if (refreshCountRef.current > 0) {
+                const rot = pickRefreshDiscoveryQuery(merged, refreshCountRef.current);
+                return `&affinity=${encodeURIComponent(rot)}`;
+              }
+              return merged.length > 0 ? `&affinity=${encodeURIComponent(merged.join(','))}` : '';
             })()
           : '';
       const endpoint = q
@@ -493,7 +512,11 @@ export default function PhotoLab() {
         const data = await resp.json();
         if (reqGen !== fetchGenRef.current) return;
 
-        const incoming: PhotoLabItem[] = Array.isArray(data?.items) ? data.items : [];
+        const incomingRaw: PhotoLabItem[] = Array.isArray(data?.items) ? data.items : [];
+        const incoming =
+          opts.reset && !q
+            ? rankDiscoveryItems(incomingRaw, profile, refreshSeed + refreshCountRef.current * 37)
+            : incomingRaw;
         if (opts.reset) {
           setItems(incoming);
           setLoadFailed(incoming.length === 0 && Boolean(data?.source === 'empty'));
@@ -626,13 +649,33 @@ export default function PhotoLab() {
     window.setTimeout(() => setShareToast(null), 2200);
   };
 
+  useEffect(() => {
+    if (currentUser?.uid) {
+      hydrateAffinityFromAccount(currentUser.uid).catch(() => {});
+    }
+  }, [currentUser?.uid]);
+
   const toggleSave = (item: PhotoLabItem) => {
-    setSavedPins((prev) =>
-      prev.some((p) => p.id === item.id) ? prev.filter((p) => p.id !== item.id) : [item, ...prev]
-    );
+    setSavedPins((prev) => {
+      const exists = prev.some((p) => p.id === item.id);
+      if (!exists) {
+        recordUnifiedAffinity(
+          { domain: 'photo', signal: 'save', terms: [item.title, item.category], category: item.category, itemId: item.id },
+          currentUser?.uid
+        );
+      }
+      return exists ? prev.filter((p) => p.id !== item.id) : [item, ...prev];
+    });
   };
 
   const toggleLike = (id: string) => {
+    const matched = items.find((p) => p.id === id) || uploadedItems.find((p) => p.id === id);
+    if (matched) {
+      recordUnifiedAffinity(
+        { domain: 'photo', signal: 'like', terms: [matched.title, matched.category], category: matched.category, itemId: matched.id },
+        currentUser?.uid
+      );
+    }
     setLikedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
@@ -641,7 +684,13 @@ export default function PhotoLab() {
     setShowSuggestions(false);
     if (category === 'saved') setCategory('all');
     const clean = query.trim();
-    if (clean) recordPhotoAffinityTerms([clean]);
+    if (clean) {
+      recordPhotoAffinityTerms([clean]);
+      recordUnifiedAffinity({ domain: 'photo', signal: 'search', terms: [clean] }, currentUser?.uid);
+      trackSearchQueryTerm(clean);
+    }
+    refreshCountRef.current += 1;
+    setRefreshSeed((s) => s + 17);
     setSubmittedQuery(clean);
   };
 
@@ -750,14 +799,14 @@ export default function PhotoLab() {
 
   const visibleItems = useMemo(() => {
     if (category === 'saved') {
-      const q = query.trim().toLowerCase();
+      const q = query.trim();
       return savedPins.filter((p) => {
         if (mediaFilter === 'video' && !p.isVideo) return false;
         if (mediaFilter === 'photo' && p.isVideo) return false;
-        return !q || p.title.toLowerCase().includes(q) || p.photographer.toLowerCase().includes(q);
+        return !q || matchesSearchIndexItem(p as any, q);
       });
     }
-    const q = submittedQuery.trim().toLowerCase();
+    const q = submittedQuery.trim();
     const filteredUploads = uploadedItems.filter((p) => {
       if (mediaFilter === 'video' && !p.isVideo) return false;
       if (mediaFilter === 'photo' && p.isVideo) return false;
@@ -765,7 +814,7 @@ export default function PhotoLab() {
         return false;
       }
       if (category === 'videos' && !p.isVideo) return false;
-      return !q || p.title.toLowerCase().includes(q) || p.photographer.toLowerCase().includes(q);
+      return !q || matchesSearchIndexItem(p as any, q);
     });
     const seen = new Set(filteredUploads.map((p) => p.id));
     return [...filteredUploads, ...items.filter((p) => !seen.has(p.id))];
@@ -956,7 +1005,11 @@ export default function PhotoLab() {
               <div className="flex items-center justify-center gap-2">
                 <button
                   type="button"
-                  onClick={() => fetchPins({ reset: true })}
+                  onClick={() => {
+                    refreshCountRef.current += 1;
+                    setRefreshSeed((s) => s + 29);
+                    fetchPins({ reset: true });
+                  }}
                   className="h-9 px-4 rounded-full bg-[#0a84ff] hover:bg-[#1a8fff] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
@@ -988,6 +1041,10 @@ export default function PhotoLab() {
                   key={item.id}
                   onClick={() => {
                     recordPhotoAffinityTerms(item.tags?.slice(0, 3) || [item.title]);
+                    recordUnifiedAffinity(
+                      { domain: 'photo', signal: 'click', terms: [item.title, ...(item.tags?.slice(0, 3) || [])], category: item.category, itemId: item.id },
+                      currentUser?.uid
+                    );
                     setActivePin(item);
                   }}
                   className="group relative break-inside-avoid rounded-2xl overflow-hidden bg-slate-200 dark:bg-white/[0.05] cursor-pointer shadow-xs hover:shadow-2xl transition-all duration-300"

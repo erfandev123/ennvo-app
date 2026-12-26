@@ -2,14 +2,25 @@
  * Ennvo Admin Panel Types & Interfaces
  */
 
-export type AdminRole = 'superadmin' | 'admin' | 'moderator' | 'support' | 'analyst';
+import type { EnnvoAdminRole } from '../../src/utils/adminRbac';
 
-export interface AdminUser {
-  uid: string;
+export type AdminRole = EnnvoAdminRole;
+
+export interface AdminSession {
+  uid?: string;
   email: string;
-  displayName?: string;
   role: AdminRole;
-  lastLogin?: number;
+  mode: 'passcode' | 'firebase';
+}
+
+export interface AdminStaffMember {
+  id: string;
+  email: string;
+  name: string;
+  role: AdminRole;
+  status: 'active' | 'suspended';
+  twoFactorEnforced?: boolean;
+  addedAt?: any;
 }
 
 export interface LiveStats {
@@ -29,6 +40,15 @@ export interface LiveStats {
   bannedUsers: number;
   storageUsedBytes: number;
   trendSeries?: { label: string; value: number }[];
+  topCreators?: {
+    uid: string;
+    name: string;
+    username: string;
+    avatar?: string;
+    followersCount: number;
+    postsCount: number;
+    isVerified?: boolean;
+  }[];
 }
 
 export interface AdminLogItem {
@@ -81,7 +101,106 @@ export interface RankingConfig {
 export interface FeatureFlags {
   callsEnabled: boolean;
   reelsUploadEnabled: boolean;
-  aiChatEnabled: boolean;
   storiesEnabled: boolean;
+  photoLabEnabled: boolean;
+  songLabEnabled: boolean;
+  aiChatEnabled: boolean;
+  signupsEnabled: boolean;
+  commentsEnabled: boolean;
   adsEnabled: boolean;
 }
+
+export interface SubscriptionPlan {
+  id: string;
+  name: string;
+  price: number;
+  currency: string;
+  durationDays: number;
+  benefits: string[];
+  isActive: boolean;
+  isFeatured?: boolean;
+  updatedAt?: number;
+}
+
+export interface SubscriptionRecord {
+  id: string;
+  userId: string;
+  userEmail?: string;
+  userName?: string;
+  planId: string;
+  planName: string;
+  status: 'active' | 'expired' | 'revoked';
+  startedAt: number;
+  expiresAt: number;
+  updatedBy?: string;
+}
+
+export interface PaymentReviewItem {
+  id: string;
+  userId: string;
+  userName?: string;
+  userEmail?: string;
+  planId: string;
+  planName: string;
+  amount: number;
+  currency: string;
+  provider?: string;
+  referenceId?: string;
+  status: 'pending' | 'approved' | 'rejected' | 'refunded';
+  reason?: string;
+  createdAt: number;
+  reviewedAt?: number;
+  reviewedBy?: string;
+}
+
+export interface CmsPageRevision {
+  savedAt: number;
+  savedBy: string;
+  title: string;
+  heroTitle: string;
+  heroSubtitle: string;
+}
+
+export interface CmsPageItem {
+  id: string;
+  slug: string;
+  label: string;
+  title: string;
+  metaDescription: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  bannerText: string;
+  status: 'draft' | 'published';
+  updatedAt?: number;
+  updatedBy?: string;
+  revisions?: CmsPageRevision[];
+}
+
+export interface BlogPostItem {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string;
+  body: string;
+  category: string;
+  tags: string[];
+  coverUrl: string;
+  author: string;
+  seoTitle: string;
+  metaDescription: string;
+  readingTimeMin: number;
+  status: 'draft' | 'published' | 'archived';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ConfigSnapshotItem {
+  id: string;
+  label: string;
+  createdAt: number;
+  createdBy: string;
+  sections: Record<string, any>;
+}
+

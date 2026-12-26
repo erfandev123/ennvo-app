@@ -335,4 +335,116 @@
   document.querySelectorAll('[data-year]').forEach((el) => {
     el.textContent = String(new Date().getFullYear());
   });
+
+  // Live CMS, Website Maintenance, Announcement Banner & Published Blog sync (zero rebuild, XSS-safe)
+  const safeHref = (raw) => {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.toString();
+    } catch (e) {}
+    return '';
+  };
+
+  const pageSlugMap = {
+    '/landing': 'landing',
+    '/about': 'about',
+    '/help': 'help',
+    '/support': 'support',
+    '/privacy': 'privacy',
+    '/terms': 'terms',
+    '/blog': 'blog',
+  };
+  const cmsId = pageSlugMap[path] || '';
+
+  const syncPublicCms = async () => {
+    try {
+      const qs = cmsId ? `?page=${encodeURIComponent(cmsId)}` : '';
+      const res = await fetch(`/api/public/cms${qs}`);
+      if (!res.ok) return;
+      const payload = await res.json();
+
+      // 1. Scoped Website Maintenance Check
+      const maint = payload && payload.maintenance;
+      if (maint && maint.enabled && (maint.scope === 'full' || maint.scope === 'website')) {
+        const bar = document.createElement('div');
+        bar.setAttribute('role', 'status');
+        bar.style.cssText = 'position:sticky;top:0;z-index:9999;background:#b45309;color:#fff;padding:12px 16px;text-align:center;font:600 14px/1.4 Plus Jakarta Sans,system-ui,sans-serif;';
+        bar.textContent = (maint.title ? maint.title + ' — ' : '') + (maint.message || 'Scheduled maintenance is in progress.');
+        document.body.prepend(bar);
+      }
+
+      // 2. Page Copy, Announcement Banner & SEO
+      const data = payload && payload.page;
+      if (data && data.status === 'published') {
+        if (data.seoTitle) document.title = String(data.seoTitle);
+        if (data.seoDescription) {
+          const md = document.querySelector('meta[name="description"]');
+          if (md) md.setAttribute('content', String(data.seoDescription));
+        }
+        if (data.announcementBanner) {
+          const banner = document.createElement('div');
+          banner.style.cssText = 'background:#0284c7;color:#fff;padding:10px 16px;text-align:center;font:600 13px/1.4 Plus Jakarta Sans,system-ui,sans-serif;';
+          banner.textContent = String(data.announcementBanner);
+          document.body.prepend(banner);
+        }
+        const h1 = document.querySelector('main h1');
+        if (h1 && data.heroTitle) h1.textContent = String(data.heroTitle);
+        const sub = document.querySelector('.hero-sub');
+        if (sub && data.heroSubtitle) sub.textContent = String(data.heroSubtitle);
+        const safeCta = safeHref(data.ctaUrl);
+        if (data.ctaLabel && safeCta) {
+          const cta = document.querySelector('.cta-dark .btn-primary, main .btn-primary');
+          if (cta) {
+            cta.textContent = String(data.ctaLabel);
+            cta.setAttribute('href', safeCta);
+          }
+        }
+      }
+
+      // 3. Published Blog Posts Injection on /blog
+      const published = (payload && Array.isArray(payload.blogPosts)) ? payload.blogPosts : [];
+      if (path === '/blog' && published.length > 0) {
+        const anchor = document.querySelector('main .wrap');
+        if (anchor && anchor.firstChild) {
+          const section = document.createElement('section');
+          section.style.cssText = 'margin:24px 0 36px;display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));';
+          published.slice(0, 6).forEach((post) => {
+            const card = document.createElement('article');
+            card.style.cssText = 'border:1px solid rgba(148,163,184,0.28);border-radius:16px;padding:18px;background:rgba(255,255,255,0.03);';
+            const meta = document.createElement('div');
+            meta.style.cssText = 'font-size:12px;opacity:0.7;margin-bottom:6px;';
+            meta.textContent = [post.category || 'Update', post.readingTimeMin ? `${post.readingTimeMin} min read` : ''].filter(Boolean).join(' · ');
+            const title = document.createElement('h3');
+            title.style.cssText = 'margin:0 0 6px;font-size:18px;line-height:1.3;';
+            title.textContent = String(post.title);
+            const excerpt = document.createElement('p');
+            excerpt.style.cssText = 'margin:0;font-size:14px;line-height:1.5;opacity:0.85;';
+            excerpt.textContent = String(post.excerpt || post.metaDescription || '').slice(0, 180);
+            card.appendChild(meta);
+            card.appendChild(title);
+            card.appendChild(excerpt);
+            section.appendChild(card);
+          });
+          const heading = document.createElement('h2');
+          heading.style.cssText = 'margin:28px 0 8px;font-size:22px;';
+          heading.textContent = 'Latest Updates';
+          anchor.insertBefore(section, anchor.firstChild.nextSibling);
+          anchor.insertBefore(heading, section);
+        }
+      }
+    } catch (e) {
+      // Non-blocking fallback to built-in static HTML
+    }
+  };
+  if (typeof fetch === 'function') {
+    if ('requestIdleCallback' in window) {
+      window.requestIdleCallback(syncPublicCms, { timeout: 1500 });
+    } else {
+      window.setTimeout(syncPublicCms, 250);
+    }
+  }
 })();
