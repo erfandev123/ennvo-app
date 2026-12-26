@@ -605,10 +605,9 @@ export const deleteStoryAdminAction = async (storyId: string, reason: string) =>
 
   if (before?.mediaUrl && !String(before.mediaUrl).startsWith('data:')) {
     try {
-      await fetch(getApiEndpoint('/api/delete-r2'), {
+      await adminApiFetch('/api/delete-r2', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileUrl: before.mediaUrl }),
+        body: JSON.stringify({ url: before.mediaUrl }),
       });
     } catch {}
   }
@@ -666,11 +665,10 @@ export const moderateContentAction = async (
         before.media
           .filter((url: string) => typeof url === 'string' && !url.startsWith('data:'))
           .map((url: string) =>
-            fetch(getApiEndpoint('/api/delete-r2'), {
+            adminApiFetch('/api/delete-r2', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ fileUrl: url }),
-            })
+              body: JSON.stringify({ url }),
+            }).catch(() => {})
           )
       );
     }
@@ -1270,10 +1268,9 @@ export const fetchAdminSongLabTracks = async () => {
 
 export const deleteAdminSongLabTrack = async (id: string, audioUrl?: string, reason = 'Admin removed track') => {
   if (audioUrl && !audioUrl.startsWith('data:') && !audioUrl.startsWith('/')) {
-    fetch(getApiEndpoint('/api/delete-r2'), {
+    adminApiFetch('/api/delete-r2', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fileUrl: audioUrl }),
+      body: JSON.stringify({ url: audioUrl }),
     }).catch(() => {});
   }
   await deleteDoc(doc(db, 'song_lab_tracks', id));
@@ -1395,10 +1392,9 @@ export const updateAdminPhotoLabItem = async (id: string, patch: Record<string, 
 
 export const deleteAdminPhotoLabItem = async (id: string, mediaUrl?: string, reason = 'Admin removed Photo Lab item') => {
   if (mediaUrl && !mediaUrl.startsWith('data:') && !mediaUrl.startsWith('/')) {
-    fetch(getApiEndpoint('/api/delete-r2'), {
+    adminApiFetch('/api/delete-r2', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fileUrl: mediaUrl }),
+      body: JSON.stringify({ url: mediaUrl }),
     }).catch(() => {});
   }
   await deleteDoc(doc(db, 'photo_lab_items', id));

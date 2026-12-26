@@ -17,7 +17,12 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  let body = {};
+  try {
+    body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body && typeof req.body === 'object' ? req.body : {});
+  } catch {
+    return res.status(400).json({ error: 'Invalid JSON body' });
+  }
   const cleaned = sanitizeTelemetryBatch(body.events);
   if (cleaned.length > 0) {
     applyTelemetryEvents(g.__ennvoTelemetryStore, cleaned);

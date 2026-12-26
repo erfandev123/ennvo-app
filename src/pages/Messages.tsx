@@ -8292,51 +8292,111 @@ export default function Messages() {
                         const addMenu = document.createElement("div");
                         addMenu.className =
                           "fixed inset-0 z-[300] bg-black/60 flex items-center justify-center p-4 backdrop-blur-sm";
-                        addMenu.innerHTML = `
-                           <div class="bg-white rounded-3xl w-full max-w-sm max-h-[70vh] flex flex-col overflow-hidden shadow-2xl animate-in zoom-in-95">
-                             <div class="p-4 border-b border-gray-100 flex items-center justify-between">
-                               <h3 class="font-semibold text-gray-900">Add Members</h3>
-                               <button id="closeAdd" class="p-1 hover:bg-gray-100 rounded-full"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-gray-500"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
-                             </div>
-                             <div class="flex-1 overflow-y-auto p-2" id="addList">
-                             </div>
-                             <div class="p-4 border-t border-gray-100">
-                               <button id="confirmAdd" class="w-full bg-[#0a84ff] text-white font-medium py-3 rounded-xl shadow-md">Add Selected</button>
-                             </div>
-                           </div>
-                         `;
-                        document.body.appendChild(addMenu);
 
-                        const list = addMenu.querySelector("#addList");
+                        const card = document.createElement("div");
+                        card.className =
+                          "bg-white rounded-3xl w-full max-w-sm max-h-[70vh] flex flex-col overflow-hidden shadow-2xl animate-in zoom-in-95";
+
+                        const header = document.createElement("div");
+                        header.className =
+                          "p-4 border-b border-gray-100 flex items-center justify-between";
+                        const titleEl = document.createElement("h3");
+                        titleEl.className = "font-semibold text-gray-900";
+                        titleEl.textContent = "Add Members";
+
+                        const closeBtn = document.createElement("button");
+                        closeBtn.type = "button";
+                        closeBtn.className = "p-1 hover:bg-gray-100 rounded-full text-gray-500";
+                        closeBtn.setAttribute("aria-label", "Close");
+                        closeBtn.textContent = "×";
+                        closeBtn.style.fontSize = "22px";
+                        closeBtn.style.lineHeight = "1";
+
+                        header.appendChild(titleEl);
+                        header.appendChild(closeBtn);
+
+                        const list = document.createElement("div");
+                        list.className = "flex-1 overflow-y-auto p-2";
+
+                        const footer = document.createElement("div");
+                        footer.className = "p-4 border-t border-gray-100";
+                        const confirmBtn = document.createElement("button");
+                        confirmBtn.type = "button";
+                        confirmBtn.className =
+                          "w-full bg-[#0a84ff] text-white font-medium py-3 rounded-xl shadow-md";
+                        confirmBtn.textContent = "Add Selected";
+                        footer.appendChild(confirmBtn);
+
+                        card.appendChild(header);
+                        card.appendChild(list);
+                        card.appendChild(footer);
+                        addMenu.appendChild(card);
+
+                        const isSafeHttpUrl = (raw?: string): string | null => {
+                          if (!raw) return null;
+                          try {
+                            const parsed = new URL(raw, window.location.origin);
+                            return parsed.protocol === "https:" || parsed.protocol === "http:"
+                              ? parsed.toString()
+                              : null;
+                          } catch {
+                            return null;
+                          }
+                        };
+
                         availableFriends.forEach((f) => {
                           const el = document.createElement("label");
                           el.className =
                             "flex items-center space-x-3 p-3 hover:bg-gray-50 rounded-xl cursor-pointer";
-                          el.innerHTML = `
-                             <input type="checkbox" value="${f.id}" class="add-checkbox w-5 h-5 rounded border-gray-300 text-[#0a84ff] focus:ring-[#0a84ff]" />
-                             <img src="${f.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(f.name || 'User')}&background=random`}" class="w-10 h-10 rounded-full object-cover" />
-                             <span class="font-medium text-gray-900 text-sm">${f.name}</span>
-                           `;
-                          list?.appendChild(el);
+
+                          const checkbox = document.createElement("input");
+                          checkbox.type = "checkbox";
+                          checkbox.value = String(f.id || "");
+                          checkbox.className =
+                            "add-checkbox w-5 h-5 rounded border-gray-300 text-[#0a84ff] focus:ring-[#0a84ff]";
+
+                          const img = document.createElement("img");
+                          const fallbackAvatar = `https://ui-avatars.com/api/?name=${encodeURIComponent(f.name || "User")}&background=random`;
+                          img.src = isSafeHttpUrl(f.avatar) || fallbackAvatar;
+                          img.alt = String(f.name || "User");
+                          img.className = "w-10 h-10 rounded-full object-cover";
+
+                          const nameSpan = document.createElement("span");
+                          nameSpan.className = "font-medium text-gray-900 text-sm";
+                          nameSpan.textContent = String(f.name || "User");
+
+                          el.appendChild(checkbox);
+                          el.appendChild(img);
+                          el.appendChild(nameSpan);
+                          list.appendChild(el);
                         });
 
-                        addMenu
-                          .querySelector("#closeAdd")
-                          ?.addEventListener("click", () => addMenu.remove());
-                        addMenu
-                          .querySelector("#confirmAdd")
-                          ?.addEventListener("click", async () => {
+                        const cleanupModal = () => {
+                          window.removeEventListener("keydown", onEsc);
+                          addMenu.remove();
+                        };
+                        const onEsc = (ev: KeyboardEvent) => {
+                          if (ev.key === "Escape") cleanupModal();
+                        };
+                        window.addEventListener("keydown", onEsc);
+                        addMenu.addEventListener("click", (ev) => {
+                          if (ev.target === addMenu) cleanupModal();
+                        });
+                        closeBtn.addEventListener("click", cleanupModal);
+                        document.body.appendChild(addMenu);
+
+                        confirmBtn.addEventListener("click", async () => {
                             const checkboxes = addMenu.querySelectorAll(
                               ".add-checkbox:checked",
                             ) as NodeListOf<HTMLInputElement>;
-                            const selectedIds = Array.from(checkboxes).map(
-                              (c) => c.value,
-                            );
+                            const selectedIds = Array.from(checkboxes)
+                              .map((c) => c.value)
+                              .filter(Boolean);
                             if (selectedIds.length > 0) {
                               try {
                                 const { doc, updateDoc, getDoc } =
                                   await import("firebase/firestore");
-                                const newIds = [...currentIds, ...selectedIds];
+                                const newIds = Array.from(new Set([...currentIds, ...selectedIds]));
 
                                 const pNames = {
                                   ...(activeConversation?.participantNames ||
@@ -8367,7 +8427,7 @@ export default function Messages() {
                                     participantAvatars: pAvatars,
                                   },
                                 );
-                                addMenu.remove();
+                                cleanupModal();
                               } catch (e) {
                                 console.error(e);
                               }

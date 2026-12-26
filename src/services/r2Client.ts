@@ -17,10 +17,15 @@ export const uploadDirectToR2 = async (
   if (onProgress) onProgress(15);
 
   // 1. Ask our backend for a short-lived presigned PUT URL
+  const { auth } = await import('../firebase');
+  const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => null) : null;
   const presignResponse = await axios.post(
     getApiEndpoint('/api/r2-presign'),
     { key, contentType: finalContentType },
-    { timeout: 30000 }
+    {
+      timeout: 30000,
+      headers: idToken ? { Authorization: `Bearer ${idToken}` } : undefined,
+    }
   );
 
   const uploadUrl = presignResponse.data?.uploadUrl;

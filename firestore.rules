@@ -91,6 +91,25 @@ service cloud.firestore {
       );
     }
 
+    // Ensure public engagement counters can only move by +/-1 and never go negative
+    function isValidCounterDelta(field) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is number &&
+         request.resource.data[field] >= 0 &&
+         (
+           (!(field in resource.data) && request.resource.data[field] <= 1) ||
+           (field in resource.data &&
+            resource.data[field] is number &&
+            request.resource.data[field] <= resource.data[field] + 1 &&
+            request.resource.data[field] >= resource.data[field] - 1)
+         ));
+    }
+
+    function isOwnerOrCounterField(field) {
+      return !(field in request.resource.data.diff(resource.data).affectedKeys()) ||
+        isValidCounterDelta(field);
+    }
+
     // =========================================================================
     // Users Collection & Profile Subcollections
     // =========================================================================
@@ -105,25 +124,28 @@ service cloud.firestore {
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['status', 'bannedUntil', 'banReason', 'isAdmin', 'role', 'roles'])
       ) || (
         isAuthenticated() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followersCount', 'followingCount', 'postsCount'])
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followersCount', 'followingCount', 'postsCount']) &&
+        isOwnerOrCounterField('followersCount') &&
+        isOwnerOrCounterField('followingCount') &&
+        isOwnerOrCounterField('postsCount')
       ) || hasAdminClaim();
       allow delete: if hasAdminClaim();
 
-      // Followers & Following
+      // Followers & Following (only profile owner or actor themselves)
       match /followers/{followerId} {
         allow read: if true;
-        allow write: if isAuthenticated() || hasAdminClaim();
+        allow write: if isOwner(userId) || isOwner(followerId) || hasAdminClaim();
       }
       match /following/{followingId} {
         allow read: if true;
-        allow write: if isAuthenticated() || hasAdminClaim();
+        allow write: if isOwner(userId) || isOwner(followingId) || hasAdminClaim();
       }
       match /blockedUsers/{blockedId} {
         allow read, write: if isOwner(userId) || hasAdminClaim();
       }
       match /profileViews/{viewerId} {
         allow read: if isOwner(userId) || hasAdminClaim();
-        allow write: if isAuthenticated() || hasAdminClaim();
+        allow write: if isOwner(viewerId) || isOwner(userId) || hasAdminClaim();
       }
 
       // Video & Post Favorites (Save / Unsave)
@@ -180,10 +202,15 @@ service cloud.firestore {
         resource.data.authorId == request.auth.uid ||
         resource.data.userId == request.auth.uid ||
         resource.data.authorUID == request.auth.uid ||
-        // Counter increments for like, comment, repost, view, and favorite
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        // Counter increments for like, comment, repost, view, and favorite (bounded +/-1)
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'likesCount', 'commentsCount', 'repostsCount', 'viewsCount', 'favoritesCount'
-        ])
+        ]) &&
+        isOwnerOrCounterField('likesCount') &&
+        isOwnerOrCounterField('commentsCount') &&
+        isOwnerOrCounterField('repostsCount') &&
+        isOwnerOrCounterField('viewsCount') &&
+        isOwnerOrCounterField('favoritesCount'))
       )) || isModeratorOrAdmin();
       allow delete: if (isAuthenticated() && (
         resource.data.authorId == request.auth.uid ||
@@ -212,13 +239,16 @@ service cloud.firestore {
       // Post Views
       match /views/{userId} {
         allow read: if true;
-        allow write: if isAuthenticated() || isModeratorOrAdmin();
+        allow write: if isOwner(userId) || isModeratorOrAdmin();
       }
 
       // Post Comments & Comment Replies
       match /comments/{commentId} {
         allow read: if true;
-        allow create: if isAuthenticated();
+        allow create: if (isAuthenticated() && (
+          (!('authorId' in request.resource.data) || request.resource.data.authorId == request.auth.uid) &&
+          (!('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid)
+        )) || isModeratorOrAdmin();
         allow update: if (isAuthenticated() && (
           resource.data.authorId == request.auth.uid ||
           resource.data.userId == request.auth.uid ||
@@ -239,7 +269,10 @@ service cloud.firestore {
         // Subcollection Replies under comments
         match /replies/{replyId} {
           allow read: if true;
-          allow create: if isAuthenticated();
+          allow create: if (isAuthenticated() && (
+            (!('authorId' in request.resource.data) || request.resource.data.authorId == request.auth.uid) &&
+            (!('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid)
+          )) || isModeratorOrAdmin();
           allow update, delete: if (isAuthenticated() && (
             resource.data.authorId == request.auth.uid ||
             resource.data.userId == request.auth.uid
@@ -255,7 +288,11 @@ service cloud.firestore {
       // Activity Replies & Interaction Replies in Reels
       match /activityReplies/{replyId} {
         allow read: if true;
-        allow create: if isAuthenticated();
+        allow create: if (isAuthenticated() && (
+          (!('authorUid' in request.resource.data) || request.resource.data.authorUid == request.auth.uid) &&
+          (!('authorId' in request.resource.data) || request.resource.data.authorId == request.auth.uid) &&
+          (!('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid)
+        )) || isModeratorOrAdmin();
         allow update, delete: if (isAuthenticated() && (
           resource.data.authorUid == request.auth.uid ||
           resource.data.authorId == request.auth.uid ||
@@ -309,13 +346,15 @@ service cloud.firestore {
       allow create: if (isAuthenticated() && request.auth.uid == request.resource.data.authorId) || isModeratorOrAdmin();
       allow update: if (isAuthenticated() && (
         resource.data.authorId == request.auth.uid ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewsCount', 'likesCount'])
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewsCount', 'likesCount']) &&
+         isOwnerOrCounterField('viewsCount') &&
+         isOwnerOrCounterField('likesCount'))
       )) || isModeratorOrAdmin();
       allow delete: if (isAuthenticated() && resource.data.authorId == request.auth.uid) || isModeratorOrAdmin();
 
       match /views/{userId} {
         allow read: if true;
-        allow write: if isAuthenticated() || isModeratorOrAdmin();
+        allow write: if isOwner(userId) || isModeratorOrAdmin();
       }
     }
 
@@ -327,7 +366,10 @@ service cloud.firestore {
         ('participantIds' in resource.data && request.auth.uid in resource.data.participantIds) ||
         ('participants' in resource.data && request.auth.uid in resource.data.participants)
       )) || hasAdminClaim();
-      allow create: if isAuthenticated() || hasAdminClaim();
+      allow create: if (isAuthenticated() && (
+        ('participantIds' in request.resource.data && request.auth.uid in request.resource.data.participantIds) ||
+        ('participants' in request.resource.data && request.auth.uid in request.resource.data.participants)
+      )) || hasAdminClaim();
       allow update: if (isAuthenticated() && (
         ('participantIds' in resource.data && request.auth.uid in resource.data.participantIds) ||
         ('participants' in resource.data && request.auth.uid in resource.data.participants)
@@ -344,7 +386,15 @@ service cloud.firestore {
           ('participants' in get(/databases/$(database)/documents/conversations/$(conversationId)).data &&
             request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants)
         )) || hasAdminClaim();
-        allow create: if (isAuthenticated() && request.auth.uid == request.resource.data.senderId) || hasAdminClaim();
+        allow create: if (isAuthenticated() &&
+          request.auth.uid == request.resource.data.senderId &&
+          (
+            ('participantIds' in get(/databases/$(database)/documents/conversations/$(conversationId)).data &&
+              request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds) ||
+            ('participants' in get(/databases/$(database)/documents/conversations/$(conversationId)).data &&
+              request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants)
+          )
+        ) || hasAdminClaim();
         allow update, delete: if (isAuthenticated() && (
           resource.data.senderId == request.auth.uid ||
           ('participantIds' in get(/databases/$(database)/documents/conversations/$(conversationId)).data &&
@@ -371,10 +421,16 @@ service cloud.firestore {
       allow delete: if hasAdminClaim();
 
       match /callerCandidates/{candId} {
-        allow read, write: if isAuthenticated() || hasAdminClaim();
+        allow read, write: if (isAuthenticated() && (
+          get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid ||
+          get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid
+        )) || hasAdminClaim();
       }
       match /receiverCandidates/{candId} {
-        allow read, write: if isAuthenticated() || hasAdminClaim();
+        allow read, write: if (isAuthenticated() && (
+          get(/databases/$(database)/documents/calls/$(callId)).data.callerId == request.auth.uid ||
+          get(/databases/$(database)/documents/calls/$(callId)).data.receiverId == request.auth.uid
+        )) || hasAdminClaim();
       }
     }
 
@@ -399,8 +455,7 @@ service cloud.firestore {
       allow update, delete: if (isAuthenticated() && (
         resource.data.creatorId == request.auth.uid ||
         resource.data.authorId == request.auth.uid ||
-        resource.data.userId == request.auth.uid ||
-        !('creatorId' in resource.data)
+        resource.data.userId == request.auth.uid
       )) || isModeratorOrAdmin();
     }
 
@@ -447,8 +502,7 @@ service cloud.firestore {
       allow create: if isAuthenticated() || hasAdminClaim();
       allow update, delete: if (isAuthenticated() && (
         resource.data.authorId == request.auth.uid ||
-        resource.data.userId == request.auth.uid ||
-        !('authorId' in resource.data)
+        resource.data.userId == request.auth.uid
       )) || isModeratorOrAdmin();
     }
 

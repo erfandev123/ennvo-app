@@ -221,7 +221,15 @@ export const deleteMedia = async (urlOrPath: string): Promise<boolean> => {
       return true;
     }
     const endpoint = getApiEndpoint('/api/delete-r2');
-    await axios.post(endpoint, { url: urlOrPath }).catch(() => {});
+    const { auth } = await import('../firebase');
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => null) : null;
+    await axios
+      .post(
+        endpoint,
+        { url: urlOrPath },
+        idToken ? { headers: { Authorization: `Bearer ${idToken}` } } : undefined
+      )
+      .catch(() => {});
     return true;
   } catch (err) {
     console.warn('[Storage] Failed to delete media:', err);

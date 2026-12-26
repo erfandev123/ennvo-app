@@ -5,8 +5,30 @@ const g = globalThis;
 const ADMIN_STAFF_EMAILS = new Set([
   'darkerfanx@gmail.com',
   'erfanalltime@gmail.com',
-  'admin@ennvo.app',
 ]);
+
+const DEFAULT_ALLOWED_ORIGINS = new Set([
+  'https://ennvo.vercel.app',
+  'https://ennvo-app.vercel.app',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+]);
+
+function setAdminCors(req, res) {
+  const origin = String(req.headers.origin || '').trim();
+  const envOrigins = String(process.env.ALLOWED_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (origin && (DEFAULT_ALLOWED_ORIGINS.has(origin) || envOrigins.includes(origin))) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+}
 
 function createEmptyTelemetryStore() {
   return {
@@ -89,6 +111,12 @@ function verifyAdminToken(token, secret) {
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [header, body, sig] = parts;
+  try {
+    const parsedHeader = JSON.parse(base64UrlDecode(header));
+    if (parsedHeader?.alg !== 'HS256') return null;
+  } catch {
+    return null;
+  }
   const expected = crypto
     .createHmac('sha256', secret)
     .update(`${header}.${body}`)
@@ -112,6 +140,9 @@ if (!g.__ennvoTelemetryStore) {
 if (!g.__ennvoAdminSecret) {
   g.__ennvoAdminSecret = process.env.ADMIN_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 }
+if (!g.__ennvoAdminLoginAttempts) {
+  g.__ennvoAdminLoginAttempts = new Map();
+}
 
 const WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || 'AIzaSyDhDRjiwHb5aeC8YJ6-JQDmxlSAVKZQzd0';
 
@@ -123,7 +154,7 @@ async function verifyFirebaseIdTokenRest(idToken) {
   });
   const data = await res.json().catch(() => ({}));
   const user = data?.users?.[0];
-  if (!user?.localId || !user?.email) return null;
+  if (!user?.localId || !user?.email || user.emailVerified !== true) return null;
   return { uid: user.localId, email: String(user.email).toLowerCase() };
 }
 
@@ -139,10 +170,7 @@ function extractRoute(req) {
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  res.setHeader('Cache-Control', 'no-store');
+  setAdminCors(req, res);
   if (req.method === 'OPTIONS') return res.status(204).end();
 
   const route = extractRoute(req);
@@ -164,11 +192,20 @@ export default async function handler(req, res) {
   }
 
   if (route === 'auth/login' && req.method === 'POST') {
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
+    const now = Date.now();
+    const attempt = g.__ennvoAdminLoginAttempts.get(ip);
+    if (attempt && attempt.lockedUntil > now) {
+      const secs = Math.ceil((attempt.lockedUntil - now) / 1000);
+      return res.status(429).json({ error: `Too many failed attempts. Try again in ${secs}s.` });
+    }
+
     if (body.firebaseIdToken) {
       const fbUser = await verifyFirebaseIdTokenRest(String(body.firebaseIdToken).trim());
       if (!fbUser || !ADMIN_STAFF_EMAILS.has(fbUser.email)) {
-        return res.status(403).json({ error: 'Authorized staff Google/Firebase login required.' });
+        return res.status(403).json({ error: 'Authorized verified staff Google/Firebase login required.' });
       }
+      g.__ennvoAdminLoginAttempts.delete(ip);
       const token = signAdminToken(
         { sub: fbUser.uid, email: fbUser.email, role: 'superadmin', mode: 'firebase' },
         g.__ennvoAdminSecret
@@ -190,6 +227,7 @@ export default async function handler(req, res) {
       });
     }
     if (timingSafeStringEqual(candidate, envPasscode)) {
+      g.__ennvoAdminLoginAttempts.delete(ip);
       const token = signAdminToken(
         { sub: 'admin-root', email: 'admin@ennvo.app', role: 'superadmin', mode: 'passcode' },
         g.__ennvoAdminSecret
@@ -200,7 +238,25 @@ export default async function handler(req, res) {
         session: { email: 'admin@ennvo.app', role: 'superadmin', mode: 'passcode' },
       });
     }
-    return res.status(401).json({ error: 'Invalid admin passcode.' });
+    const nextCount = (attempt?.count || 0) + 1;
+    if (nextCount >= 5) {
+      g.__ennvoAdminLoginAttempts.set(ip, { count: nextCount, lockedUntil: now + 60_000 });
+      return res.status(429).json({ error: 'Too many invalid attempts. Locked for 60 seconds.' });
+    }
+    g.__ennvoAdminLoginAttempts.set(ip, { count: nextCount, lockedUntil: 0 });
+    return res.status(401).json({
+      error: `Invalid admin passcode (${5 - nextCount} attempts remaining).`,
+      attemptsRemaining: 5 - nextCount,
+    });
+  }
+
+  if (route === 'auth/setup' && req.method === 'POST') {
+    if (envPasscode.length >= 6) {
+      return res.status(409).json({ error: 'Admin passcode is already configured. Please sign in.' });
+    }
+    return res.status(428).json({
+      error: 'On Vercel, set ADMIN_MASTER_PASSCODE in Environment Variables or sign in directly with an authorized verified Google staff account.',
+    });
   }
 
   const authHeader = String(req.headers.authorization || '').trim();
@@ -212,6 +268,11 @@ export default async function handler(req, res) {
 
   if (route === 'auth/verify') {
     return res.status(200).json({ ok: true, session });
+  }
+  if (route === 'auth/change-passcode' && req.method === 'POST') {
+    return res.status(400).json({
+      error: 'To change the master passcode on Vercel, update ADMIN_MASTER_PASSCODE in Vercel Project Settings -> Environment Variables and redeploy.',
+    });
   }
   if (route === 'telemetry') {
     if (req.method === 'POST') {

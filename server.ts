@@ -124,6 +124,11 @@ app.use("/api/telemetry/track", createRateLimiter("telemetry", 120, 60_000));
 app.use("/api/search/track", createRateLimiter("search_track", 90, 60_000));
 app.use("/api/analyze-content", createRateLimiter("analyze", 40, 60_000));
 app.use("/api/public", createRateLimiter("public_cms", 120, 60_000));
+app.use("/api/r2-presign", createRateLimiter("r2_presign", 60, 60_000));
+app.use("/api/upload-r2", createRateLimiter("r2_upload", 40, 60_000));
+app.use("/api/delete-r2", createRateLimiter("r2_delete", 40, 60_000));
+app.use("/api/delete-media", createRateLimiter("r2_delete", 40, 60_000));
+app.use("/api/otp", createRateLimiter("otp_api", 20, 60_000));
 
 // Lightweight built-in gzip compression for fast page & API loads
 app.use((req: Request, res: Response, next: NextFunction) => {
@@ -157,7 +162,19 @@ const uploadsDir = path.join(process.cwd(), "uploads");
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
-app.use("/uploads", express.static(uploadsDir, { maxAge: "7d" }));
+app.use(
+  "/uploads",
+  express.static(uploadsDir, {
+    maxAge: "7d",
+    setHeaders: (res, filePath) => {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      const ext = path.extname(filePath).toLowerCase();
+      if ([".html", ".htm", ".svg", ".xml", ".js", ".mjs", ".css"].includes(ext)) {
+        res.setHeader("Content-Disposition", "attachment");
+      }
+    },
+  })
+);
 
 const tempUploadsDir = path.join(uploadsDir, "_tmp");
 if (!fs.existsSync(tempUploadsDir)) {
@@ -508,14 +525,18 @@ app.post("/api/r2-presign", async (req: Request, res: Response) => {
     }
 
     const key = String(req.body?.key || "").replace(/^\/+/, "");
-    const contentType = String(req.body?.contentType || "application/octet-stream");
+    const contentType = String(req.body?.contentType || "application/octet-stream").toLowerCase().trim();
     const safeKey = /^[A-Za-z0-9/_-]+\/[A-Za-z0-9._-]+$/.test(key) && !key.includes("..");
+    const allowedContentType =
+      contentType.startsWith("image/") && !contentType.includes("svg") ||
+      contentType.startsWith("video/") ||
+      contentType.startsWith("audio/");
 
     if (!safeKey) {
       return res.status(400).json({ error: "Invalid upload key" });
     }
-    if (contentType.length > 255) {
-      return res.status(400).json({ error: "Invalid content type" });
+    if (contentType.length > 255 || !allowedContentType) {
+      return res.status(400).json({ error: "Unsupported media content type" });
     }
 
     const command = new PutObjectCommand({
@@ -682,7 +703,19 @@ app.post("/api/upload-r2", upload.single("file"), async (req: Request, res: Resp
       if (file.mimetype?.startsWith("video/")) extension = "mp4";
       else if (file.mimetype?.startsWith("audio/")) extension = "m4a";
       else if (file.mimetype?.startsWith("image/")) extension = "jpg";
-      else extension = "mp4";
+      else {
+        cleanupTemp();
+        return res.status(400).json({ error: "Unsupported media file type" });
+      }
+    }
+
+    const ALLOWED_UPLOAD_EXTS = new Set([
+      "jpg", "jpeg", "png", "webp", "gif", "heic", "heif",
+      "mp4", "webm", "mov", "m4v", "m4a", "mp3", "wav", "ogg", "aac",
+    ]);
+    if (!ALLOWED_UPLOAD_EXTS.has(extension)) {
+      cleanupTemp();
+      return res.status(400).json({ error: "File type not allowed. Upload images, videos, or audio only." });
     }
 
     const key = `${pathPrefix}/${Date.now()}_${Math.random().toString(36).substring(2, 10)}.${extension}`;
@@ -720,7 +753,11 @@ app.post("/api/upload-r2", upload.single("file"), async (req: Request, res: Resp
       }
     }
 
-    const finalLocalPath = path.join(uploadsDir, key);
+    const finalLocalPath = path.resolve(uploadsDir, key);
+    if (!finalLocalPath.startsWith(uploadsDir + path.sep)) {
+      cleanupTemp();
+      return res.status(400).json({ error: "Invalid upload destination" });
+    }
     const targetDir = path.dirname(finalLocalPath);
     if (!fs.existsSync(targetDir)) {
       fs.mkdirSync(targetDir, { recursive: true });
@@ -740,13 +777,33 @@ app.post("/api/upload-r2", upload.single("file"), async (req: Request, res: Resp
   }
 });
 
-// Cloudflare R2 & Local Upload Delete Endpoint (supports single url/key or batch urls[])
+const verifyCallerBearerToken = async (req: Request): Promise<{ ok: boolean; uid?: string; isAdmin?: boolean }> => {
+  const authHeader = String(req.headers.authorization || "").trim();
+  if (!authHeader.toLowerCase().startsWith("bearer ")) return { ok: false };
+  const token = authHeader.slice(7).trim();
+  if (!token) return { ok: false };
+  const adminSession = verifyAdminToken(token, adminSessionSecret);
+  if (adminSession) return { ok: true, uid: adminSession.sub, isAdmin: true };
+  try {
+    const decoded = await getFirebaseAdminAuthInstance().verifyIdToken(token);
+    if (decoded?.uid) return { ok: true, uid: decoded.uid, isAdmin: false };
+  } catch {}
+  return { ok: false };
+};
+
+// Cloudflare R2 & Local Upload Delete Endpoint (supports single url/fileUrl/key or batch urls[])
 const handleMediaDelete = async (req: Request, res: Response) => {
   try {
-    const { url, key: rawKey, urls } = req.body || {};
+    const caller = await verifyCallerBearerToken(req);
+    if (!caller.ok) {
+      return res.status(401).json({ error: "Authentication required to delete media" });
+    }
+
+    const { url, fileUrl, key: rawKey, urls } = req.body || {};
     const targets: string[] = [];
     if (typeof rawKey === "string" && rawKey.trim()) targets.push(rawKey.trim());
     if (typeof url === "string" && url.trim()) targets.push(url.trim());
+    if (typeof fileUrl === "string" && fileUrl.trim()) targets.push(fileUrl.trim());
     if (Array.isArray(urls)) {
       for (const item of urls) {
         if (typeof item === "string" && item.trim()) targets.push(item.trim());
@@ -779,11 +836,11 @@ const handleMediaDelete = async (req: Request, res: Response) => {
       }
 
       targetKey = targetKey.replace(/^\/+/, "");
-      if (!targetKey || targetKey.includes("..")) continue;
+      if (!targetKey || targetKey.includes("..") || targetKey.includes("\\")) continue;
 
       if (isLocalUpload) {
         const localFile = path.resolve(uploadsDir, targetKey);
-        if (localFile.startsWith(uploadsDir) && fs.existsSync(localFile)) {
+        if (localFile.startsWith(uploadsDir + path.sep) && fs.existsSync(localFile)) {
           await fs.promises.unlink(localFile).catch(() => {});
           deletedKeys.push(targetKey);
         }
@@ -1028,8 +1085,8 @@ app.post("/api/admin/auth/login", async (req: Request, res: Response) => {
     try {
       const decoded = await getFirebaseAdminAuthInstance().verifyIdToken(firebaseIdToken);
       const email = String(decoded.email || "").toLowerCase().trim();
-      if (!email || !ADMIN_STAFF_EMAILS.has(email)) {
-        return res.status(403).json({ error: "This Google/Firebase account is not on the authorized staff list." });
+      if (!email || decoded.email_verified !== true || !ADMIN_STAFF_EMAILS.has(email)) {
+        return res.status(403).json({ error: "This verified Google/Firebase account is not on the authorized staff list." });
       }
       loginAttemptsByIp.delete(ip);
       const token = signAdminToken(
