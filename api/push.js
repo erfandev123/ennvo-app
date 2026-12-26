@@ -439,10 +439,28 @@ export default async function handler(req, res) {
               message: {
                 token,
                 data,
+                notification: {
+                  title: data.title,
+                  body: data.body,
+                },
                 android: {
                   priority: 'high',
                   ttl,
                   direct_boot_ok: true,
+                  notification: {
+                    channel_id:
+                      type === 'call'
+                        ? 'ennvo_calls_v3'
+                        : type === 'message'
+                          ? 'ennvo_messages_v3'
+                          : 'ennvo_activity_v3',
+                    sound: 'default',
+                    default_sound: true,
+                    default_vibrate_timings: true,
+                    notification_priority:
+                      type === 'call' ? 'PRIORITY_MAX' : 'PRIORITY_HIGH',
+                    visibility: 'PUBLIC',
+                  },
                 },
                 apns: {
                   headers: {
